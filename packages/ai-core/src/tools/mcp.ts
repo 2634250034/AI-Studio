@@ -43,7 +43,7 @@ function remoteTool(client: Client, server: Server, remote: McpTool): Tool {
   const output = remote.outputSchema ?? server.outputSchemas?.[remote.name]
   if (!output) throw new StudioError('MISSING_OUTPUT_SCHEMA')
   return {
-    name, description: remote.description || name,
+    name, source: 'mcp', description: remote.description || name,
     input: compileSchema(remote.inputSchema, true),
     output: compileSchema(output),
     async execute(input, signal) {

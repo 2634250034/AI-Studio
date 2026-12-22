@@ -8,6 +8,9 @@
     "compressor": "<COMPRESSOR_MODEL>",
     "judge": "<JUDGE_MODEL>"
   },
+  "modelOptions": [],
+  "reviewDefault": "auto",
+  "quota": { "monthlyTokens": null, "provider": null },
   "context": {
     "compressionThresholdTokens": 12000,
     "windowTokens": 16384,

@@ -28,6 +28,7 @@ export function Editor({ meeting, cancel, reload }: Props) {
     onSettled(result) {
       if (result) cache.setQueryData(meetingKey(result.meeting.id), result.meeting)
       void cache.invalidateQueries({ queryKey: ['meetings'] })
+      void cache.invalidateQueries({ queryKey: ['quota'] })
     },
   })
   const conflict = save.error instanceof ApiError && save.error.code === 'VERSION_CONFLICT'

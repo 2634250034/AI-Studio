@@ -1,6 +1,21 @@
 import { create } from 'zustand'
+import type { Effort, ReviewMode } from '@studio/shared'
 
 interface Workspace {
+  mode: 'project' | 'workflow'
+  projectId: string | null
+  selectScope(mode: 'project' | 'workflow', projectId: string | null): void
+  skill: string | null
+  setSkill(skill: string | null): void
+  library: 'projects' | 'skills' | 'quota' | null
+  showProjects(): void
+  setLibrary(panel: Workspace['library']): void
+  modelName: string
+  depth: Effort
+  reviewMode?: ReviewMode
+  setModel(name: string): void
+  setDepth(depth: Effort): void
+  setReview(review: ReviewMode): void
   title: string
   traceId: string | null
   debugOpen: boolean
@@ -12,6 +27,15 @@ interface Workspace {
 }
 
 export const useWorkspace = create<Workspace>(set => ({
+  mode: 'project', projectId: null, skill: null, library: null,
+  selectScope: (mode, projectId) => set({ mode, projectId: mode === 'project' ? projectId : null }),
+  setSkill: skill => set({ skill }),
+  showProjects: () => set({ library: 'projects' }),
+  setLibrary: library => set({ library }),
+  modelName: '', depth: 'default',
+  setModel: modelName => set({ modelName, depth: 'default' }),
+  setDepth: depth => set({ depth }),
+  setReview: reviewMode => set({ reviewMode }),
   title: '新对话', traceId: null, debugOpen: false,
   setTitle: title => set({ title }),
   setTrace: traceId => set({ traceId }),

@@ -1,9 +1,17 @@
 import { z } from 'zod'
+import type { Binding } from './index'
 
 export const ConversationInput = z.strictObject({
   role: z.enum(['frontend', 'ui', 'backend'])
 })
+export const CreateConversation = z.discriminatedUnion('mode', [
+  ConversationInput.extend({ mode: z.literal('project'), projectId: z.uuid() }),
+  ConversationInput.extend({ mode: z.literal('workflow'), projectId: z.null().default(null) })
+])
 export const ChatInput = z.strictObject({
+  model: z.string().trim().min(1).max(256).optional(),
+  effort: z.enum(['default', 'low', 'medium', 'high']).optional(),
+  review: z.enum(['auto', 'manual']).optional(),
   conversationId: z.uuid(),
   skill: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional(),
   text: z.string().trim().min(1).max(100_000)
@@ -18,7 +26,7 @@ export const ConversationPage = z.strictObject({
   offset: z.coerce.number().int().nonnegative().default(0),
   limit: z.coerce.number().int().min(1).max(100).default(30)
 })
-export interface ConversationListItem {
+export interface ConversationListItem extends Binding {
   id: string
   title: string
   role: z.infer<typeof ConversationInput>['role']

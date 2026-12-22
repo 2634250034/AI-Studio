@@ -47,6 +47,20 @@ export const ConfigSchema = z.strictObject({
     main: value, light: value.optional(),
     compressor: value.optional(), judge: value.optional()
   }),
+  modelOptions: z.array(z.strictObject({
+    name: value.max(256),
+    windowTokens: positive.optional(),
+    efforts: z.array(z.enum(['default', 'low', 'medium', 'high'])).default([])
+  })).default([]),
+  reviewDefault: z.enum(['auto', 'manual']).default('auto'),
+  quota: z.strictObject({
+    monthlyTokens: positive.nullable().default(null),
+    provider: z.strictObject({
+      url: endpoint, headers: z.record(z.string(), value).default({}),
+      field: z.string().regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/),
+      unit: z.string().trim().min(1).max(16), timeoutMs: positive.max(30000).default(5000)
+    }).nullable().default(null)
+  }).prefault({}),
   context: z.strictObject({
     compressionThresholdTokens: positive,
     windowTokens: positive,
@@ -66,6 +80,13 @@ export const ConfigSchema = z.strictObject({
   if (c.compressionThresholdTokens + c.outputReserveTokens >= c.windowTokens) {
     ctx.addIssue({ code: 'custom', path: ['context'], message: '窗口须留出提示词空间' })
   }
+  const models = new Set<string>()
+  for (const [i, option] of cfg.modelOptions.entries()) {
+    if (models.has(option.name) || (option.windowTokens ?? c.windowTokens) <= c.outputReserveTokens) {
+      ctx.addIssue({ code: 'custom', path: ['modelOptions', i], message: '重复模型或窗口过小' })
+    }
+    models.add(option.name)
+  }
   const seen = new Set<string>()
   for (const section of ['mcpServers', 'tools'] as const) {
     cfg[section].forEach(({ name }, i) => {
@@ -75,6 +96,15 @@ export const ConfigSchema = z.strictObject({
       seen.add(name)
     })
   }
+}).transform(cfg => {
+  const catalog = cfg.modelOptions.map(option => ({
+    name: option.name, windowTokens: option.windowTokens ?? cfg.context.windowTokens,
+    efforts: [...new Set(['default' as const, ...option.efforts])]
+  }))
+  if (!catalog.some(option => option.name === cfg.models.main)) {
+    catalog.unshift({ name: cfg.models.main, windowTokens: cfg.context.windowTokens, efforts: ['default'] })
+  }
+  return { ...cfg, modelOptions: catalog }
 })
 
 export type RuntimeConfig = z.output<typeof ConfigSchema>

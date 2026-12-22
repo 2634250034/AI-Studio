@@ -44,13 +44,37 @@ export const summaries = sqliteTable('meeting_role_summaries', {
   check('summary_object', sql`json_type(${t.summary}) = 'object'`),
 ])
 
+export const projects = sqliteTable('projects', {
+  id: text('id').primaryKey().notNull(),
+  name: text('name').notNull(),
+  path: text('path').notNull().unique(),
+  createdAt: integer('created_at').notNull(),
+})
+
 export const conversations = sqliteTable('conversations', {
   id: text('id').primaryKey().notNull(),
   role: text('role').$type<Role>().notNull().references(() => profiles.role),
+  projectId: text('project_id').references(() => projects.id),
+  mode: text('mode', { enum: ['project', 'workflow', 'legacy'] }).notNull().default('legacy'),
   title: text('title').notNull(),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
-})
+}, t => [
+  check('conversation_mode', sql`(${t.mode} = 'project' AND ${t.projectId} IS NOT NULL) OR
+    (${t.mode} IN ('workflow', 'legacy') AND ${t.projectId} IS NULL)`),
+  index('conversations_by_project').on(t.projectId, t.updatedAt),
+])
+
+export const tokenLedger = sqliteTable('token_ledger', {
+  spanId: text('span_id').primaryKey().notNull(),
+  recordedAt: integer('recorded_at').notNull(),
+  inputTokens: integer('input_tokens'),
+  outputTokens: integer('output_tokens'),
+}, t => [
+  check('input_nonnegative', sql`${t.inputTokens} >= 0`),
+  check('output_nonnegative', sql`${t.outputTokens} >= 0`),
+  index('ledger_by_time').on(t.recordedAt),
+])
 
 export const messages = sqliteTable('messages', {
   id: text('id').primaryKey().notNull(),

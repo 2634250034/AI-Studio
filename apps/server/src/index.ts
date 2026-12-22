@@ -2,9 +2,11 @@ import Fastify from 'fastify'
 import { connectTools, createProvider, createRedactor, createRuntime, createSkillRegistry } from '@studio/ai-core'
 import type { RuntimeConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
-import { ChatInput, ConversationInput, ConversationPage, HistoryPage, IdParam, StudioError,
-  type AgentEvent, type Provider, type Tool } from '@studio/shared'
-import { ZodError } from 'zod'
+import { ChatInput, CreateConversation, ConversationPage, HistoryPage, IdParam, StudioError,
+  type AgentEvent, type Provider, type Tool, type Role, type WorkspaceInfo } from '@studio/shared'
+import { registerProjects } from './projects'
+import { createQuotaReader } from './quota'
+import { z, ZodError } from 'zod'
 import { registerMeetingRoutes } from './meetings/routes'
 import { registerWeb } from './web'
 import { MeetingError } from './meetings/service'
@@ -63,6 +65,8 @@ export function createServer({ config, database, provider, tools = [], web = fal
     if (err instanceof StudioError) {
       const statuses: Record<string, number> = {
         CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
+        INVALID_PROJECT_PATH: 400, PROJECT_EXISTS: 409, BINDING_LOCKED: 409, INVALID_BINDING: 400,
+        PROJECT_REQUIRED: 409, INVALID_MODEL: 400, INVALID_EFFORT: 400, REVIEW_EXPIRED: 409,
         SKILL_FORBIDDEN: 403, AGENT_TIMEOUT: 504, CONTEXT_OVERFLOW: 413, AGENT_CANCELLED: 503
       }
       const details = err instanceof MeetingError ? { meetingId: err.meetingId, traceId: err.traceId } : {}
@@ -75,7 +79,29 @@ export function createServer({ config, database, provider, tools = [], web = fal
   })
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ code: 'NOT_FOUND' }))
   if (web) registerWeb(app)
+  registerProjects(app, store)
   registerMeetingRoutes(app, dependencies, sanitize)
+  const quota = createQuotaReader(store, config.quota)
+  app.get('/api/quota', async () => sanitize(await quota()))
+  const catalog = new Map<string, WorkspaceInfo['skills'][number]>()
+  for (const role of ['frontend', 'ui', 'backend'] as Role[]) {
+    for (const entry of skills.index('chat', role)) {
+      const skill = catalog.get(entry.name) ?? { ...entry, roles: [] as Role[] }
+      skill.roles.push(role)
+      catalog.set(entry.name, skill)
+    }
+  }
+  app.get('/api/workspace', async () => sanitize({
+    main: config.models.main, modelOptions: config.modelOptions, reviewDefault: config.reviewDefault,
+    skills: [...catalog.values()],
+    meetingSkills: [...skills.index('extract', null), ...skills.index('project', null)]
+  }))
+  app.post('/api/traces/:traceId/reviews/:requestId', async req => {
+    const { traceId, requestId } = z.object({ traceId: z.uuid(), requestId: z.uuid() }).parse(req.params)
+    const { approved } = z.strictObject({ approved: z.boolean() }).parse(req.body)
+    if (!runtime.review(traceId, requestId, approved)) throw new StudioError('REVIEW_EXPIRED')
+    return { ok: true }
+  })
   app.get('/api/health', async () => ({ ok: true, preview }))
   app.get('/api/conversations', async req => {
     const { offset, limit } = ConversationPage.parse(req.query)
@@ -83,8 +109,8 @@ export function createServer({ config, database, provider, tools = [], web = fal
     return { items: items.slice(0, limit), nextOffset: items.length > limit ? offset + limit : null }
   })
   app.post('/api/conversations', async (req, reply) => {
-    const { role } = ConversationInput.parse(req.body)
-    return reply.code(201).send({ conversationId: store.createConversation(role), role })
+    const { role, mode, projectId } = CreateConversation.parse(req.body)
+    return reply.code(201).send({ conversationId: store.createConversation(role, { mode, projectId }), role, mode, projectId })
   })
   app.get('/api/conversations/:id', async req => {
     const { id } = IdParam.parse(req.params)
@@ -93,7 +119,7 @@ export function createServer({ config, database, provider, tools = [], web = fal
     if (!role) throw new StudioError('NOT_FOUND')
     const rows = store.history(id, after, limit + 1)
     return {
-      conversationId: id, role, messages: rows.slice(0, limit),
+      conversationId: id, role, ...store.getBinding(id), messages: rows.slice(0, limit),
       nextAfter: rows.length > limit ? rows[limit - 1].seq : null,
       traces: store.listTraces(id)
     }

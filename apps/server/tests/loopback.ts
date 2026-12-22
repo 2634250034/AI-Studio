@@ -42,7 +42,7 @@ try {
   const post = (path: string, body: unknown, signal?: AbortSignal) => fetch(url + path, {
     method: 'POST', body: JSON.stringify(body), signal, headers: { 'content-type': 'application/json' }
   })
-  const { conversationId } = await (await post('/api/conversations', { role: 'ui' })).json()
+  const { conversationId } = await (await post('/api/conversations', { mode: 'workflow', role: 'ui' })).json()
   const latest = async (): Promise<Trace> => {
     const { traces } = await (await fetch(url + '/api/conversations/' + conversationId)).json()
     return (await fetch(url + '/api/traces/' + traces[0].traceId)).json()

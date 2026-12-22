@@ -12,7 +12,9 @@ it('rejects placeholders, accepts the minimal and full file and freezes nested g
   expect(() => parseConfig(template)).toThrow('CONFIG_INVALID')
   const cfg = parseConfig(valid)
   expect(Object.isFrozen(cfg.context)).toBe(true)
-  expect(cfg).toEqual({ ...template, ...valid })
+  expect(cfg).toEqual({ ...template, ...valid, modelOptions: [
+    { name: 'mock', windowTokens: 16384, efforts: ['default'] }
+  ] })
   expect(parseConfig({ ...template, ...valid, protocol: 'anthropic' }).protocol).toBe('anthropic')
 })
 
@@ -43,4 +45,23 @@ it('loads only the specified root and returns no parser input or unknown field n
   await expect(loader.load(root)).rejects.toThrow(/^CONFIG_INVALID · protocol · models.main · 存在不支持的字段$/)
   await writeFile(path, JSON.stringify(valid))
   await expect(loader.load(root)).resolves.toMatchObject(valid)
+})
+
+it('normalizes the default effort and adds the main model to the selectable catalog', () => {
+  const cfg = parseConfig({ ...valid, modelOptions: [{ name: 'extra', efforts: ['low', 'high', 'low'] }] })
+  expect(cfg.modelOptions).toEqual([
+    { name: 'mock', efforts: ['default'], windowTokens: 16384 },
+    { name: 'extra', efforts: ['default', 'low', 'high'], windowTokens: 16384 }
+  ])
+  expect(cfg.reviewDefault).toBe('auto')
+})
+
+it.each([
+  { modelOptions: [{ name: 'extra' }, { name: 'extra' }] },
+  { modelOptions: [{ name: 'invalid', windowTokens: 256 }] },
+  { modelOptions: [{ name: 'invalid', efforts: ['unsupported'] }] },
+  { quota: { monthlyTokens: -1 } },
+  { quota: { provider: { url: 'http://unsafe.invalid', field: 'result.amount', unit: 'USD' } } }
+])('rejects invalid catalog and quota settings %#', fields => {
+  expect(() => parseConfig({ ...valid, ...fields })).toThrow('CONFIG_INVALID')
 })

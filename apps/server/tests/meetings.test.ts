@@ -201,7 +201,7 @@ it('rejects an excluded term even when the response cites an allowed fact', asyn
 
 it('keeps meeting-only skills out of chat and supports explicit chat activation', async () => {
   const api = setup()
-  const { conversationId } = (await api.post('/api/conversations', { role: 'ui' })).json()
+  const { conversationId } = (await api.post('/api/conversations', { mode: 'workflow', role: 'ui' })).json()
   const input = { conversationId, text: '请处理' }
   const forbidden = await api.post('/api/chat', { ...input, skill: 'meeting-project' })
   expect(forbidden.statusCode).toBe(403)

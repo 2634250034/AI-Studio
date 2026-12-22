@@ -1,14 +1,14 @@
-import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Message, Role, Store } from '@studio/shared'
 import Database from 'better-sqlite3'
-import { and, desc, eq, gt, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, lt, sql } from 'drizzle-orm'
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { z } from 'zod'
-import { conversations, messages, profiles, snapshots, traces } from './schema'
+import { conversations, messages, profiles, snapshots, tokenLedger, traces } from './schema'
+import { projectStore } from './projects'
 import { createMeetingRepository } from './meetings'
 import { createTracer, type TraceOptions } from './tracer'
 
@@ -55,15 +55,18 @@ function createStore(db: BetterSQLite3Database, options: TraceOptions, close: ()
     tracer: createTracer(db, options),
     meetings: createMeetingRepository(db, sanitize),
     close,
-    createConversation(role) {
-      const id = randomUUID()
-      const now = Date.now()
-      db.insert(conversations).values({ id, role, title: '', createdAt: now, updatedAt: now }).run()
-      return id
+    ...projectStore(db, sanitize),
+    tokenUsage(fromMs, toMs) {
+      const { inputTokens, outputTokens, recordedAt } = tokenLedger
+      return db.select({
+        used: sql<number>`coalesce(sum(${inputTokens}), 0) + coalesce(sum(${outputTokens}), 0)`,
+        unknown: sql<number>`count(*) filter (where ${inputTokens} is null or ${outputTokens} is null)`,
+      }).from(tokenLedger).where(and(gte(recordedAt, fromMs), lt(recordedAt, toMs))).get()!
     },
     listConversations(offset, limit) {
       const rows = db.select({
         id: conversations.id, role: conversations.role, updatedAt: conversations.updatedAt,
+        projectId: conversations.projectId, mode: conversations.mode,
         title: sql<string>`substr(json_extract(${messages.body}, '$.text'), 1, 64)`
       }).from(conversations).innerJoin(messages, and(
         eq(messages.conversationId, conversations.id), eq(messages.seq, 1), eq(messages.role, 'user')

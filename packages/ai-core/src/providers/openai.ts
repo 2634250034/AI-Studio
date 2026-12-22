@@ -32,6 +32,7 @@ export async function openai(config: RuntimeConfig, input: Input, transport: typ
     type: 'function' as const, function: { name, description, parameters: toolSchema(inputSchema) }
   }))
   const stream = await client.chat.completions.create({
+    ...(input.effort && input.effort !== 'default' ? { reasoning_effort: input.effort } : {}),
     model: input.model, stream: true, stream_options: { include_usage: true },
     max_completion_tokens: config.context.outputReserveTokens,
     messages: [{ role: 'system', content: system }, ...messages.map(serialize)],
@@ -41,12 +42,17 @@ export async function openai(config: RuntimeConfig, input: Input, transport: typ
   const pending = new Map<number, { callId: string; name: string; raw: string }>()
   let stop: string | null = null
   let usage
+  let reasoningSummary = ''
   for await (const chunk of stream) {
     if (chunk.usage) usage = chunk.usage
     const choice = chunk.choices[0]
     if (!choice) continue
     const { delta, finish_reason } = choice
     if (finish_reason) stop = finish_reason
+    // Only a relay's explicit public summary is displayable. Never capture reasoning_content.
+    if ('reasoning_summary' in delta && typeof delta.reasoning_summary === 'string') {
+      reasoningSummary += delta.reasoning_summary
+    }
     if (delta.content) input.onDelta(delta.content)
     if (delta.refusal) input.onDelta(delta.refusal)
     for (const part of delta.tool_calls ?? []) {
@@ -61,7 +67,7 @@ export async function openai(config: RuntimeConfig, input: Input, transport: typ
   if (stop === 'length') throw new StudioError('PROVIDER_TRUNCATED')
   if (stop !== (pending.size ? 'tool_calls' : 'stop')) throw new StudioError('PROVIDER_INVALID_RESPONSE')
   return {
-    stop, inputTokens: usage?.prompt_tokens ?? null, outputTokens: usage?.completion_tokens ?? null,
+    stop, reasoningSummary, inputTokens: usage?.prompt_tokens ?? null, outputTokens: usage?.completion_tokens ?? null,
     cached: usage?.prompt_tokens_details?.cached_tokens ?? null,
     calls: Array.from(pending.values(), ({ name, callId, raw }) => ({ name, callId, arguments: parseArguments(raw) }))
   }

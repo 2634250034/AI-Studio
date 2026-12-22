@@ -43,7 +43,7 @@ try {
   const post = (path: string, body: unknown) => fetch(url + path, {
     method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' }
   })
-  const { conversationId } = await (await post('/api/conversations', { role: 'frontend' })).json()
+  const { conversationId } = await (await post('/api/conversations', { mode: 'workflow', role: 'frontend' })).json()
   const events = await (await post('/api/chat', { conversationId, text: '请用工具将 6 乘二。' })).text()
   const id = (await (await fetch(url + '/api/conversations/' + conversationId)).json()).traces[0].traceId
   const trace: Trace = await (await fetch(url + '/api/traces/' + id)).json()

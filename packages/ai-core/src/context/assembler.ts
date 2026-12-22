@@ -22,7 +22,7 @@ export function parseSnapshot(text: string): Snapshot {
 }
 
 // Provider-neutral estimate. Billing always comes from the provider.
-function estimateTokens(value: unknown): number {
+export function estimateTokens(value: unknown): number {
   const text = JSON.stringify(value)
   return Math.ceil(text.length / 3 + (Buffer.byteLength(text) - text.length) / 2)
 }
@@ -106,11 +106,12 @@ function meetingLayers(input: AssemblyInput, registry: SkillRegistry): Layers {
 
 export function createAssembler(
   store: Store, limits: RuntimeConfig['context'], compress: Compress,
-  registry: SkillRegistry = createSkillRegistry()
+  registry: SkillRegistry = createSkillRegistry(), compressorWindow = limits.windowTokens
 ): ContextAssembler {
   const availableTokens = limits.windowTokens - limits.outputReserveTokens
-  const checked = (layers: Layers) => {
-    if (estimateTokens(layers) > availableTokens) throw new StudioError('CONTEXT_OVERFLOW')
+  const compressorTokens = compressorWindow - limits.outputReserveTokens
+  const checked = (layers: Layers, budget = availableTokens) => {
+    if (estimateTokens(layers) > budget) throw new StudioError('CONTEXT_OVERFLOW')
     return layers
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
@@ -119,7 +120,7 @@ export function createAssembler(
     async assemble(input) {
       const { conversationId, role, signal, incoming } = input
       signal.throwIfAborted()
-      if (input.task === 'compress') return checked(compressionLayers(incoming))
+      if (input.task === 'compress') return checked(compressionLayers(incoming), compressorTokens)
       if (input.task === 'extract' || input.task === 'project') return checked(meetingLayers(input, registry))
       if (input.task !== 'chat' || !conversationId || !role || store.getRole(conversationId) !== role) {
         throw new StudioError('INVALID_CONTEXT')
@@ -145,7 +146,7 @@ export function createAssembler(
           estimateTokens(original) <= availableTokens) return original
 
       // Never split a turn. The current user and all subsequent tool exchanges stay live.
-      const end = compressionEnd(rows, history.snapshot, availableTokens)
+      const end = compressionEnd(rows, history.snapshot, compressorTokens)
       if (end <= 0) return checked(original)
 
       const payload = JSON.stringify({

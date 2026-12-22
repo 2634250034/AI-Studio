@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { StudioError, type Json, type Message, type RunInput, type SpanRef,
+import { StudioError, type Message, type RunInput, type SpanData, type SpanRef,
   type Tool, type ToolCall, type Tracer } from '@studio/shared'
+import type { RequestReview } from './reviews'
 import { failure, interruptible } from './control'
 
 export function createToolset(tools: Tool[]) {
@@ -12,40 +13,53 @@ export function createToolset(tools: Tool[]) {
   }))
 
   async function invoke(
-    call: ToolCall, tracer: Tracer, parent: SpanRef, step: number, signal: AbortSignal, emit: RunInput['emit']
+    call: ToolCall, tracer: Tracer, parent: SpanRef, step: number, signal: AbortSignal, emit: RunInput['emit'],
+    requestReview?: RequestReview
   ): Promise<Message> {
     const { callId, name } = call
-    const event = { callId, name, traceId: parent.traceId }
-    const span = await tracer.startSpan(parent, 'ToolCall', step, { ...call, rawResult: null, isError: false })
+    const tool = available.get(name)
+    const source = tool?.source ?? 'builtin'
+    const event = { callId, name, traceId: parent.traceId, source }
+    const data: SpanData['ToolCall'] = {
+      ...call, source, review: requestReview ? 'manual' : 'auto', rawResult: null, isError: false
+    }
+    const span = await tracer.startSpan(parent, 'ToolCall', step, data)
     const message = { id: randomUUID(), role: 'tool', callId } as const
-    let rawResult: Json = null
     let paths: string[] = []
     try {
-      emit({ ...event, type: 'tool.start' })
-      const tool = available.get(name)
       if (!tool) throw new StudioError('TOOL_FORBIDDEN')
       const input = tool.input.safeParse(call.arguments)
       if (!input.success) {
         paths = input.error.issues.map(issue => issue.path.join('.'))
         throw new StudioError('INVALID_TOOL_INPUT')
       }
+      if (requestReview) {
+        const args = z.json().safeParse(input.data)
+        if (!args.success) throw new StudioError('INVALID_TOOL_INPUT')
+        const approved = await requestReview(parent.traceId, { ...call, arguments: args.data }, source, signal, emit)
+        data.decision = approved ? 'approved' : 'rejected'
+        if (!approved) throw new StudioError('TOOL_REJECTED')
+      }
+      signal.throwIfAborted()
+      emit({ ...event, type: 'tool.start' })
       const result = await interruptible(signal, () => tool.execute(input.data, signal))
       const json = z.json().safeParse(result)
       if (!json.success) throw new StudioError('INVALID_TOOL_OUTPUT')
-      rawResult = json.data
-      const output = tool.output.safeParse(rawResult)
+      data.rawResult = json.data
+      const output = tool.output.safeParse(data.rawResult)
       if (!output.success) throw new StudioError('INVALID_TOOL_OUTPUT')
       const value = z.json().safeParse(output.data)
       if (!value.success) throw new StudioError('INVALID_TOOL_OUTPUT')
-      await span.finish({ status: 'succeeded' }, { ...call, rawResult, isError: false })
+      await span.finish({ status: 'succeeded' }, data)
       return { ...message, result: value.data, isError: false }
     } catch (error) {
       const outcome = failure(error instanceof StudioError ? error : new StudioError('TOOL_ERROR'), signal)
-      await span.finish(outcome, { ...call, rawResult, isError: true })
+      data.isError = true
+      await span.finish(outcome, data)
       signal.throwIfAborted()
       return { ...message, result: { code: outcome.code, paths }, isError: true }
     } finally {
-      emit({ ...event, type: 'tool.end' })
+      emit({ ...event, type: 'tool.end', isError: data.isError })
     }
   }
   return { index, invoke }

@@ -66,7 +66,10 @@ export function Detail({ meeting, onEdit, reload, generate, extractionTrace, ext
   const extract = useMutation({
     mutationFn: () => api<{ meeting: Meeting; traceId: string }>(`/api/meetings/${id}/extract`, { method: 'POST' }),
     retry: false,
-    onSettled() { void client.invalidateQueries({ queryKey: ['meetings'] }) },
+    onSettled() {
+      void client.invalidateQueries({ queryKey: ['meetings'] })
+      void client.invalidateQueries({ queryKey: ['quota'] })
+    },
   })
   const retry = () => extract.mutate(undefined, {
     onSuccess({ traceId }) {
@@ -94,6 +97,12 @@ export function Detail({ meeting, onEdit, reload, generate, extractionTrace, ext
     setTrace(trace ?? null)
     return () => setTrace(null)
   }, [setTrace, trace])
+
+  useEffect(() => {
+    if (projection.dataUpdatedAt || projection.errorUpdatedAt) {
+      void client.invalidateQueries({ queryKey: ['quota'] })
+    }
+  }, [client, projection.dataUpdatedAt, projection.errorUpdatedAt])
 
   const selectRole = (next: Role) => {
     setRole(next)

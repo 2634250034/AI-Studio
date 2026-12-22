@@ -2,11 +2,15 @@
 
 个人版 AI 工作台。阶段 4 已接通 React 对话、角色画像、多视角会议和 Debug 面板。[界面设计与交互](docs/04-design.md) · [开发计划](DEVELOPMENT_PLAN.md) · [架构](docs/01-architecture.md) · [配置](docs/01-config.md) · [数据库](docs/01-database.md) · [AI 契约](docs/01-ai-contracts.md)
 
+## 项目工作台
+
+从「本地项目」选择目录后开启普通会话，也可切到 Workflow 免选项目。旧会话先阅读，归档时再绑定。模型、思考深度与每轮工具审核都在输入区调整。[项目、模型、审核和额度说明](docs/04-projects.md)
+
 ## 先看工作台
 
 安装依赖后运行 `pnpm preview`，打开本机回环地址的 4173 端口。页面右上角标有「离线演示」。可从左侧打开示例周会，切换三个角色、点击数字查看原文，或选择「在对话中整理」带入草稿。点击回复下的「本轮详情」检查时间线、脱敏请求和用量。
 
-演示模式有独立的内存 SQLite 和本机模拟模型。模型使用预设回答及关键词规则，Token 为示例估算。聊天、会议、画像和 Trace 在重启时清空。此入口不读取私有配置，不使用真实模型和外部服务。设备外观偏好保存在当前浏览器。
+演示模式有独立的内存 SQLite、本机模拟模型与演示余额。选择项目并启用人工审核后，输入「查询进度」可验证一次性审核。模型使用预设回答及关键词规则，Token 为示例估算。聊天、会议、画像和 Trace 在重启时清空。此入口不读取私有配置，不使用真实模型和外部服务。设备外观偏好保存在当前浏览器。
 
 ## 安装与离线验证
 
@@ -46,8 +50,13 @@ pnpm start
 | --- | --- | --- |
 | GET `/api/health` | 无 | 服务存活状态，不验证模型网络 |
 | GET `/api/conversations` | 可选 offset 和 limit，默认 0 和 30，最多 100 | 按最近更新排序，返回 items 和 nextOffset。标题截取首条已脱敏消息，空会话隐藏 |
-| POST `/api/conversations` | `role` 取 frontend、ui 或 backend | 201，返回 conversationId 和角色 |
-| POST `/api/chat` | `conversationId`、`text`，可选 `skill` | SSE 流，每条数据含 traceId、seq、type |
+| GET `/api/workspace` | 无 | 可选模型、深度、技能索引与默认审核模式 |
+| GET `/api/quota` | 无 | 服务商余额、本地用量与剩余预算 |
+| GET 或 POST `/api/projects` | 新增时提交 name 和 path | 项目列表或新增项目 |
+| POST `/api/conversations` | role 和 mode，project 模式必填 projectId，workflow 模式不绑定 | 201，返回会话 ID、角色与归属 |
+| PUT `/api/conversations/{id}/project` | projectId | 仅允许旧会话一次性归档 |
+| POST `/api/traces/{traceId}/reviews/{requestId}` | approved 布尔值 | 单次审核决定，失效或重复返回 409 |
+| POST `/api/chat` | `conversationId`、`text`，可选 `skill`、`model`、`effort`、`review` | SSE 流，每条数据含 traceId、seq、type |
 | GET `/api/conversations/{id}` | 可选 after 和 limit，默认 0 和 50，最多 100 | 按消息序号分页、下一游标及本会话 Trace 索引 |
 | GET `/api/traces/{id}` | Trace ID | 按 parentSpanId 可还原的节点列表和脱敏详情 |
 

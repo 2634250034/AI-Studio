@@ -2,22 +2,34 @@ import { randomUUID } from 'node:crypto'
 import type { Outcome, SpanData, SpanHandle, SpanKind, Trace, Tracer } from '@studio/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import { messages, spans, traces } from './schema'
+import { messages, spans, tokenLedger, traces } from './schema'
 
 export interface TraceOptions {
   details: boolean
   sanitize: <T>(value: T) => T
 }
 
+const interruptedFields = { spanId: spans.spanId, kind: spans.kind, recordedAt: spans.endedAtMs }
+type Interrupted = { spanId: string; kind: SpanKind; recordedAt: number | null }
+
+function accountInterrupted(tx: BetterSQLite3Database, rows: Interrupted[]) {
+  for (const { kind, spanId, recordedAt } of rows) {
+    if (kind === 'LLMGeneration' && recordedAt !== null) {
+      tx.insert(tokenLedger).values({ spanId, recordedAt }).run()
+    }
+  }
+}
+
 export function createTracer(db: BetterSQLite3Database, { details, sanitize }: TraceOptions): Tracer {
   // Each database belongs to a single runtime. In-flight work cannot be resumed after a crash.
   db.transaction(tx => {
     const now = Date.now()
-    tx.update(spans).set({
+    const interrupted = tx.update(spans).set({
       status: 'failed',
       endedAtMs: sql`max(${now}, ${spans.startedAtMs})`,
       payload: sql`json_set(${spans.payload}, '$.code', 'INTERRUPTED', '$.message', 'Runtime stopped')`,
-    }).where(eq(spans.status, 'running')).run()
+    }).where(eq(spans.status, 'running')).returning(interruptedFields).all()
+    accountInterrupted(tx, interrupted)
     tx.update(traces).set({
       status: 'failed', endedAtMs: sql`max(${now}, ${traces.startedAtMs})`,
     }).where(eq(traces.status, 'running')).run()
@@ -46,12 +58,19 @@ export function createTracer(db: BetterSQLite3Database, { details, sanitize }: T
           const result = tx.update(spans).set({
             status: outcome.status, endedAtMs, payload: payload(step, data, outcome),
           }).where(and(eq(spans.spanId, spanId), eq(spans.status, 'running'))).run()
-          if (kind !== 'AgentRun' || !result.changes) return
-          tx.update(spans).set({
+          if (!result.changes) return
+          if (kind === 'LLMGeneration' && 'usage' in data) {
+            const { inputTokens, outputTokens } = data.usage
+            tx.insert(tokenLedger).values({ spanId, recordedAt: endedAtMs, inputTokens, outputTokens }).run()
+          }
+          if (kind !== 'AgentRun') return
+          const interrupted = tx.update(spans).set({
             status: outcome.status === 'failed' ? 'failed' : 'cancelled',
             endedAtMs: sql`max(${endedAtMs}, ${spans.startedAtMs})`,
             payload: sql`json_set(${spans.payload}, '$.code', 'RUN_ENDED', '$.message', 'Parent finished')`,
-          }).where(and(eq(spans.traceId, traceId), eq(spans.status, 'running'))).run()
+          }).where(and(eq(spans.traceId, traceId), eq(spans.status, 'running')))
+            .returning(interruptedFields).all()
+          accountInterrupted(tx, interrupted)
           tx.update(traces).set({ status: outcome.status, endedAtMs }).where(eq(traces.traceId, traceId)).run()
         })
       },

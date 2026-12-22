@@ -80,7 +80,7 @@ try {
   const app = await createConfiguredServer({ config, database: ':memory:' })
   try {
     const post = (path: string, payload?: object) => app.inject({ method: 'POST', url: '/api/' + path, payload })
-    const { conversationId } = (await post('conversations', { role: 'ui' })).json()
+    const { conversationId } = (await post('conversations', { role: 'ui', mode: 'workflow' })).json()
     const chat = await post('chat', { conversationId, text: '计算' })
     assert.match(chat.body, /3 \+ 4 = 7/)
     const created = await post('meetings', { title: '例会', rawMinutes })

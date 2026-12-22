@@ -1,12 +1,22 @@
 .shell, .main, .body { display: flex; min-width: 0; min-height: 0; overflow: hidden }
-.shell { height: 100vh; height: 100dvh; background: var(--paper) }
+.shell {
+  height: 100vh; height: 100dvh; padding: 14px; gap: 13px;
+  background: radial-gradient(ellipse at 5% 95%, light-dark(#dbe7fc,#1c293f),transparent 52%),
+    radial-gradient(ellipse at 98% 0%, light-dark(#f0eaf9,#292434),transparent 48%), light-dark(#eef1f6,#101113);
+}
+.shell > .rail, .main, .shell > .inspector {
+  border: 1px solid var(--rim);
+  border-radius: 22px;
+  box-shadow: 0 0 0 1px light-dark(#182b4809,#0002), 0 6px 22px -6px var(--glow);
+}
+.main { background: var(--paper) }
 .main, .body { flex: 1; flex-direction: column }
 .shell, .rail, .bar { transition: background-color .2s }
 .rail {
-  display: flex; flex-direction: column; flex: 0 0 clamp(204px, 17vw, 252px); gap: 4px;
+  display: flex; flex-direction: column; flex: 0 0 clamp(218px, 18vw, 264px); gap: 4px;
   padding: env(safe-area-inset-top) 13px max(env(safe-area-inset-bottom), 15px);
   background: linear-gradient(155deg, var(--pane) 52%, light-dark(#edf4fc, #1d2530));
-  border-right: 1px solid var(--edge);
+  overflow-y: auto;
   backdrop-filter: blur(26px);
   min-width: 0;
   header {
@@ -27,9 +37,10 @@
   h2 { color: var(--faint); font-size: 12px; letter-spacing: .04em; padding: 22px 11px 4px; font-weight: 500 }
 }
 .history {
-  flex: 1; overflow: auto; padding: 3px; margin: 0 -3px; font-size: 13px; color: var(--sub);
+  flex: 1; min-height: 75px; overflow: auto; padding: 3px; margin: 0 -3px; font-size: 13px; color: var(--sub);
   button { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-bottom: 3px }
   span { display: block; padding: 8px 11px }
+  small { display: block; font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; margin-top: 3px }
 }
 .account {
   display: flex; align-items: center; gap: 10px; padding: 14px 7px 0; margin-top: 10px;
@@ -78,6 +89,8 @@
 .mobileNav { width: min(290px,86vw); .rail { height: 100% } }
 .mobileDebug { inset: 0 0 0 auto; width: min(100%,410px); padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom) }
 @media (max-width: 760px) {
+  .shell { padding: 6px }
+  .shell > .main { border-radius: 17px }
   .bar { min-height: 60px; padding: calc(10px + env(safe-area-inset-top)) 11px 10px; gap: 6px }
   .icon, .debug { width: 36px; height: 38px; padding: 0 }
   .themes button { width: 30px; height: 30px }

@@ -15,7 +15,7 @@ export function httpTool(config: RuntimeConfig['tools'][number]): Tool {
   const headers = fixedHeaders(config.headers)
   if (method === 'POST') headers.set('content-type', 'application/json')
   return {
-    name, description,
+    name, description, source: 'http',
     input: compileSchema(config.inputSchema, true),
     output: compileSchema(config.outputSchema),
     async execute(input, signal) {

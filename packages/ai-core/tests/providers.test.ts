@@ -172,3 +172,38 @@ describe('Official SDK adapters', () => {
   })
 
 })
+
+it('forwards OpenAI effort and accepts explicit summary only', async () => {
+  const { run, input, request } = fixture('openai', sse(
+    { choices: [{ delta: { reasoning_summary: 'A', reasoning_content: 'not-public' } }] },
+    { choices: [{ delta: { reasoning_summary: 'B', content: 'answer' }, finish_reason: 'stop' }] },
+    '[DONE]'
+  ))
+  const result = await run({ ...input, effort: 'medium' })
+  expect((await request.mock.calls[0][0].json()).reasoning_effort).toBe('medium')
+  expect(result.generation.reasoningSummary).toBe('AB')
+  expect(JSON.stringify(result)).not.toContain('not-public')
+  expect(input.onDelta).toHaveBeenCalledExactlyOnceWith('answer')
+})
+
+it('forwards Anthropic effort without retaining private thinking blocks', async () => {
+  const { run, input, request } = fixture('anthropic', sse(
+    { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'not-public' } },
+    { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'answer' } },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' } },
+    { type: 'message_stop' }
+  ))
+  const result = await run({ ...input, effort: 'high' })
+  expect((await request.mock.calls[0][0].json()).output_config).toEqual({ effort: 'high' })
+  expect(result.generation.reasoningSummary).toBeNull()
+  expect(JSON.stringify(result)).not.toContain('not-public')
+  expect(input.onDelta).toHaveBeenCalledExactlyOnceWith('answer')
+})
+
+it.each(['openai', 'anthropic'] as const)('keeps default %s requests compatible with non-reasoning models', async protocol => {
+  const { run, input, request } = fixture(protocol, sse())
+  await expect(run({ ...input, effort: 'default' })).rejects.toThrow()
+  const body = await request.mock.calls[0][0].json()
+  expect(body).not.toHaveProperty('output_config')
+  expect(body).not.toHaveProperty('reasoning_effort')
+})
