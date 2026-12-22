@@ -1,6 +1,6 @@
 import { access, constants, realpath, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { IdParam, StudioError, type Store } from '@studio/shared'
+import { IdParam, ProjectStatusSchema, StudioError, TaskChanges, TaskInput, type Store } from '@studio/shared'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 
@@ -9,6 +9,8 @@ const project = z.strictObject({
   path: z.string().trim().min(1).max(4096),
 })
 const binding = z.strictObject({ projectId: z.uuid() })
+const taskParam = IdParam.extend({ taskId: z.uuid() })
+const projectUpdate = z.strictObject({ status: ProjectStatusSchema })
 
 async function localDirectory(path: string) {
   if (!isAbsolute(path) || path.startsWith('//') || path.startsWith('\\\\')) {
@@ -25,7 +27,27 @@ async function localDirectory(path: string) {
 }
 
 export function registerProjects(app: FastifyInstance, store: Store) {
+  const { progress } = store
   app.get('/api/projects', async () => store.listProjects())
+  app.get('/api/projects/overview', async () => progress.overview())
+  app.patch('/api/projects/:id', async req => {
+    const { id } = IdParam.parse(req.params)
+    return progress.setStatus(id, projectUpdate.parse(req.body).status)
+  })
+  app.get('/api/projects/:id/tasks', async req => progress.listTasks(IdParam.parse(req.params).id))
+  app.post('/api/projects/:id/tasks', async (req, reply) => {
+    const { id } = IdParam.parse(req.params)
+    return reply.code(201).send(progress.addTask(id, TaskInput.parse(req.body).title))
+  })
+  app.patch('/api/projects/:id/tasks/:taskId', async req => {
+    const { id, taskId } = taskParam.parse(req.params)
+    return progress.updateTask(id, taskId, TaskChanges.parse(req.body))
+  })
+  app.delete('/api/projects/:id/tasks/:taskId', async req => {
+    const { id, taskId } = taskParam.parse(req.params)
+    progress.deleteTask(id, taskId)
+    return { ok: true }
+  })
   app.post('/api/projects', async (req, reply) => {
     const { name, path } = project.parse(req.body)
     return reply.code(201).send(store.addProject(name, await localDirectory(path)))

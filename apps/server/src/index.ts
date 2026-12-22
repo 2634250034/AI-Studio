@@ -104,8 +104,8 @@ export function createServer({ config, database, provider, tools = [], web = fal
   })
   app.get('/api/health', async () => ({ ok: true, preview }))
   app.get('/api/conversations', async req => {
-    const { offset, limit } = ConversationPage.parse(req.query)
-    const items = store.listConversations(offset, limit + 1)
+    const { offset, limit, ...filter } = ConversationPage.parse(req.query)
+    const items = store.listConversations(offset, limit + 1, filter)
     return { items: items.slice(0, limit), nextOffset: items.length > limit ? offset + limit : null }
   })
   app.post('/api/conversations', async (req, reply) => {

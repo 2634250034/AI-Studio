@@ -1,7 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import Fastify from 'fastify'
 import { parseConfig } from '@studio/config'
-import type { Fact, Role, Summary } from '@studio/shared'
+import type { Fact, ProjectStatus, Role, Summary } from '@studio/shared'
 import { createConfiguredServer } from './index'
 import { fileURLToPath } from 'node:url'
 
@@ -111,15 +111,28 @@ const config = parseConfig({
 const app = await createConfiguredServer({ config, database: ':memory:', web: true, preview: true })
 app.addHook('onClose', async () => mock.close())
 try {
-  async function post(path: string, payload: object) {
-    const response = await app.inject({ method: 'POST', url: '/api/' + path, payload })
+  async function post(path: string, payload: object, method: 'POST' | 'PATCH' = 'POST') {
+    const response = await app.inject({ method, url: '/api/' + path, payload })
     if (response.statusCode >= 400 || response.body.includes('event: error')) throw new Error('Preview data failed')
     return response
   }
   await post('meetings', { title: '项目上线周会', rawMinutes: sample })
-  const { id: projectId } = (await post('projects', {
-    name: 'AI Studio', path: fileURLToPath(new URL('../../../', import.meta.url))
-  })).json()
+  async function project(name: string, directory: string, status: ProjectStatus, titles: string[], done: number) {
+    const { id } = (await post('projects', {
+      name, path: fileURLToPath(new URL(directory, import.meta.url))
+    })).json()
+    await post('projects/' + id, { status }, 'PATCH')
+    const tasks = 'projects/' + id + '/tasks'
+    for (const [index, title] of titles.entries()) {
+      const task = (await post(tasks, { title })).json()
+      if (index < done) await post(tasks + '/' + task.id, { done: true }, 'PATCH')
+    }
+    return id
+  }
+  await project('会议服务', '../', 'blocked', ['提取会议事实', '确认接口权限', '核对返回格式'], 1)
+  await project('设计系统', '../../web/', 'completed', ['定义浅色和深色主题', '验收移动端布局'], 2)
+  const projectId = await project('AI Studio', '../../../', 'active',
+    ['项目归档', '模型切换', '工具审核', '完善工作台', '回归测试'], 3)
   for (const role of [...roles].reverse()) {
     const { conversationId } = (await post('conversations', { role, mode: 'project', projectId })).json()
     const text = { backend: '后端待办整理', ui: '登录页设计交付', frontend: '本周上线准备' }[role]

@@ -164,6 +164,7 @@ export interface Tracer {
 
 export type Row = { seq: number; message: Message }
 export interface Store {
+  progress: import('./progress').ProgressRepository
   meetings: import('./meetings').MeetingRepository
   tracer: Tracer
   close(): void
@@ -173,7 +174,7 @@ export interface Store {
   listProjects(): Project[]
   addProject(name: string, path: string): Project
   tokenUsage(fromMs: number, toMs: number): { used: number; unknown: number }
-  listConversations(offset: number, limit: number): import('./http').ConversationListItem[]
+  listConversations(offset: number, limit: number, filter?: { projectId?: string; mode?: 'workflow' | 'legacy' }): import('./http').ConversationListItem[]
   getRole(id: string): Role | null
   getProfile(role: Role): Profile & { revision: number }
   append(id: string, message: Message): number
@@ -229,3 +230,4 @@ export interface Tool {
 }
 export * from './http'
 export * from './meetings'
+export * from './progress'

@@ -1,15 +1,15 @@
 .links {
-  display: grid; gap: 4px; min-width: 0;
+  display: grid; gap: 2px; min-width: 0;
   > button, .row { display: flex; align-items: center; gap: 11px; width: 100%; min-width: 0 }
   > button {
-    min-height: 38px; padding: 8px 12px; border-radius: 11px; text-align: left; font-weight: 500;
+    min-height: 36px; padding: 6px 12px; border-radius: 11px; text-align: left; font-weight: 500;
     &:hover { background: var(--hover) }
     > span:not(.row) { margin-left: auto; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums }
   }
   svg { width: 17px; height: 17px }
   .row svg:last-child { width: 14px; margin-left: auto; color: var(--faint) }
   .credit {
-    flex-direction: column; align-items: stretch; gap: 7px; margin-top: 6px; padding: 11px 12px 13px;
+    flex-direction: column; align-items: stretch; gap: 5px; margin-top: 5px; padding: 9px 12px 11px;
     background: color-mix(in srgb, var(--tile) 66%, transparent); border: 1px solid var(--rim); border-radius: 16px;
     box-shadow: 0 2px 6px var(--glow);
     &:hover { background: var(--tile) }
@@ -50,4 +50,69 @@
 @media (pointer: coarse) {
   .links > button, .dialog button { min-height: 44px }
   .dialog input { font-size: 16px }
+}
+
+.dialog[data-library=projects] {
+  width: min(906px, calc(100% - 28px));
+  max-height: min(88dvh, 820px);
+  scrollbar-width: thin;
+  form { max-width: 480px; margin: 18px auto }
+  &:has(form) { width: min(488px, calc(100% - 28px)) }
+  footer, .tools { display: flex; align-items: center; gap: 12px; margin-top: 20px }
+  .primary { margin-top: 0; border-radius: 99px; white-space: nowrap }
+}
+.search {
+  display: flex; align-items: center; gap: 9px; padding-inline: 14px;
+  background: var(--tile); border-radius: 24px; border: 1px solid var(--edge);
+  flex: 1; color: var(--sub); min-width: 0;
+  &:focus-within { border-color: var(--blue) }
+  input[type=search] { border: 0; background: transparent; padding: 9px 0; color: var(--ink); outline: 0; min-width: 0; font-size: 14px }
+}
+.cards {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(245px,100%),1fr)); gap: 16px; margin-top: 22px;
+  .project {
+    --folder: var(--blue);
+    &:nth-child(3n+2) { --folder: light-dark(#7856d6,#bda6ff) }
+    &:nth-child(3n+3) { --folder: light-dark(#057d76,#66dfc9) }
+    display: flex; flex-direction: column; border-radius: 21px; min-width: 0;
+    &[data-current=true] { outline: 1px solid var(--blue) }
+    transition: transform .18s ease;
+    &:hover { transform: translateY(-2px) }
+    a {
+      display: flex; gap: 5px; align-items: center; margin: 0 18px; min-height: 43px;
+      justify-content: center; border-top: 1px solid var(--edge);
+      color: var(--sub); text-decoration: none; font-size: 13px;
+      &:hover { color: var(--blue) }
+    }
+  }
+  .choose {
+    display: flex; flex-direction: column; align-items: stretch; text-align: left; padding: 18px;
+    border-radius: 21px 21px 0 0;
+    background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--folder) 10%,transparent),transparent 75%);
+    strong { font-size: 17px; font-weight: 600; margin: 14px 0 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    .path { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; direction: rtl; text-align: left; font-size: 12px }
+    progress::-webkit-progress-value { background: var(--folder) }
+  }
+}
+.projectTop, .figures { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 12px }
+.projectTop > svg { color: var(--blue) }
+.folder {
+  border-radius: 14px; background: color-mix(in srgb, var(--folder) 13%, transparent); color: var(--folder);
+  display: grid; place-items: center; width: 42px; height: 42px; margin-right: auto;
+  svg { fill: color-mix(in srgb, var(--folder) 18%, transparent) }
+}
+.status {
+  border-radius: 20px; background: var(--hover); padding: 4px 10px;
+  &[data-status=active] { color: var(--blue) }
+  &[data-status=blocked] { color: var(--danger) }
+  &[data-status=completed] { color: light-dark(#047a56,#6be6b7) }
+}
+.figures { margin: 20px 0 9px; b { margin-left: auto; font-weight: 550; color: var(--ink) } }
+.empty { padding: 36px 0; text-align: center }
+@media (max-width: 520px) {
+  .dialog[data-library=projects] { padding: 18px; .primary { padding-inline: 12px } }
+  .search input[type=search] { font-size: 16px }
+  .dialog[data-library=projects] .tools { flex-wrap: wrap; gap: 8px }
+  .search { flex-basis: 148px; padding-inline: 10px }
+  .cards { gap: 12px; margin-top: 14px }
 }

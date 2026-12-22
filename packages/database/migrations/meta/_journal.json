@@ -15,6 +15,13 @@
       "when": 1797932900163,
       "tag": "0001_projects_and_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797934436816,
+      "tag": "0002_project_progress",
+      "breakpoints": true
     }
   ]
 }

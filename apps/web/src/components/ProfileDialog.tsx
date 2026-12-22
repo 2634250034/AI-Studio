@@ -1,3 +1,4 @@
+import { Glass } from 'open-glass-ui'
 import { useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -62,11 +63,13 @@ export function ProfileDialog({ open, close }: { open: boolean; close(): void })
   return <Dialog.Root open={open} onOpenChange={value => { if (!value) close() }}>
     <Dialog.Portal>
       <Dialog.Overlay className={s.shade} />
-      <Dialog.Content className={s.modal}>
-        <Dialog.Close className={s.close} aria-label="关闭角色画像"><X size={18} /></Dialog.Close>
-        <Dialog.Title>角色画像</Dialog.Title>
-        <Dialog.Description>保存后会刷新当前打开的同角色总结，可能产生模型费用。</Dialog.Description>
-        <ProfileEditor close={close} />
+      <Dialog.Content asChild>
+        <Glass material="frosted" className={s.modal}>
+          <Dialog.Close className={s.close} aria-label="关闭角色画像"><X size={18} /></Dialog.Close>
+          <Dialog.Title>角色画像</Dialog.Title>
+          <Dialog.Description>保存后会刷新当前打开的同角色总结，可能产生模型费用。</Dialog.Description>
+          <ProfileEditor close={close} />
+        </Glass>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>
