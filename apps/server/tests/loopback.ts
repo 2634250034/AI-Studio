@@ -36,7 +36,7 @@ const config = parseConfig({
   protocol: 'anthropic', API_URL: endpoint, API_KEY: 'local-fake-credential', models: { main: 'test' },
   trace: { enabled: true, logLevel: 'silent' }, agent: { timeoutMs: 5000, maxSteps: 2 }
 })
-const server = createServer({ config, database: ':memory:' })
+const server = createServer({ fixture: true, config, database: ':memory:' })
 try {
   const url = await server.listen({ host: '127.0.0.1', port: 0 })
   const post = (path: string, body: unknown, signal?: AbortSignal) => fetch(url + path, {

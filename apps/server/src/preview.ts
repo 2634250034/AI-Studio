@@ -111,8 +111,16 @@ const config = parseConfig({
 const app = await createConfiguredServer({ config, database: ':memory:', web: true, preview: true })
 app.addHook('onClose', async () => mock.close())
 try {
-  async function post(path: string, payload: object, method: 'POST' | 'PATCH' = 'POST') {
-    const response = await app.inject({ method, url: '/api/' + path, payload })
+  const headers = { host: '127.0.0.1:4173', origin: 'http://127.0.0.1:4173', cookie: '' }
+  async function login(as: 'admin' | 'member') {
+    const response = await app.inject({ method: 'POST', url: '/api/auth/preview', headers, payload: { as } })
+    if (response.statusCode !== 200) throw new Error('Preview login failed')
+    headers.cookie = response.cookies.map(item => item.name + '=' + item.value).join('; ')
+  }
+  await login('member')
+  await login('admin')
+  async function post(path: string, payload: object, method: 'POST' | 'PATCH' | 'PUT' = 'POST') {
+    const response = await app.inject({ method, headers, url: '/api/' + path, payload })
     if (response.statusCode >= 400 || response.body.includes('event: error')) throw new Error('Preview data failed')
     return response
   }
@@ -133,11 +141,14 @@ try {
   await project('设计系统', '../../web/', 'completed', ['定义浅色和深色主题', '验收移动端布局'], 2)
   const projectId = await project('AI Studio', '../../../', 'active',
     ['项目归档', '模型切换', '工具审核', '完善工作台', '回归测试'], 3)
+  await post('projects/' + projectId + '/members', { userId: 'demo-member', enabled: true }, 'PUT')
+  await post('projects/' + projectId + '/stages/0/complete', {})
   for (const role of [...roles].reverse()) {
     const { conversationId } = (await post('conversations', { role, mode: 'project', projectId })).json()
     const text = { backend: '后端待办整理', ui: '登录页设计交付', frontend: '本周上线准备' }[role]
     await post('chat', { conversationId, text })
   }
+  await post('auth/logout', {})
   seeding = false
   const address = await app.listen({ host: '127.0.0.1', port: 4173 })
   console.log('AI Studio 离线演示', address)

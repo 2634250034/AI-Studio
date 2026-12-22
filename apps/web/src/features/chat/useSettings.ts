@@ -38,7 +38,7 @@ export function useSettings(role: Role, binding?: Binding) {
     queryKey: ['workspace'], queryFn: ({ signal }) => api<WorkspaceInfo>('/api/workspace', { signal })
   })
   const projects = useQuery({
-    queryKey: ['projects'], queryFn: ({ signal }) => api<Project[]>('/api/projects', { signal })
+    queryKey: ['projects'], refetchInterval: 30_000, refetchOnWindowFocus: true, queryFn: ({ signal }) => api<Project[]>('/api/projects', { signal })
   })
 
   useLayoutEffect(() => {

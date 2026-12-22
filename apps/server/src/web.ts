@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify'
 export function registerWeb(app: FastifyInstance, root = fileURLToPath(new URL('../../web/dist/', import.meta.url))) {
   if (!existsSync(join(root, 'index.html'))) return
   app.register(fastifyStatic, { root, wildcard: false, index: false, serveDotFiles: false })
-  for (const path of ['/', '/chat/:id', '/meetings', '/meetings/:id', '/cockpit', '/cockpit/:id']) {
+  for (const path of ['/', '/login', '/chat/:id', '/meetings', '/meetings/:id', '/cockpit', '/cockpit/:id']) {
     app.get(path, (_req, reply) => reply.sendFile('index.html'))
   }
 }

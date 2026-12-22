@@ -1,3 +1,5 @@
+import { Delivery } from './Delivery'
+import { CommitHistory } from '../repositories'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -108,7 +110,12 @@ export function ProjectDetail({ project }: { project: ProjectProgress }) {
         <p className={s.meta}>完成率按任务计算，项目状态由你单独设置。</p>
       </section>
     </Glass>
-    <section className={s.tasks}>
+    <nav className={s.shortcuts} aria-label="项目详情分区">
+      {['成员与排期', '任务清单', 'Git 提交'].map((label, i) =>
+        <button key={label} onClick={() => document.getElementById('project-section-' + i)?.scrollIntoView({ block: 'start' })}>{label}</button>)}
+    </nav>
+    <div id="project-section-0"><Delivery id={id} /></div>
+    <section id="project-section-1" className={s.tasks}>
       <h2>任务清单</h2>
       <form className={s.add} onSubmit={e => {
         e.preventDefault()
@@ -126,5 +133,6 @@ export function ProjectDetail({ project }: { project: ProjectProgress }) {
         : <ul>{tasks.data.map(task =>
           <TaskRow key={task.id} task={task} pending={changes.isPending} save={save} />)}</ul>}
     </section>
+    <div id="project-section-2"><CommitHistory projectId={id} /></div>
   </>
 }

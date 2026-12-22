@@ -25,7 +25,7 @@ function setup(quota = {}) {
       usage: { inputTokens: 100, outputTokens: 22, cachedInputTokens: 5, cacheHit: true, estimatedCostUsd: null }
     } }
   }
-  const app = createServer({ config, database: ':memory:', provider })
+  const app = createServer({ fixture: true, config, database: ':memory:', provider })
   const post = (url: string, payload: object) => app.inject({ method: 'POST', url: '/api/' + url, payload })
   const get = async (url: string) => (await app.inject('/api/' + url)).json()
   return { app, post, get, requests }

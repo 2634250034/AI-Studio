@@ -21,7 +21,7 @@ const provider: Provider = async ({ onRequest, onDelta }) => {
 }
 
 it('protects the loopback API and rejects invalid bodies without exposing input', async () => {
-  const app = createServer({ config, provider, database: ':memory:' })
+  const app = createServer({ fixture: true, config, provider, database: ':memory:' })
   try {
     for (const headers of [{ host: 'remote.invalid' }, { origin: 'https://other.invalid' }]) {
       expect((await app.inject({ url: '/api/health', headers })).statusCode).toBe(403)
@@ -38,7 +38,7 @@ it('protects the loopback API and rejects invalid bodies without exposing input'
 
 it('round trips a sanitized conversation, terminal SSE event and trace after restarting', async () => {
   const database = join(mkdtempSync(join(tmpdir(), 'studio-server-')), 'test.sqlite')
-  let app = createServer({ config, provider, database })
+  let app = createServer({ fixture: true, config, provider, database })
   try {
     const created = await app.inject({ method: 'POST', url: '/api/conversations', payload: { mode: 'workflow', role: 'ui' } })
     const { conversationId } = created.json()
@@ -52,7 +52,7 @@ it('round trips a sanitized conversation, terminal SSE event and trace after res
     await app.close()
     expect(readFileSync(database).includes(config.API_KEY)).toBe(false)
     expect(readFileSync(database).includes('other-secret')).toBe(false)
-    app = createServer({ config, provider, database })
+    app = createServer({ fixture: true, config, provider, database })
     const page = (await app.inject('/api/conversations/' + conversationId + '?limit=1')).json()
     expect(page.messages).toHaveLength(1)
     expect(page.nextAfter).toBe(1)
@@ -66,7 +66,7 @@ it('round trips a sanitized conversation, terminal SSE event and trace after res
 })
 
 it('lists only started conversations with safe titles and stable pagination', async () => {
-  const app = createServer({ config, provider, database: ':memory:' })
+  const app = createServer({ fixture: true, config, provider, database: ':memory:' })
   try {
     const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload })
     for (const role of ['frontend', 'ui', 'backend']) {
@@ -92,7 +92,7 @@ it('serves the app only from its build directory and limits SPA fallbacks to UI 
   const { registerWeb } = await import('../src/web')
   const dir = mkdtempSync(join(tmpdir(), 'studio-ui-'))
   writeFileSync(join(dir, 'index.html'), '<main>AI Studio</main>')
-  const app = createServer({ config, provider, database: ':memory:' })
+  const app = createServer({ fixture: true, config, provider, database: ':memory:' })
   registerWeb(app, dir)
   try {
     for (const path of ['/', '/chat/abc', '/meetings', '/meetings/new', '/cockpit', '/cockpit/abc']) {

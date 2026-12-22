@@ -7,6 +7,7 @@ import { createConfiguredServer } from './index'
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 try {
   const config = await loader.load(root)
+  if (!config.auth) throw new ConfigError('CONFIG_INVALID', ['auth.admin', 'auth.publicOrigin'])
   const server = await createConfiguredServer({ config, web: true, database: join(root, 'data/studio.sqlite') })
   try {
     await server.listen({ host: '127.0.0.1', port: 8787 })

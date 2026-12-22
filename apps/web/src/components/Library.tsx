@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowUpRight, Check, ChevronRight, Folder, FolderPlus, Gauge, MessageCircle, Search, Sparkles, X } from 'lucide-react'
 import type { Project, ProjectProgress, Quota, WorkspaceInfo } from '@studio/shared'
-import { api, ApiError } from '../api'
+import { Account } from '../account'
+import { ProjectImport } from '../features/repositories'
+import { api } from '../api'
 import { useWorkspace } from '../workspace'
 import { Glass } from 'open-glass-ui'
 import { matchesProject } from './projectSearch'
@@ -18,10 +20,10 @@ function useCatalog() {
     queryFn: ({ signal }) => api<WorkspaceInfo>('/api/workspace', { signal }) })
 }
 export function useProjects() {
-  return useQuery({ queryKey: ['projects'], queryFn: ({ signal }) => api<Project[]>('/api/projects', { signal }) })
+  return useQuery({ queryKey: ['projects'], refetchInterval: 30_000, refetchOnWindowFocus: true, queryFn: ({ signal }) => api<Project[]>('/api/projects', { signal }) })
 }
-function useQuota() {
-  return useQuery({ queryKey: ['quota'], staleTime: 20_000, refetchInterval: 60_000,
+function useQuota(admin: boolean) {
+  return useQuery({ queryKey: ['quota'], enabled: admin, staleTime: 20_000, refetchInterval: 60_000,
     queryFn: ({ signal }) => api<Quota>('/api/quota', { signal }) })
 }
 function providerAmount({ provider }: Quota) {
@@ -37,19 +39,20 @@ function localAmount({ local }: Quota) {
 export function Resources({ dismiss }: { dismiss(): void }) {
   const { data: info } = useCatalog()
   const { data: projects } = useProjects()
-  const { data: quota, isError } = useQuota()
+  const admin = useContext(Account)?.user.admin ?? false
+  const { data: quota, isError } = useQuota(admin)
   const show = useWorkspace(state => state.setLibrary)
   const failed = isError ? '读取失败' : '…'
   return <div className={s.links}>
     <button onClick={() => { dismiss(); show('skills') }}><Sparkles />Skills
       <span>{info ? info.skills.length + (info.meetingSkills?.length ?? 0) : '—'}</span></button>
     <button onClick={() => { dismiss(); show('projects') }}><Folder />本地项目<span>{projects?.length ?? '—'}</span></button>
-    <button className={s.credit} onClick={() => { dismiss(); show('quota') }}>
+    {admin && <button className={s.credit} onClick={() => { dismiss(); show('quota') }}>
       <span className={s.row}><Gauge />剩余额度<ChevronRight /></span>
       <span className={s.quotaRow}>服务商余额<b>{quota ? providerAmount(quota) : failed}</b></span>
       <span className={s.quotaRow}>本月 Token<b>{quota ? localAmount(quota) : failed}</b></span>
       {quota?.local.budget && <progress aria-label="本月剩余 Token" value={quota.local.remaining ?? 0} max={quota.local.budget} />}
-    </button>
+    </button>}
   </div>
 }
 
@@ -81,15 +84,9 @@ function Skills() {
   </>
 }
 
-const errors: Record<string, string> = {
-  INVALID_PROJECT_PATH: '请填写本机可访问的目录绝对路径。',
-  PROJECT_EXISTS: '此目录已添加，请直接选择已有项目。',
-  INVALID_INPUT: '请检查项目名称和目录。'
-}
-
 function Projects() {
   const { data, refetch, isError } = useQuery({
-    queryKey: ['projects', 'overview'],
+    queryKey: ['projects', 'overview'], refetchInterval: 30_000, refetchOnWindowFocus: true,
     queryFn: ({ signal }) => api<ProjectProgress[]>('/api/projects/overview', { signal })
   })
   const [query, setQuery] = useState('')
@@ -98,21 +95,18 @@ function Projects() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [adding, setAdding] = useState(false)
-  const [name, setName] = useState('')
-  const [path, setPath] = useState('')
+  const admin = useContext(Account)?.user.admin ?? false
+  const preview = client.getQueryData<{preview: boolean}>(['health'])?.preview ?? false
   function choose(id: string) {
     selectScope('project', id)
     setLibrary(null)
     if (pathname !== '/') navigate('/', { state: { reset: true } })
   }
-  const mutation = useMutation({
-    mutationFn: () => api<Project>('/api/projects', { method: 'POST', body: { name: name.trim(), path: path.trim() } }),
-    onSuccess: project => {
-      client.setQueryData<Project[]>(['projects'], old => [project, ...(old ?? []).filter(p => p.id !== project.id)])
-      void client.invalidateQueries({ queryKey: ['projects', 'overview'] })
-      choose(project.id)
-    }
-  })
+  function created(project: Project) {
+    client.setQueryData<Project[]>(['projects'], old => [project, ...(old ?? []).filter(p => p.id !== project.id)])
+    void client.invalidateQueries({ queryKey: ['projects'] })
+    choose(project.id)
+  }
   if (!data) return <Status error={isError} retry={refetch} />
   const visible = data.filter(project => matchesProject(query, project.name, project.path))
   return <>
@@ -134,32 +128,19 @@ function Projects() {
               {projectId === item.id && <Check size={16} aria-label="当前项目" />}
             </span>
             <strong title={item.name}>{item.name}</strong>
-            <small className={s.path} title={item.path}><bdi dir="ltr">{item.path}</bdi></small>
+            <small className={s.path} title={item.path}><bdi dir="ltr">{item.path || "团队项目"}</bdi></small>
             <span className={s.figures}><MessageCircle size={14} />{item.conversationCount} 个会话
               <b>{item.percent === null ? '暂无任务' : item.done + ' / ' + item.total + ' · ' + item.percent + '%'}</b>
             </span>
             <progress aria-label={item.name + '任务完成情况'} max={item.total || 1} value={item.done} />
           </button>
-          <Link to={'/cockpit/' + item.id} onClick={() => setLibrary(null)}>管理任务<ArrowUpRight size={14} /></Link>
+          <Link to={'/cockpit/' + item.id} onClick={() => setLibrary(null)}>项目详情<ArrowUpRight size={14} /></Link>
         </Glass>)}
       </div>
       {!visible.length && <p className={s.empty} role="status">没有匹配的项目，请尝试其他名称或路径。</p>}
     </>}
-    {adding || !data.length ? <form onSubmit={event => {
-      event.preventDefault()
-      if (!mutation.isPending && path.trim() && name.trim()) mutation.mutate()
-    }}>
-      <p>添加已有文件夹并开启独立对话。不会自动读取或上传文件。</p>
-      <label>项目名称<input autoFocus required value={name} maxLength={120} placeholder="例如，工作台设计"
-        onChange={e => setName(e.target.value)} /></label>
-      <label>本地目录<input required value={path} maxLength={4096} placeholder="粘贴已有文件夹的绝对路径"
-        onChange={e => setPath(e.target.value)} /></label>
-      {mutation.isError && <p role="alert">{mutation.error instanceof ApiError && errors[mutation.error.code] || '无法添加项目，请检查连接。'}</p>}
-      <footer>
-        {!!data.length && <button type="button" disabled={mutation.isPending} onClick={() => setAdding(false)}>返回项目</button>}
-        <button className={s.primary} disabled={!name.trim() || !path.trim() || mutation.isPending}>添加并选择</button>
-      </footer>
-    </form> : null}
+    {(adding || !data.length) && <ProjectImport admin={admin} preview={preview} onCreated={created}
+      onCancel={data.length ? () => setAdding(false) : undefined} />}
   </>
 }
 
@@ -168,7 +149,7 @@ function Status({ error, retry }: { error: boolean; retry(): void }) {
 }
 
 function Balances() {
-  const { data, refetch, isError, isFetching } = useQuota()
+  const { data, refetch, isError, isFetching } = useQuota(!!useContext(Account)?.user.admin)
   const preview = useQueryClient().getQueryData<{preview: boolean}>(['health'])?.preview
   if (!data) return <Status error={isError} retry={refetch} />
   const { provider, local } = data

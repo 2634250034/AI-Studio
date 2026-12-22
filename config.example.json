@@ -1,6 +1,13 @@
 {
   "API_KEY": "<YOUR_API_KEY>",
   "API_URL": "https://your-relay-endpoint/v1",
+  "auth": {
+    "publicOrigin": "http://127.0.0.1:8787",
+    "admin": { "username": "<ADMIN_NAME>", "passwordHash": "<SCRYPT_HASH>" },
+    "wecom": { "corpId": "<CORP_ID>", "agentId": "<AGENT_ID>", "secret": "<APP_SECRET>" },
+    "dingtalk": { "clientId": "<CLIENT_ID>", "clientSecret": "<CLIENT_SECRET>" },
+    "feishu": { "clientId": "<CLIENT_ID>", "clientSecret": "<CLIENT_SECRET>" }
+  },
   "protocol": "openai",
   "models": {
     "main": "<MAIN_MODEL>",

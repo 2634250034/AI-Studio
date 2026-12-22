@@ -59,7 +59,7 @@ function setup(database = ':memory:') {
       }
     }
   }
-  const app = createServer({ config, database, provider, tools: [{
+  const app = createServer({ fixture: true, config, database, provider, tools: [{
     name: 'external', description: 'must not run', execute, input: z.strictObject({}), output: z.string()
   }] })
   cleanup.add(app)

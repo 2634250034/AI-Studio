@@ -1,9 +1,11 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
-import { CalendarDays, LayoutDashboard, Monitor, Moon, PanelLeft, PanelRight, Settings2, SquarePen, Sun } from 'lucide-react'
+import { CalendarDays, Folder, Gauge, LayoutDashboard, LogOut, MessagesSquare, Monitor, Moon, PanelLeft, PanelLeftOpen, PanelRight, Settings2, Sparkles, SquarePen, Sun } from 'lucide-react'
 import { Glass, GlassSystemProvider } from 'open-glass-ui'
+import { Account } from './account'
+import { AuthGate } from './features/auth'
 import { ProjectHistory } from './components/ProjectHistory'
 import { api } from './api'
 import { useWorkspace } from './workspace'
@@ -31,12 +33,15 @@ function ThemePicker({ theme, setTheme }: { theme: Theme; setTheme(value: Theme)
 }
 
 interface NavProps {
+  folded: boolean
   dismiss(): void
   collapse(): void
   editProfile(): void
 }
 
-function Sidebar({ dismiss, collapse, editProfile }: NavProps) {
+function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
+  const { user, logout } = useContext(Account)!
+  const show = useWorkspace(state => state.setLibrary)
   const navigate = useNavigate()
   const { pathname } = useLocation()
   function go(path: string) {
@@ -44,20 +49,34 @@ function Sidebar({ dismiss, collapse, editProfile }: NavProps) {
     if (pathname !== path) useWorkspace.getState().setTrace(null)
     navigate(path, { state: path === '/' ? { reset: true } : null })
   }
-  return <Glass as="nav" material="regular" className={styles.rail} aria-label="工作区">
-    <header><img src="/orb.svg" alt="" width="30" height="30" />AI Studio
-      <button onClick={collapse} aria-label="收起导航" className={styles.icon}><PanelLeft size={17} /></button>
+  const actions = [
+    ['新对话', SquarePen, '/'], ['驾驶舱', LayoutDashboard, '/cockpit'], ['会议', CalendarDays, '/meetings']
+  ] as const
+  return <Glass as="nav" material="regular" className={styles.rail} aria-label="工作区" data-folded={folded}>
+    <header><img src="/orb.svg" alt="" width="30" height="30" />{!folded && 'AI Studio'}
+      <button onClick={collapse} aria-label={folded ? '展开导航' : '收起导航'}
+        title={folded ? '展开导航' : '收起导航'} className={styles.icon}>
+        {folded ? <PanelLeftOpen size={18} /> : <PanelLeft size={17} />}
+      </button>
     </header>
-    <button aria-current={pathname === '/' ? 'page' : undefined} onClick={() => go('/')}><SquarePen size={17} />新对话</button>
-    <button aria-current={pathname.startsWith('/cockpit') ? 'page' : undefined}
-      onClick={() => go('/cockpit')}><LayoutDashboard size={17} />驾驶舱</button>
-    <button aria-current={pathname.startsWith('/meetings') ? 'page' : undefined}
-      onClick={() => go('/meetings')}><CalendarDays size={17} />会议</button>
-    <Resources dismiss={dismiss} />
-    <ProjectHistory go={go} />
-    <button className={styles.account} aria-label="个人工作区，编辑角色画像" onClick={editProfile}>
-      <span>我</span>个人工作区<Settings2 size={16} />
-    </button>
+    {actions.map(([label, Icon, path]) => <button key={path} aria-label={label} title={label}
+      aria-current={(path === '/' ? pathname === path : pathname.startsWith(path)) ? 'page' : undefined}
+      onClick={() => go(path)}><Icon size={18} />{!folded && label}</button>)}
+    {folded ? <>
+      <button title="Skills" aria-label="Skills" onClick={() => show('skills')}><Sparkles size={18} /></button>
+      <button title="本地项目" aria-label="本地项目" onClick={() => show('projects')}><Folder size={18} /></button>
+      {user.admin && <button title="剩余额度" aria-label="剩余额度" onClick={() => show('quota')}><Gauge size={18} /></button>}
+      <button title="展开项目对话" aria-label="展开项目对话" onClick={collapse}><MessagesSquare size={18} /></button>
+    </> : <>
+      <Resources dismiss={dismiss} />
+      <ProjectHistory go={go} />
+    </>}
+    <div className={styles.accountRow}>
+      <button className={styles.account} title={user.name + ' · 角色画像'} aria-label="编辑角色画像" onClick={editProfile}>
+        <span>{user.name.slice(0,1)}</span>{!folded && <><b>{user.name}</b><Settings2 size={15} /></>}
+      </button>
+      <button className={styles.icon} title="退出登录" aria-label="退出登录" onClick={logout}><LogOut size={16} /></button>
+    </div>
   </Glass>
 }
 
@@ -78,6 +97,15 @@ export function App() {
     const saved = document.documentElement.dataset.theme
     return saved === 'dark' || saved === 'system' ? saved : 'light'
   })
+  return <GlassSystemProvider design="liquid" toasts={false}
+    theme={{ appearance: theme, theme: { preset: 'cobalt', radius: 'soft', glass: { rim: 1.2, shadow: 0.6 } } }}>
+    <AuthGate>{(user, logout) => <Account.Provider value={{ user, logout }}>
+      <Workspace key={user.id} theme={theme} setTheme={setTheme} />
+    </Account.Provider>}</AuthGate>
+  </GlassSystemProvider>
+}
+
+function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): void }) {
   const { pathname } = useLocation()
   const narrow = useMedia('(max-width: 760px)')
   const compact = useMedia('(max-width: 1060px)')
@@ -94,7 +122,7 @@ export function App() {
   useEffect(() => {
     if (pathname === '/' || pathname === '/meetings' || pathname === '/meetings/new' || pathname.startsWith('/cockpit')) closeDebug()
   }, [pathname, closeDebug])
-  const showSidebar = !narrow && !folded && !(compact && debugOpen)
+  const iconOnly = !narrow && (folded || (compact && debugOpen))
   const client = useQueryClient()
   const health = useQuery({ queryKey: ['health'], queryFn: () => api<{ preview: boolean }>('/api/health') })
   useEffect(() => {
@@ -108,22 +136,25 @@ export function App() {
     return () => window.removeEventListener('keydown', escape)
   }, [closeDebug, debugOpen, narrow, profile, library])
   useEffect(() => { document.title = (title || '工作台') + ' · AI Studio' }, [title])
-  const sidebar = <Sidebar dismiss={() => { setNavOpen(false); closeDebug() }}
-    collapse={() => { if (narrow) setNavOpen(false); else setFolded(true) }}
+  const sidebar = <Sidebar folded={iconOnly} dismiss={() => { setNavOpen(false); closeDebug() }}
+    collapse={() => {
+      if (narrow) setNavOpen(false)
+      else {
+        setFolded(!iconOnly)
+        if (iconOnly && compact) closeDebug()
+      }
+    }}
     editProfile={() => { setNavOpen(false); setProfile(true) }} />
   const inspector = <Suspense fallback={<div className={styles.loading}>加载详情…</div>}>
     <DebugPanel traceId={traceId} onClose={() => { closeDebug(); debug.current?.focus() }} />
   </Suspense>
-  return <GlassSystemProvider design="liquid" toasts={false}
-    theme={{ appearance: theme, theme: { preset: 'cobalt', radius: 'soft', glass: { rim: 1.2, shadow: 0.6 } } }}>
-    <div className={styles.shell}>
-      {showSidebar && sidebar}
+  return <div className={styles.shell}>
+      {!narrow && sidebar}
       <Glass role="main" material="frosted" className={styles.main}>
         <header className={styles.bar}>
-          {!showSidebar && <button ref={menu} className={styles.icon} aria-label="展开导航" onClick={() => {
-            if (narrow) setNavOpen(true)
-            else setFolded(false)
-            if (compact) closeDebug()
+          {narrow && <button ref={menu} className={styles.icon} aria-label="展开导航" onClick={() => {
+            setNavOpen(true)
+            closeDebug()
           }}><PanelLeft size={18} /></button>}
           <Glass className={styles.title} material="regular"><h1 title={title}>{title}</h1></Glass>
           {health.data?.preview && <span className={styles.preview}>离线演示</span>}
@@ -175,5 +206,4 @@ export function App() {
       <Library />
       <ProfileDialog open={profile} close={() => setProfile(false)} />
     </div>
-  </GlassSystemProvider>
 }

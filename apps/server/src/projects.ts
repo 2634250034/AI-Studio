@@ -1,7 +1,7 @@
 import { access, constants, realpath, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { IdParam, ProjectStatusSchema, StudioError, TaskChanges, TaskInput, type Store } from '@studio/shared'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 
 const project = z.strictObject({
@@ -26,36 +26,68 @@ async function localDirectory(path: string) {
   }
 }
 
-export function registerProjects(app: FastifyInstance, store: Store) {
-  const { progress } = store
-  app.get('/api/projects', async () => store.listProjects())
-  app.get('/api/projects/overview', async () => progress.overview())
+const stageParam = IdParam.extend({ index: z.coerce.number().int().min(0).max(4) })
+const schedule = z.strictObject({ start: z.iso.date(), end: z.iso.date() })
+const grant = z.strictObject({ userId: z.string().min(1), enabled: z.boolean() })
+
+export function registerProjects(app: FastifyInstance, scope: (req: FastifyRequest) => Store) {
+  app.get('/api/projects', async req => scope(req).listProjects()
+    .map(project => req.user.admin ? project : { ...project, path: '' }))
+  app.get('/api/projects/overview', async req => scope(req).progress.overview()
+    .map(project => req.user.admin ? project : { ...project, path: '' }))
+  app.get('/api/projects/:id/access', async req => {
+    const repo = scope(req).collaboration
+    const details = repo.access(IdParam.parse(req.params).id)
+    return { ...details, candidates: details.canManage ? repo.users().filter(user => !user.admin) : [] }
+  })
+  app.put('/api/projects/:id/members', async req => {
+    const { userId, enabled } = grant.parse(req.body)
+    const { id } = IdParam.parse(req.params)
+    const repo = scope(req).collaboration
+    repo.setMember(id, userId, enabled)
+    return repo.access(id)
+  })
+  app.patch('/api/projects/:id/stages/:index', async req => {
+    const { id, index } = stageParam.parse(req.params)
+    const { start, end } = schedule.parse(req.body)
+    const repo = scope(req).collaboration
+    repo.schedule(id, index, start, end)
+    return repo.access(id)
+  })
+  app.post('/api/projects/:id/stages/:index/complete', async req => {
+    const { id, index } = stageParam.parse(req.params)
+    const repo = scope(req).collaboration
+    repo.complete(id, index)
+    return repo.access(id)
+  })
   app.patch('/api/projects/:id', async req => {
     const { id } = IdParam.parse(req.params)
-    return progress.setStatus(id, projectUpdate.parse(req.body).status)
+    const updated = scope(req).progress.setStatus(id, projectUpdate.parse(req.body).status)
+    return req.user.admin ? updated : { ...updated, path: '' }
   })
-  app.get('/api/projects/:id/tasks', async req => progress.listTasks(IdParam.parse(req.params).id))
+  app.get('/api/projects/:id/tasks', async req => scope(req).progress.listTasks(IdParam.parse(req.params).id))
   app.post('/api/projects/:id/tasks', async (req, reply) => {
     const { id } = IdParam.parse(req.params)
-    return reply.code(201).send(progress.addTask(id, TaskInput.parse(req.body).title))
+    return reply.code(201).send(scope(req).progress.addTask(id, TaskInput.parse(req.body).title))
   })
   app.patch('/api/projects/:id/tasks/:taskId', async req => {
     const { id, taskId } = taskParam.parse(req.params)
-    return progress.updateTask(id, taskId, TaskChanges.parse(req.body))
+    return scope(req).progress.updateTask(id, taskId, TaskChanges.parse(req.body))
   })
   app.delete('/api/projects/:id/tasks/:taskId', async req => {
     const { id, taskId } = taskParam.parse(req.params)
-    progress.deleteTask(id, taskId)
+    scope(req).progress.deleteTask(id, taskId)
     return { ok: true }
   })
   app.post('/api/projects', async (req, reply) => {
+    if (!req.user.admin) throw new StudioError('FORBIDDEN')
     const { name, path } = project.parse(req.body)
-    return reply.code(201).send(store.addProject(name, await localDirectory(path)))
+    return reply.code(201).send(scope(req).addProject(name, await localDirectory(path)))
   })
   app.put('/api/conversations/:id/project', async req => {
     const { id } = IdParam.parse(req.params)
     const { projectId } = binding.parse(req.body)
-    store.bindProject(id, projectId)
+    scope(req).bindProject(id, projectId)
     return { mode: 'project', projectId }
   })
 }

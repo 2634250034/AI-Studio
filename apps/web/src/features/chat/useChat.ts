@@ -151,6 +151,7 @@ export function useChat() {
           effort: settings.effort, review: settings.review
         }), signal
       })
+      if (response.status === 401) window.dispatchEvent(new Event('studio:unauthorized'))
       if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
         const info = await response.json().catch(() => null)
         failure = messages[info?.code] ?? '请求未能开始，请检查本地服务。'
