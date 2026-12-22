@@ -24,7 +24,7 @@ let app: ReturnType<typeof createServer>
 let folder: string
 
 beforeEach(() => {
-  app = createServer({ config, provider, database: ':memory:' })
+  app = createServer({ fixture: true, config, provider, database: ':memory:' })
   folder = mkdtempSync(join(tmpdir(), 'studio-progress-'))
 })
 afterEach(async () => {

@@ -2,16 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { StudioError, TaskInput, type ProgressRepository, type ProjectProgress } from '@studio/shared'
 import { and, count, desc, eq, max, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import type { Access } from './collaboration'
 import { conversations, messages, projects, projectTasks } from './schema'
 
 export function createProgressRepository(
-  db: BetterSQLite3Database, sanitize: <T>(value: T) => T,
+  db: BetterSQLite3Database, sanitize: <T>(value: T) => T, scope: Access,
 ): ProgressRepository {
-  function requireProject(id: string) {
-    if (!db.select({ id: projects.id }).from(projects).where(eq(projects.id, id)).get()) {
-      throw new StudioError('NOT_FOUND')
-    }
-  }
+  const { projectFilter, chatFilter, requireProject } = scope
 
   function overview(id?: string): ProjectProgress[] {
     // Aggregate independently to avoid multiplying tasks by conversations.
@@ -21,7 +18,7 @@ export function createProgressRepository(
       last: max(conversations.updatedAt).as('last_chat'),
     }).from(conversations).innerJoin(messages, and(
       eq(messages.conversationId, conversations.id), eq(messages.seq, 1), eq(messages.role, 'user')
-    )).where(eq(conversations.mode, 'project')).groupBy(conversations.projectId).as('chats')
+    )).where(and(eq(conversations.mode, 'project'), chatFilter)).groupBy(conversations.projectId).as('chats')
     const tasks = db.select({
       projectId: projectTasks.projectId,
       total: count().as('task_count'),
@@ -37,7 +34,7 @@ export function createProgressRepository(
     }).from(projects)
       .leftJoin(chats, eq(chats.projectId, projects.id))
       .leftJoin(tasks, eq(tasks.projectId, projects.id))
-      .where(id ? eq(projects.id, id) : undefined)
+      .where(and(projectFilter, id ? eq(projects.id, id) : undefined))
       .orderBy(desc(lastActivityAt), desc(projects.id)).all()
     return rows.map(row => ({
       ...row, name: sanitize(row.name), path: sanitize(row.path),
@@ -49,6 +46,7 @@ export function createProgressRepository(
     and(eq(projectTasks.projectId, projectId), eq(projectTasks.id, taskId))
 
   function editTasks<T>(projectId: string, edit: (tx: BetterSQLite3Database, now: number) => T) {
+    requireProject(projectId)
     return db.transaction(tx => {
       const now = Date.now()
       const updated = tx.update(projects).set({ updatedAt: now }).where(eq(projects.id, projectId)).run()
@@ -60,6 +58,7 @@ export function createProgressRepository(
   return {
     overview,
     setStatus(projectId, status) {
+      requireProject(projectId)
       const result = db.update(projects).set({ status, updatedAt: Date.now() }).where(eq(projects.id, projectId)).run()
       if (!result.changes) throw new StudioError('NOT_FOUND')
       return overview(projectId)[0]

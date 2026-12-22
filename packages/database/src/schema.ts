@@ -171,3 +171,44 @@ export const spans = sqliteTable('spans', {
   uniqueIndex('spans_one_root').on(t.traceId).where(sql`${t.parentSpanId} IS NULL`),
   index('spans_timeline').on(t.traceId, t.startedAtMs, t.spanId),
 ])
+
+export const users = sqliteTable('studio_users', {
+  id: text('id').primaryKey().notNull(),
+  name: text('name').notNull(),
+  provider: text('provider', { enum: ['admin', 'wecom', 'dingtalk', 'feishu'] }).notNull(),
+}, t => [
+  check('user_provider', sql`(${t.id} = 'admin' AND ${t.provider} = 'admin') OR
+    (${t.id} <> 'admin' AND ${t.provider} IN ('wecom','dingtalk','feishu'))`),
+])
+
+export const projectMembers = sqliteTable('project_members', {
+  projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id),
+  owner: integer('is_owner', { mode: 'boolean' }).notNull().default(false),
+}, t => [
+  primaryKey({ columns: [t.projectId, t.userId] }),
+  index('members_by_user').on(t.userId, t.projectId),
+  uniqueIndex('single_owner').on(t.projectId).where(sql`${t.owner} = 1`),
+  check('owner_boolean', sql`${t.owner} IN (0,1)`),
+])
+
+export const conversationOwners = sqliteTable('conversation_owners', {
+  conversationId: text('conversation_id').primaryKey().notNull().references(() => conversations.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id),
+}, t => [index('conversations_by_user').on(t.userId)])
+
+export const projectStages = sqliteTable('project_stages', {
+  projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  index: integer('stage_index').notNull(),
+  start: text('start_date').notNull(),
+  end: text('end_date').notNull(),
+  completedAt: integer('completed_at'),
+  completedBy: text('completed_by'),
+  completedUserId: text('completed_user_id').references(() => users.id),
+}, t => [
+  primaryKey({ columns: [t.projectId, t.index] }),
+  check('stage_index', sql`${t.index} BETWEEN 0 AND 4`),
+  check('stage_date', sql`${t.start} <= ${t.end} AND date(${t.start}) IS ${t.start} AND date(${t.end}) IS ${t.end}`),
+  check('stage_completion', sql`(${t.completedAt} IS NULL) = (${t.completedBy} IS NULL)
+    AND (${t.completedAt} IS NULL) = (${t.completedUserId} IS NULL)`),
+])

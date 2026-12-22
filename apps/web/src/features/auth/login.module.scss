@@ -1,0 +1,72 @@
+.stage {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(28px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(ellipse 42% 54% at 28% 40%, light-dark(#b9ddffbb, #29539980), transparent),
+    radial-gradient(ellipse 41% 51% at 69% 56%, light-dark(#d9ceffb8, #51377599), transparent),
+    radial-gradient(ellipse 32% 26% at 64% 74%, light-dark(#fbe5db99, #ba776022), transparent),
+    light-dark(#f5f7fb, #11131a);
+}
+.card {
+  width: min(100%, 402px);
+  padding: 32px clamp(22px, 6vw, 40px) 23px;
+  border-radius: 32px;
+  text-align: center;
+  color: var(--ink);
+  img { filter: drop-shadow(0 7px 11px var(--glow)) }
+  h1 { font-size: 30px; font-weight: 620; letter-spacing: -.045em; margin: 4px 0 }
+  p { font-size: 14px; color: var(--sub) }
+  button { display: flex; align-items: center; justify-content: center; gap: 8px }
+  p[role=alert] { color: var(--danger); margin-top: 15px; font-size: 13px }
+}
+.choices, .form {
+  display: grid;
+  gap: 11px;
+  margin: 26px 0 18px;
+  > button:not(.submit), label {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 13px;
+    padding: 0 17px;
+    min-height: 51px;
+    border-radius: 16px;
+    border: 1px solid var(--rim);
+    background: var(--tile);
+    box-shadow: 0 3px 9px -4px var(--glow), 0 0 0 1px var(--edge);
+    font-size: 15px;
+  }
+  button:not(:disabled):not(.submit):hover { background: var(--paper); box-shadow: 0 4px 12px var(--glow) }
+  button > :last-child { margin-left: auto; color: var(--sub) }
+  button:disabled { opacity: .78 }
+  [data-provider=wecom] svg:first-child { color: light-dark(#176ac1, #73b7ff) }
+  [data-provider=dingtalk] svg:first-child { color: light-dark(#106ee7, #64b2ff) }
+  [data-provider=feishu] svg:first-child { color: light-dark(#007b72, #75e7da) }
+}
+.form {
+  label { color: var(--sub) }
+  label:focus-within { border-color: var(--blue) }
+  input { font-size: 16px; min-width: 0; width: 100%; background: none; border: 0; outline: 0; padding: 10px 0; color: var(--ink) }
+}
+.preview { margin-top: 24px; p { font-size: 12px } }
+.card .hint { font-size: 13px }
+.card .submit {
+  width: 100%;
+  border-radius: 30px;
+  min-height: 48px;
+  font-size: 15px;
+  margin-top: 12px;
+  background: var(--cta);
+  color: var(--on);
+  &:hover { opacity: .86 }
+  > svg:last-child { color: inherit; margin-left: 0 }
+}
+.toggle { margin: 14px auto 0; color: var(--blue); min-height: 44px; font-size: 13px }
+.failure {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+  background: var(--paper); box-shadow: 0 4px 26px var(--glow); z-index: 200;
+  color: var(--danger); padding: 10px 20px; border-radius: 20px;
+}

@@ -10,12 +10,14 @@ const valid = { protocol: 'openai', models: { main: 'mock' }, API_KEY: 'dummy-se
 
 it('rejects placeholders, accepts the minimal and full file and freezes nested groups', () => {
   expect(() => parseConfig(template)).toThrow('CONFIG_INVALID')
+  const { auth, ...example } = template
+  expect(() => parseConfig({ ...valid, auth })).toThrow('CONFIG_INVALID')
   const cfg = parseConfig(valid)
   expect(Object.isFrozen(cfg.context)).toBe(true)
-  expect(cfg).toEqual({ ...template, ...valid, modelOptions: [
+  expect(cfg).toEqual({ ...example, ...valid, modelOptions: [
     { name: 'mock', windowTokens: 16384, efforts: ['default'] }
   ] })
-  expect(parseConfig({ ...template, ...valid, protocol: 'anthropic' }).protocol).toBe('anthropic')
+  expect(parseConfig({ ...example, ...valid, protocol: 'anthropic' }).protocol).toBe('anthropic')
 })
 
 it.each([
@@ -64,4 +66,14 @@ it.each([
   { quota: { provider: { url: 'http://unsafe.invalid', field: 'result.amount', unit: 'USD' } } }
 ])('rejects invalid catalog and quota settings %#', fields => {
   expect(() => parseConfig({ ...valid, ...fields })).toThrow('CONFIG_INVALID')
+})
+
+it('requires a root origin and a password hash when enterprise authentication is enabled', () => {
+  const admin = { username: 'operator', passwordHash: ['scrypt', 'a'.repeat(32), 'b'.repeat(128)].join('$') }
+  const auth = { admin, publicOrigin: 'https://studio.invalid/' }
+  expect(parseConfig({ ...valid, auth }).auth?.publicOrigin).toBe('https://studio.invalid')
+  for (const value of ['invalid', 'http://studio.invalid', 'https://studio.invalid/path']) {
+    expect(() => parseConfig({ ...valid, auth: { ...auth, publicOrigin: value } })).toThrow('CONFIG_INVALID')
+  }
+  expect(() => parseConfig({ ...valid, auth: { ...auth, admin: { ...admin, passwordHash: 'plaintext' } } })).toThrow('CONFIG_INVALID')
 })

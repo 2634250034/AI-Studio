@@ -1,5 +1,11 @@
 import Fastify from 'fastify'
-import { connectTools, createProvider, createRedactor, createRuntime, createSkillRegistry } from '@studio/ai-core'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { registerAuth } from './auth'
+import { registerRepositories } from './repositories'
+import { administrator, createScopes } from './scopes'
+import { connectTools, createProvider, createRedactor, createSkillRegistry } from '@studio/ai-core'
 import type { RuntimeConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
 import { ChatInput, CreateConversation, ConversationPage, HistoryPage, IdParam, StudioError,
@@ -16,6 +22,8 @@ interface Options {
   database: string
   provider?: Provider
   tools?: Tool[]
+  // Isolated tests and CLI fixtures only. Never enabled by runtime configuration.
+  fixture?: true
   web?: boolean
   preview?: boolean
 }
@@ -32,7 +40,10 @@ export async function createConfiguredServer(options: Options) {
   }
 }
 
-export function createServer({ config, database, provider, tools = [], web = false, preview = false }: Options) {
+export function createServer({ config, database, provider, tools = [], web = false, preview = false, fixture }: Options) {
+  if (fixture && (web || preview || config.auth)) throw new Error('INVALID_FIXTURE')
+  if (!fixture && !preview && !config.auth) throw new Error('AUTH_NOT_CONFIGURED')
+  if (preview && database !== ':memory:') throw new Error('PREVIEW_REQUIRES_MEMORY')
   const app = Fastify({
     bodyLimit: 512 * 1024,
     logController: new Fastify.LogController({ disableRequestLogging: true }),
@@ -42,28 +53,45 @@ export function createServer({ config, database, provider, tools = [], web = fal
   const skills = createSkillRegistry()
   const store = openDatabase(database, { details: config.trace.enabled, sanitize })
   const dependencies = { config, store, provider: provider ?? createProvider(config), skills }
-  let runtime: ReturnType<typeof createRuntime>
-  try {
-    runtime = createRuntime({ ...dependencies, tools })
-  } catch (error) {
-    store.close()
-    throw error
-  }
+  const { scope, stop, close } = createScopes(dependencies, database, tools, sanitize)
   const active = new Set<AbortController>()
-  app.addHook('preClose', async () => { for (const request of active) request.abort() })
-  app.addHook('onClose', async () => store.close())
+  const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
+  const publicOrigin = config.auth?.publicOrigin
+  app.addHook('preClose', async () => {
+    stop()
+    for (const request of active) request.abort()
+  })
+  app.addHook('onClose', async () => {
+    close()
+    if (localRoot) rmSync(localRoot, { recursive: true, force: true })
+  })
   app.addHook('onRequest', async (request, reply) => {
     const { host, origin } = request.headers
-    if (!host || !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
-      || (origin !== undefined && origin !== 'http://' + host)) {
+    const loopback = !!host && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
+    const expected = publicOrigin ? (new URL(publicOrigin).host === host ? publicOrigin : null)
+      : loopback ? 'http://' + host : null
+    const write = !['GET', 'HEAD', 'OPTIONS'].includes(request.method)
+    if (!expected || (origin && origin !== expected) ||
+        (write && !fixture && (!origin || request.headers['sec-fetch-site'] === 'cross-site'))) {
       return reply.code(403).send({ code: 'FORBIDDEN' })
     }
     reply.header('Cache-Control', 'no-store')
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('X-Frame-Options', 'DENY')
+    reply.header('Referrer-Policy', 'no-referrer')
   })
+  if (fixture) {
+    app.addHook('onRequest', async req => { req.user = administrator })
+  } else {
+    registerAuth(app, config.auth, preview, user => store.collaboration.upsertUser(user))
+  }
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })
     if (err instanceof StudioError) {
       const statuses: Record<string, number> = {
+        UNAUTHORIZED: 401, FORBIDDEN: 403, INVALID_STAGE: 400, STAGE_CONFLICT: 409, OWNER_REQUIRED: 409,
+        INVALID_GITHUB_URL: 400, PREVIEW_CLONE_DISABLED: 403, IMPORT_TIMEOUT: 504, GITHUB_CLONE_FAILED: 502,
+        INVALID_UPLOAD: 400, UPLOAD_LIMIT: 413, IMPORT_FAILED: 500, GIT_HISTORY_FAILED: 502, IMPORT_BUSY: 429,
         CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
         INVALID_PROJECT_PATH: 400, PROJECT_EXISTS: 409, BINDING_LOCKED: 409, INVALID_BINDING: 400,
         PROJECT_REQUIRED: 409, INVALID_MODEL: 400, INVALID_EFFORT: 400, REVIEW_EXPIRED: 409,
@@ -79,10 +107,17 @@ export function createServer({ config, database, provider, tools = [], web = fal
   })
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ code: 'NOT_FOUND' }))
   if (web) registerWeb(app)
-  registerProjects(app, store)
-  registerMeetingRoutes(app, dependencies, sanitize)
+  registerProjects(app, req => scope(req).workspace)
+  registerRepositories(app, {
+    root: localRoot ?? join(dirname(database), 'repositories'),
+    scope: req => scope(req).workspace, sanitize, preview
+  })
+  registerMeetingRoutes(app, scope, sanitize)
   const quota = createQuotaReader(store, config.quota)
-  app.get('/api/quota', async () => sanitize(await quota()))
+  app.get('/api/quota', async req => {
+    if (!req.user.admin) throw new StudioError('FORBIDDEN')
+    return sanitize(await quota())
+  })
   const catalog = new Map<string, WorkspaceInfo['skills'][number]>()
   for (const role of ['frontend', 'ui', 'backend'] as Role[]) {
     for (const entry of skills.index('chat', role)) {
@@ -99,21 +134,24 @@ export function createServer({ config, database, provider, tools = [], web = fal
   app.post('/api/traces/:traceId/reviews/:requestId', async req => {
     const { traceId, requestId } = z.object({ traceId: z.uuid(), requestId: z.uuid() }).parse(req.params)
     const { approved } = z.strictObject({ approved: z.boolean() }).parse(req.body)
+    const { workspace, runtime } = scope(req)
+    if (!workspace.collaboration.canReadTrace(traceId)) throw new StudioError('NOT_FOUND')
     if (!runtime.review(traceId, requestId, approved)) throw new StudioError('REVIEW_EXPIRED')
     return { ok: true }
   })
   app.get('/api/health', async () => ({ ok: true, preview }))
   app.get('/api/conversations', async req => {
     const { offset, limit, ...filter } = ConversationPage.parse(req.query)
-    const items = store.listConversations(offset, limit + 1, filter)
+    const items = scope(req).workspace.listConversations(offset, limit + 1, filter)
     return { items: items.slice(0, limit), nextOffset: items.length > limit ? offset + limit : null }
   })
   app.post('/api/conversations', async (req, reply) => {
     const { role, mode, projectId } = CreateConversation.parse(req.body)
-    return reply.code(201).send({ conversationId: store.createConversation(role, { mode, projectId }), role, mode, projectId })
+    return reply.code(201).send({ conversationId: scope(req).workspace.createConversation(role, { mode, projectId }), role, mode, projectId })
   })
   app.get('/api/conversations/:id', async req => {
     const { id } = IdParam.parse(req.params)
+    const store = scope(req).workspace
     const { after, limit } = HistoryPage.parse(req.query)
     const role = store.getRole(id)
     if (!role) throw new StudioError('NOT_FOUND')
@@ -125,12 +163,15 @@ export function createServer({ config, database, provider, tools = [], web = fal
     }
   })
   app.get('/api/traces/:id', async req => {
-    const trace = await store.tracer.read(IdParam.parse(req.params).id)
+    const { workspace, personal } = scope(req)
+    const { id } = IdParam.parse(req.params)
+    const trace = await workspace.tracer.read(id) ?? (!req.user.admin ? await personal.tracer.read(id) : null)
     if (!trace) throw new StudioError('NOT_FOUND')
     return sanitize(trace)
   })
   app.post('/api/chat', async (req, reply) => {
     const input = ChatInput.parse(req.body)
+    const { runtime } = scope(req)
     const controller = new AbortController()
     active.add(controller)
     const raw = reply.raw

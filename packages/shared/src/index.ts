@@ -164,6 +164,8 @@ export interface Tracer {
 
 export type Row = { seq: number; message: Message }
 export interface Store {
+  collaboration: import('./collaboration').CollaborationRepository
+  forUser(user: import('./collaboration').User): Store
   progress: import('./progress').ProgressRepository
   meetings: import('./meetings').MeetingRepository
   tracer: Tracer
@@ -231,3 +233,4 @@ export interface Tool {
 export * from './http'
 export * from './meetings'
 export * from './progress'
+export * from './collaboration'

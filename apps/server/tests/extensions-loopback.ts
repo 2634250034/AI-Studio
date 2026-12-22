@@ -77,7 +77,7 @@ const config = parseConfig({
   mcpServers: [{ name: 'remote', transport: 'http', enabled: true, timeoutMs: 3000, url: url + '/mcp' }]
 })
 try {
-  const app = await createConfiguredServer({ config, database: ':memory:' })
+  const app = await createConfiguredServer({ fixture: true, config, database: ':memory:' })
   try {
     const post = (path: string, payload?: object) => app.inject({ method: 'POST', url: '/api/' + path, payload })
     const { conversationId } = (await post('conversations', { role: 'ui', mode: 'workflow' })).json()

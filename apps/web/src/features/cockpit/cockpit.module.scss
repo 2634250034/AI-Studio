@@ -204,3 +204,10 @@
   .page button, .page .back, .tasks label, .detail .status { min-height: 44px }
   .tasks form input, .detail select { font-size: 16px }
 }
+
+.shortcuts {
+  margin-top: 20px; display: flex; flex-wrap: wrap; gap: 6px;
+  button { border-radius: 99px; background: var(--hover); color: var(--sub); padding-inline: 13px }
+  button:hover:not(:disabled) { color: var(--blue); background: var(--sel) }
+}
+.page [id^='project-section'] { scroll-margin-top: 20px }

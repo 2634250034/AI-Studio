@@ -39,7 +39,17 @@ const price = z.strictObject({
   cachedInput: z.number().nonnegative().optional()
 })
 
+const oauthApp = z.strictObject({ clientId: value, clientSecret: value })
+const auth = z.strictObject({
+  publicOrigin: endpoint.refine(raw => URL.canParse(raw) && new URL(raw).pathname === '/').transform(raw => new URL(raw).origin),
+  admin: z.strictObject({ username: value.max(128), passwordHash: z.string().regex(/^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/) }),
+  wecom: z.strictObject({ corpId: value, agentId: value, secret: value }).optional(),
+  dingtalk: oauthApp.optional(),
+  feishu: oauthApp.optional()
+})
+
 export const ConfigSchema = z.strictObject({
+  auth: auth.optional(),
   API_KEY: value,
   API_URL: endpoint,
   protocol: z.enum(['openai', 'anthropic']),

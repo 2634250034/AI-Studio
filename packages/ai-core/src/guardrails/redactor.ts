@@ -1,11 +1,15 @@
 import type { RuntimeConfig } from '@studio/config'
 
 const mask = '[REDACTED]'
-const field = /^(?:x[-_])?(?:api[-_]?(?:key|url)|authorization|cookie|set-cookie|password|secret|(?:access|refresh)[-_]?token|token)$/i
-const assignment = /((?:api[-_]?(?:key|url)|authorization|cookie|password|secret|token)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|(?:Bearer\s+)?[^\s,}]+)/gi
+const field = /^(?:x[-_])?(?:api[-_]?(?:key|url)|authorization|cookie|set-cookie|password(?:hash)?|client[-_]?secret|secret|(?:access|refresh)[-_]?token|token)$/i
+const assignment = /((?:api[-_]?(?:key|url)|authorization|cookie|password(?:hash)?|client[-_]?secret|secret|token)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|(?:Bearer\s+)?[^\s,}]+)/gi
 
 export function createRedactor(config: RuntimeConfig) {
   const secrets = [config.API_KEY, config.API_URL]
+  if (config.auth) {
+    const { admin, wecom, dingtalk, feishu } = config.auth
+    secrets.push(admin.passwordHash, wecom?.secret ?? '', dingtalk?.clientSecret ?? '', feishu?.clientSecret ?? '')
+  }
   const balance = config.quota.provider
   for (const item of [...config.mcpServers, ...config.tools, ...(balance ? [balance] : [])]) {
     if ('url' in item) secrets.push(item.url)
@@ -58,7 +62,7 @@ export function createRedactor(config: RuntimeConfig) {
     return {
       push(text: string) {
         pending += text
-        if (/[{[]|api[-_]?(?:key|url)|authorization|cookie|password|secret|token|bearer/i.test(pending)) return ''
+        if (/[{[]|api[-_]?(?:key|url)|authorization|cookie|password(?:hash)?|client[-_]?secret|secret|token|bearer/i.test(pending)) return ''
         const safe = scrubText(pending)
         let hold = 0
         for (const prefix of starts) {

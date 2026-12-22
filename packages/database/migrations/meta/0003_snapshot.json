@@ -1,0 +1,1262 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "14a11930-4b02-4b34-82cd-b04c649ba258",
+  "prevId": "5907aa7c-ea7c-429a-b933-dc859cd8ec0f",
+  "tables": {
+    "conversation_owners": {
+      "name": "conversation_owners",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "conversations_by_user": {
+          "name": "conversations_by_user",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "conversation_owners_conversation_id_conversations_id_fk": {
+          "name": "conversation_owners_conversation_id_conversations_id_fk",
+          "tableFrom": "conversation_owners",
+          "tableTo": "conversations",
+          "columnsFrom": [
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "conversation_owners_user_id_studio_users_id_fk": {
+          "name": "conversation_owners_user_id_studio_users_id_fk",
+          "tableFrom": "conversation_owners",
+          "tableTo": "studio_users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "conversations": {
+      "name": "conversations",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'legacy'"
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "conversations_by_project": {
+          "name": "conversations_by_project",
+          "columns": [
+            "project_id",
+            "updated_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "conversations_role_user_memory_profiles_role_fk": {
+          "name": "conversations_role_user_memory_profiles_role_fk",
+          "tableFrom": "conversations",
+          "tableTo": "user_memory_profiles",
+          "columnsFrom": [
+            "role"
+          ],
+          "columnsTo": [
+            "role"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "conversations_project_id_projects_id_fk": {
+          "name": "conversations_project_id_projects_id_fk",
+          "tableFrom": "conversations",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "conversation_mode": {
+          "name": "conversation_mode",
+          "value": "(\"conversations\".\"mode\" = 'project' AND \"conversations\".\"project_id\" IS NOT NULL) OR\n    (\"conversations\".\"mode\" IN ('workflow', 'legacy') AND \"conversations\".\"project_id\" IS NULL)"
+        }
+      }
+    },
+    "meetings": {
+      "name": "meetings",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "raw_minutes": {
+          "name": "raw_minutes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "facts": {
+          "name": "facts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "facts_array": {
+          "name": "facts_array",
+          "value": "\"meetings\".\"facts\" IS NULL OR json_type(\"meetings\".\"facts\") = 'array'"
+        },
+        "meeting_revision": {
+          "name": "meeting_revision",
+          "value": "\"meetings\".\"revision\" > 0"
+        }
+      }
+    },
+    "messages": {
+      "name": "messages",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "messages_conversation_id_seq_unique": {
+          "name": "messages_conversation_id_seq_unique",
+          "columns": [
+            "conversation_id",
+            "seq"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "messages_conversation_id_conversations_id_fk": {
+          "name": "messages_conversation_id_conversations_id_fk",
+          "tableFrom": "messages",
+          "tableTo": "conversations",
+          "columnsFrom": [
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "message_seq": {
+          "name": "message_seq",
+          "value": "\"messages\".\"seq\" > 0"
+        },
+        "message_role": {
+          "name": "message_role",
+          "value": "\"messages\".\"role\" IN ('user','assistant','tool')"
+        },
+        "message_body": {
+          "name": "message_body",
+          "value": "json_type(\"messages\".\"body\") = 'object'"
+        }
+      }
+    },
+    "user_memory_profiles": {
+      "name": "user_memory_profiles",
+      "columns": {
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "focus_areas": {
+          "name": "focus_areas",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "excluded_topics": {
+          "name": "excluded_topics",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "response_bias": {
+          "name": "response_bias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "profile_role": {
+          "name": "profile_role",
+          "value": "\"user_memory_profiles\".\"role\" IN ('frontend','ui','backend')"
+        },
+        "profile_focus": {
+          "name": "profile_focus",
+          "value": "json_type(\"user_memory_profiles\".\"focus_areas\") = 'array'"
+        },
+        "profile_exclusions": {
+          "name": "profile_exclusions",
+          "value": "json_type(\"user_memory_profiles\".\"excluded_topics\") = 'array'"
+        },
+        "profile_revision": {
+          "name": "profile_revision",
+          "value": "\"user_memory_profiles\".\"revision\" > 0"
+        }
+      }
+    },
+    "project_members": {
+      "name": "project_members",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "is_owner": {
+          "name": "is_owner",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        }
+      },
+      "indexes": {
+        "members_by_user": {
+          "name": "members_by_user",
+          "columns": [
+            "user_id",
+            "project_id"
+          ],
+          "isUnique": false
+        },
+        "single_owner": {
+          "name": "single_owner",
+          "columns": [
+            "project_id"
+          ],
+          "isUnique": true,
+          "where": "\"project_members\".\"is_owner\" = 1"
+        }
+      },
+      "foreignKeys": {
+        "project_members_project_id_projects_id_fk": {
+          "name": "project_members_project_id_projects_id_fk",
+          "tableFrom": "project_members",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_members_user_id_studio_users_id_fk": {
+          "name": "project_members_user_id_studio_users_id_fk",
+          "tableFrom": "project_members",
+          "tableTo": "studio_users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "project_members_project_id_user_id_pk": {
+          "columns": [
+            "project_id",
+            "user_id"
+          ],
+          "name": "project_members_project_id_user_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "owner_boolean": {
+          "name": "owner_boolean",
+          "value": "\"project_members\".\"is_owner\" IN (0,1)"
+        }
+      }
+    },
+    "project_stages": {
+      "name": "project_stages",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "stage_index": {
+          "name": "stage_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "start_date": {
+          "name": "start_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "end_date": {
+          "name": "end_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "completed_by": {
+          "name": "completed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "completed_user_id": {
+          "name": "completed_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "project_stages_project_id_projects_id_fk": {
+          "name": "project_stages_project_id_projects_id_fk",
+          "tableFrom": "project_stages",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_stages_completed_user_id_studio_users_id_fk": {
+          "name": "project_stages_completed_user_id_studio_users_id_fk",
+          "tableFrom": "project_stages",
+          "tableTo": "studio_users",
+          "columnsFrom": [
+            "completed_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "project_stages_project_id_stage_index_pk": {
+          "columns": [
+            "project_id",
+            "stage_index"
+          ],
+          "name": "project_stages_project_id_stage_index_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "stage_index": {
+          "name": "stage_index",
+          "value": "\"project_stages\".\"stage_index\" BETWEEN 0 AND 4"
+        },
+        "stage_date": {
+          "name": "stage_date",
+          "value": "\"project_stages\".\"start_date\" <= \"project_stages\".\"end_date\" AND date(\"project_stages\".\"start_date\") IS \"project_stages\".\"start_date\" AND date(\"project_stages\".\"end_date\") IS \"project_stages\".\"end_date\""
+        },
+        "stage_completion": {
+          "name": "stage_completion",
+          "value": "(\"project_stages\".\"completed_at\" IS NULL) = (\"project_stages\".\"completed_by\" IS NULL)\n    AND (\"project_stages\".\"completed_at\" IS NULL) = (\"project_stages\".\"completed_user_id\" IS NULL)"
+        }
+      }
+    },
+    "project_tasks": {
+      "name": "project_tasks",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "done": {
+          "name": "done",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "tasks_by_project": {
+          "name": "tasks_by_project",
+          "columns": [
+            "project_id",
+            "created_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "project_tasks_project_id_projects_id_fk": {
+          "name": "project_tasks_project_id_projects_id_fk",
+          "tableFrom": "project_tasks",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "task_title": {
+          "name": "task_title",
+          "value": "length(trim(\"project_tasks\".\"title\")) BETWEEN 1 AND 256"
+        },
+        "task_done": {
+          "name": "task_done",
+          "value": "\"project_tasks\".\"done\" IN (0,1)"
+        }
+      }
+    },
+    "projects": {
+      "name": "projects",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'planned'"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        }
+      },
+      "indexes": {
+        "projects_path_unique": {
+          "name": "projects_path_unique",
+          "columns": [
+            "path"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "project_status": {
+          "name": "project_status",
+          "value": "\"projects\".\"status\" IN ('planned','active','paused','blocked','completed')"
+        }
+      }
+    },
+    "context_snapshots": {
+      "name": "context_snapshots",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "through_seq": {
+          "name": "through_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "profile_revision": {
+          "name": "profile_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slots": {
+          "name": "slots",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "context_snapshots_conversation_id_through_seq_messages_conversation_id_seq_fk": {
+          "name": "context_snapshots_conversation_id_through_seq_messages_conversation_id_seq_fk",
+          "tableFrom": "context_snapshots",
+          "tableTo": "messages",
+          "columnsFrom": [
+            "conversation_id",
+            "through_seq"
+          ],
+          "columnsTo": [
+            "conversation_id",
+            "seq"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "context_snapshots_conversation_id_through_seq_profile_revision_pk": {
+          "columns": [
+            "conversation_id",
+            "through_seq",
+            "profile_revision"
+          ],
+          "name": "context_snapshots_conversation_id_through_seq_profile_revision_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "snapshot_slots": {
+          "name": "snapshot_slots",
+          "value": "\n    json_type(\"context_snapshots\".\"slots\", '$.rules') IS 'array' AND\n    json_type(\"context_snapshots\".\"slots\", '$.facts') IS 'array' AND\n    json_type(\"context_snapshots\".\"slots\", '$.progress') IS 'array' AND\n    json_type(\"context_snapshots\".\"slots\", '$.todos') IS 'array'"
+        }
+      }
+    },
+    "spans": {
+      "name": "spans",
+      "columns": {
+        "span_id": {
+          "name": "span_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "trace_id": {
+          "name": "trace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "parent_span_id": {
+          "name": "parent_span_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "payload": {
+          "name": "payload",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "spans_one_root": {
+          "name": "spans_one_root",
+          "columns": [
+            "trace_id"
+          ],
+          "isUnique": true,
+          "where": "\"spans\".\"parent_span_id\" IS NULL"
+        },
+        "spans_timeline": {
+          "name": "spans_timeline",
+          "columns": [
+            "trace_id",
+            "started_at",
+            "span_id"
+          ],
+          "isUnique": false
+        },
+        "spans_trace_id_span_id_unique": {
+          "name": "spans_trace_id_span_id_unique",
+          "columns": [
+            "trace_id",
+            "span_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "spans_trace_id_traces_trace_id_fk": {
+          "name": "spans_trace_id_traces_trace_id_fk",
+          "tableFrom": "spans",
+          "tableTo": "traces",
+          "columnsFrom": [
+            "trace_id"
+          ],
+          "columnsTo": [
+            "trace_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "spans_trace_id_parent_span_id_spans_trace_id_span_id_fk": {
+          "name": "spans_trace_id_parent_span_id_spans_trace_id_span_id_fk",
+          "tableFrom": "spans",
+          "tableTo": "spans",
+          "columnsFrom": [
+            "trace_id",
+            "parent_span_id"
+          ],
+          "columnsTo": [
+            "trace_id",
+            "span_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "span_status": {
+          "name": "span_status",
+          "value": "status IN ('running','succeeded','failed','cancelled')"
+        },
+        "span_state": {
+          "name": "span_state",
+          "value": "(status = 'running') = (ended_at IS NULL)"
+        },
+        "span_time": {
+          "name": "span_time",
+          "value": "ended_at >= started_at"
+        },
+        "span_kind": {
+          "name": "span_kind",
+          "value": "\"spans\".\"kind\" IN ('AgentRun','PromptAssembly','SkillActivation','ToolCall','LLMGeneration')"
+        },
+        "span_root": {
+          "name": "span_root",
+          "value": "(\"spans\".\"kind\" = 'AgentRun') = (\"spans\".\"parent_span_id\" IS NULL)"
+        },
+        "span_acyclic": {
+          "name": "span_acyclic",
+          "value": "\"spans\".\"parent_span_id\" <> \"spans\".\"span_id\""
+        },
+        "span_payload": {
+          "name": "span_payload",
+          "value": "json_type(\"spans\".\"payload\") = 'object'"
+        }
+      }
+    },
+    "meeting_role_summaries": {
+      "name": "meeting_role_summaries",
+      "columns": {
+        "meeting_id": {
+          "name": "meeting_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "meeting_revision": {
+          "name": "meeting_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "profile_revision": {
+          "name": "profile_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "projection_version": {
+          "name": "projection_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "summary": {
+          "name": "summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "generated_at": {
+          "name": "generated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "meeting_role_summaries_meeting_id_meetings_id_fk": {
+          "name": "meeting_role_summaries_meeting_id_meetings_id_fk",
+          "tableFrom": "meeting_role_summaries",
+          "tableTo": "meetings",
+          "columnsFrom": [
+            "meeting_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "meeting_role_summaries_role_user_memory_profiles_role_fk": {
+          "name": "meeting_role_summaries_role_user_memory_profiles_role_fk",
+          "tableFrom": "meeting_role_summaries",
+          "tableTo": "user_memory_profiles",
+          "columnsFrom": [
+            "role"
+          ],
+          "columnsTo": [
+            "role"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "meeting_role_summaries_meeting_id_role_pk": {
+          "columns": [
+            "meeting_id",
+            "role"
+          ],
+          "name": "meeting_role_summaries_meeting_id_role_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "summary_object": {
+          "name": "summary_object",
+          "value": "json_type(\"meeting_role_summaries\".\"summary\") = 'object'"
+        }
+      }
+    },
+    "token_ledger": {
+      "name": "token_ledger",
+      "columns": {
+        "span_id": {
+          "name": "span_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "ledger_by_time": {
+          "name": "ledger_by_time",
+          "columns": [
+            "recorded_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "input_nonnegative": {
+          "name": "input_nonnegative",
+          "value": "\"token_ledger\".\"input_tokens\" >= 0"
+        },
+        "output_nonnegative": {
+          "name": "output_nonnegative",
+          "value": "\"token_ledger\".\"output_tokens\" >= 0"
+        }
+      }
+    },
+    "traces": {
+      "name": "traces",
+      "columns": {
+        "trace_id": {
+          "name": "trace_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "user_seq": {
+          "name": "user_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "traces_by_conversation": {
+          "name": "traces_by_conversation",
+          "columns": [
+            "conversation_id",
+            "started_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "traces_conversation_id_user_seq_messages_conversation_id_seq_fk": {
+          "name": "traces_conversation_id_user_seq_messages_conversation_id_seq_fk",
+          "tableFrom": "traces",
+          "tableTo": "messages",
+          "columnsFrom": [
+            "conversation_id",
+            "user_seq"
+          ],
+          "columnsTo": [
+            "conversation_id",
+            "seq"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "trace_status": {
+          "name": "trace_status",
+          "value": "status IN ('running','succeeded','failed','cancelled')"
+        },
+        "trace_state": {
+          "name": "trace_state",
+          "value": "(status = 'running') = (ended_at IS NULL)"
+        },
+        "trace_time": {
+          "name": "trace_time",
+          "value": "ended_at >= started_at"
+        },
+        "trace_source": {
+          "name": "trace_source",
+          "value": "(\"traces\".\"conversation_id\" IS NULL) = (\"traces\".\"user_seq\" IS NULL)"
+        }
+      }
+    },
+    "studio_users": {
+      "name": "studio_users",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "user_provider": {
+          "name": "user_provider",
+          "value": "(\"studio_users\".\"id\" = 'admin' AND \"studio_users\".\"provider\" = 'admin') OR\n    (\"studio_users\".\"id\" <> 'admin' AND \"studio_users\".\"provider\" IN ('wecom','dingtalk','feishu'))"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

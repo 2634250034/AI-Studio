@@ -41,7 +41,7 @@ function Overview({ projects }: { projects: ProjectProgress[] }) {
           <Link className={s.project} to={'/cockpit/' + p.id}>
             <div className={s.name}>
               <Folder size={18} />
-              <div><strong title={p.name}>{p.name}</strong><span title={p.path}>{p.path}</span></div>
+              <div><strong title={p.name}>{p.name}</strong><span title={p.path}>{p.path || "团队项目"}</span></div>
             </div>
             <span className={s.status} data-state={p.status}>{statusNames[p.status]}</span>
             <div className={s.percent}>
@@ -66,7 +66,7 @@ export function Cockpit() {
   const { key } = useLocation()
   const { setTitle, setTrace, showProjects } = useWorkspace()
   const query = useQuery({
-    queryKey: ['projects', 'overview'],
+    queryKey: ['projects', 'overview'], refetchOnWindowFocus: true, refetchInterval: 30_000,
     queryFn: ({ signal }) => api<ProjectProgress[]>('/api/projects/overview', { signal })
   })
   useEffect(() => {

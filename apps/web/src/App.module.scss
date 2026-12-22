@@ -29,7 +29,7 @@
     font-size: 18px; font-weight: 650; letter-spacing: -.65px;
     button { margin-left: auto }
   }
-  > button:not(.account) {
+  > button {
     width: 100%; text-align: left; padding: 8px 12px; border-radius: 99px;
     &:hover { background: var(--hover) }
     &[aria-current] {
@@ -38,12 +38,16 @@
       svg { color: var(--blue) }
     }
   }
-  > button:not(.account) { min-height: 38px; display: flex; align-items: center; gap: 11px; font-weight: 500 }
+  > button { min-height: 38px; display: flex; align-items: center; gap: 11px; font-weight: 500 }
   h2 { color: var(--faint); font-size: 12px; letter-spacing: .04em; padding: 14px 11px 4px; font-weight: 500 }
 }
+.accountRow {
+  display: flex; align-items: center; gap: 6px; padding: 12px 3px 0; margin-top: auto;
+  border-top: 1px solid var(--edge);
+}
 .account {
-  display: flex; align-items: center; gap: 10px; padding: 14px 7px 0; margin-top: 10px;
-  border-top: 1px solid var(--edge); font-size: 13px;
+  display: flex; flex: 1; align-items: center; gap: 8px; font-size: 13px; min-width: 0;
+  b { font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
   span {
     display: grid; place-items: center; width: 31px; height: 31px; border-radius: 50%;
     background: linear-gradient(140deg, light-dark(#d1dffc,#46506a),light-dark(#f5deeb,#5b4759));
@@ -115,4 +119,15 @@
   .bar .preview { font-size: 10px }
   .icon, .debug { min-width: 28px; width: 28px }
   .title { padding-inline: 6px }
+}
+
+.rail[data-folded=true] {
+  flex: 0 0 66px;
+  padding-inline: 10px;
+  align-items: center;
+  header { flex-direction: column; padding: 17px 0 6px; min-height: auto }
+  header button { margin: 0 }
+  > button { display: grid; place-content: center; width: 42px; min-height: 42px; padding: 0 }
+  .accountRow { flex-direction: column; gap: 9px }
+  .account { flex: none }
 }

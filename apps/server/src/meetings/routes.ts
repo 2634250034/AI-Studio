@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { ConversationInput, IdParam, MeetingInput, ProfileInput } from '@studio/shared'
 import { z } from 'zod'
-import { createMeetingService } from './service'
+import type { Scope } from '../scopes'
 
 const update = MeetingInput.extend({ revision: z.int().positive() })
 const page = z.strictObject({
@@ -10,38 +10,33 @@ const page = z.strictObject({
 })
 const projection = IdParam.extend(ConversationInput.shape)
 
-export function registerMeetingRoutes(
-  app: FastifyInstance, dependencies: Parameters<typeof createMeetingService>[0],
-  sanitize: <T>(value: T) => T
-) {
-  const shutdown = new AbortController()
-  app.addHook('preClose', async () => shutdown.abort())
-  const { store } = dependencies
-  const repo = store.meetings
-  const service = createMeetingService(dependencies, shutdown.signal)
-
-  app.get('/api/profiles/:role', async req => store.getProfile(ConversationInput.parse(req.params).role))
+export function registerMeetingRoutes(app: FastifyInstance, scope: Scope, sanitize: <T>(value: T) => T) {
+  app.get('/api/profiles/:role', async req => scope(req).personal.getProfile(ConversationInput.parse(req.params).role))
   app.put('/api/profiles/:role', async req =>
-    repo.updateProfile(ConversationInput.parse(req.params).role, ProfileInput.parse(req.body)))
+    scope(req).personal.meetings.updateProfile(ConversationInput.parse(req.params).role, ProfileInput.parse(req.body)))
 
   app.post('/api/meetings', async (req, reply) => {
-    const result = await service.extract(repo.create(MeetingInput.parse(req.body)))
+    const { meetings, personal } = scope(req)
+    const result = await meetings.extract(personal.meetings.create(MeetingInput.parse(req.body)))
     return reply.code(201).send(result)
   })
   app.get('/api/meetings', async req => {
     const { offset, limit } = page.parse(req.query)
-    const items = repo.list(offset, limit + 1)
+    const items = scope(req).personal.meetings.list(offset, limit + 1)
     return { items: items.slice(0, limit), nextOffset: items.length > limit ? offset + limit : null }
   })
-  app.get('/api/meetings/:id', async req => service.get(IdParam.parse(req.params).id))
+  app.get('/api/meetings/:id', async req => scope(req).meetings.get(IdParam.parse(req.params).id))
   app.put('/api/meetings/:id', async req => {
     const { revision, ...input } = update.parse(req.body)
-    return service.extract(repo.replace(IdParam.parse(req.params).id, revision, input))
+    const { personal, meetings } = scope(req)
+    return meetings.extract(personal.meetings.replace(IdParam.parse(req.params).id, revision, input))
   })
-  app.post('/api/meetings/:id/extract', async req =>
-    service.extract(service.get(IdParam.parse(req.params).id)))
+  app.post('/api/meetings/:id/extract', async req => {
+    const { meetings } = scope(req)
+    return meetings.extract(meetings.get(IdParam.parse(req.params).id))
+  })
   app.post('/api/meetings/:id/summaries/:role', async req => {
     const { id, role } = projection.parse(req.params)
-    return sanitize(await service.project(id, role))
+    return sanitize(await scope(req).meetings.project(id, role))
   })
 }

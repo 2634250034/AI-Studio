@@ -37,7 +37,7 @@ const config = parseConfig({
   protocol: 'openai', API_URL: endpoint + '/v1', API_KEY: 'offline-demo-credential',
   models: { main: 'local-demo' }, trace: { enabled: true, logLevel: 'silent' }
 })
-const app = createServer({ config, database: ':memory:', tools: [double] })
+const app = createServer({ fixture: true, config, database: ':memory:', tools: [double] })
 try {
   const url = await app.listen({ host: '127.0.0.1', port: 0 })
   const post = (path: string, body: unknown) => fetch(url + path, {

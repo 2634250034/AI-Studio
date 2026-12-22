@@ -1,13 +1,14 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Message, Role, Store } from '@studio/shared'
+import { StudioError, type Message, type Role, type Store, type Tracer, type User } from '@studio/shared'
 import Database from 'better-sqlite3'
 import { and, desc, eq, gt, gte, lt, sql } from 'drizzle-orm'
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { z } from 'zod'
 import { conversations, messages, profiles, snapshots, tokenLedger, traces } from './schema'
+import { createAccess, forbidden } from './collaboration'
 import { createProgressRepository } from './progress'
 import { projectStore } from './projects'
 import { createMeetingRepository } from './meetings'
@@ -43,22 +44,49 @@ export function openDatabase(path: string, options: TraceOptions): Store {
     db.insert(profiles).values(roles.map(role => ({
       role, focus_areas: [], excluded_topics: [], response_bias: '', updatedAt: Date.now(),
     }))).onConflictDoNothing().run()
-    return createStore(db, options, () => client.close())
+    return createStore(db, options, () => client.close(), createTracer(db, options), { id: 'admin', admin: true, provider: 'admin' })
   } catch (error) {
     client.close()
     throw error
   }
 }
 
-function createStore(db: BetterSQLite3Database, options: TraceOptions, close: () => void): Store {
+function createStore(
+  db: BetterSQLite3Database, options: TraceOptions, close: () => void,
+  tracer: Tracer, identity: Pick<User, 'id' | 'admin' | 'provider'>,
+): Store {
   const { sanitize } = options
+  const access = createAccess(db, identity, sanitize)
+  const { admin, collaboration, chatFilter, requireChat } = access
   return {
-    tracer: createTracer(db, options),
-    meetings: createMeetingRepository(db, sanitize),
-    close,
-    ...projectStore(db, sanitize),
-    progress: createProgressRepository(db, sanitize),
+    collaboration,
+    forUser(user) {
+      if (!admin) forbidden()
+      return createStore(db, options, close, tracer, user)
+    },
+    tracer: {
+      async startTrace(input) {
+        if (input.conversationId !== null) requireChat(input.conversationId)
+        else if (!admin) forbidden()
+        return tracer.startTrace(input)
+      },
+      async startSpan(parent, kind, step, data) {
+        if (!collaboration.canReadTrace(parent.traceId)) throw new StudioError('NOT_FOUND')
+        return tracer.startSpan(parent, kind, step, data)
+      },
+      async read(traceId) {
+        return collaboration.canReadTrace(traceId) ? tracer.read(traceId) : null
+      },
+    },
+    meetings: admin ? createMeetingRepository(db, sanitize) : {
+      create: forbidden, get: forbidden, list: forbidden, replace: forbidden,
+      saveFacts: forbidden, updateProfile: forbidden, cached: forbidden, saveSummary: forbidden,
+    },
+    close: admin ? close : forbidden,
+    ...projectStore(db, sanitize, access),
+    progress: createProgressRepository(db, sanitize, access),
     tokenUsage(fromMs, toMs) {
+      if (!admin) forbidden()
       const { inputTokens, outputTokens, recordedAt } = tokenLedger
       return db.select({
         used: sql<number>`coalesce(sum(${inputTokens}), 0) + coalesce(sum(${outputTokens}), 0)`,
@@ -73,6 +101,7 @@ function createStore(db: BetterSQLite3Database, options: TraceOptions, close: ()
       }).from(conversations).innerJoin(messages, and(
         eq(messages.conversationId, conversations.id), eq(messages.seq, 1), eq(messages.role, 'user')
       )).where(and(
+        chatFilter,
         filter.projectId ? eq(conversations.projectId, filter.projectId) : undefined,
         filter.mode ? eq(conversations.mode, filter.mode) : undefined,
       )).orderBy(desc(conversations.updatedAt), desc(conversations.id)).limit(limit).offset(offset).all()
@@ -80,13 +109,15 @@ function createStore(db: BetterSQLite3Database, options: TraceOptions, close: ()
     },
     getRole(id) {
       return db.select({ role: conversations.role }).from(conversations)
-        .where(eq(conversations.id, id)).get()?.role ?? null
+        .where(and(eq(conversations.id, id), chatFilter)).get()?.role ?? null
     },
     getProfile(role) {
+      if (!admin) forbidden()
       const row = db.select().from(profiles).where(eq(profiles.role, role)).get()
       return profileSchema.parse(sanitize(row))
     },
     append(conversationId, message) {
+      requireChat(conversationId)
       const body = messageSchema.parse(sanitize(message))
       return db.transaction(tx => {
         const now = Date.now()
@@ -101,17 +132,20 @@ function createStore(db: BetterSQLite3Database, options: TraceOptions, close: ()
       }, { behavior: 'immediate' })
     },
     history(conversationId, after = 0, limit = -1) {
+      requireChat(conversationId)
       return db.select({ seq: messages.seq, body: messages.body }).from(messages)
         .where(and(eq(messages.conversationId, conversationId), gt(messages.seq, after)))
         .orderBy(messages.seq).limit(limit).all()
         .map(({ seq, body }) => ({ seq, message: messageSchema.parse(sanitize(body)) }))
     },
     saveSnapshot(conversationId, revision, throughSeq, slots) {
+      requireChat(conversationId)
       db.insert(snapshots).values({
         conversationId, revision, throughSeq, slots: slotsSchema.parse(sanitize(slots)), createdAt: Date.now(),
       }).onConflictDoNothing().run()
     },
     getSnapshot(conversationId, revision) {
+      requireChat(conversationId)
       const row = db.select({ throughSeq: snapshots.throughSeq, slots: snapshots.slots }).from(snapshots)
         .where(and(eq(snapshots.conversationId, conversationId), eq(snapshots.revision, revision)))
         .orderBy(desc(snapshots.throughSeq)).limit(1).get()
@@ -120,6 +154,7 @@ function createStore(db: BetterSQLite3Database, options: TraceOptions, close: ()
       return result.success ? { throughSeq: row.throughSeq, slots: result.data } : null
     },
     listTraces(conversationId) {
+      requireChat(conversationId)
       return db.select({
         traceId: traces.traceId, userSeq: sql<number>`${traces.userSeq}`, status: traces.status,
       }).from(traces).where(eq(traces.conversationId, conversationId))

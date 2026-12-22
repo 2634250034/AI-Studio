@@ -1,0 +1,43 @@
+.importForm {
+  display: grid;
+  gap: 12px;
+  .tabs, .files, footer { display: flex; align-items: center; gap: 6px }
+  .tabs { padding: 4px; border-radius: 24px; background: var(--sel) }
+  .tabs button {
+    flex: 1; padding-inline: 4px; font-size: 13px; color: var(--sub);
+    &[aria-pressed=true] { background: var(--paper); box-shadow: 0 2px 7px var(--glow); color: var(--ink) }
+  }
+  .files { flex-wrap: wrap; gap: 10px }
+  .files button {
+    flex: 1; border: 1px solid var(--edge); border-radius: 14px; min-height: 64px;
+    color: var(--blue); white-space: nowrap; background: var(--tile);
+  }
+  button, summary {
+    border-radius: 99px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px; gap: 6px; min-height: 36px; padding: 6px 12px; cursor: pointer;
+    &:hover:not(:disabled) { background: var(--hover) }
+  }
+  footer .submit { margin-left: auto; background: var(--cta); color: var(--on); &:hover:not(:disabled) { background: var(--cta); opacity: .86 } }
+  label { margin-top: 0 }
+  details { font-size: 12px; color: var(--sub) }
+  summary { font-size: 13px; color: var(--blue) }
+  ul { margin: 4px 0; padding-left: 22px; max-height: 110px; overflow: auto; overflow-wrap: anywhere }
+  input[hidden] { display: none }
+}
+.history {
+  margin-top: 30px; font-variant-numeric: tabular-nums;
+  header, h2, li div { display: flex; gap: 8px; align-items: center }
+  header { justify-content: space-between }
+  h2 { font-weight: 600; font-size: 16px }
+  p, li div { font-size: 12px; color: var(--sub) }
+  li div { flex-wrap: wrap; margin-top: 6px }
+  ol { list-style: none; margin: 8px 0; padding: 0 }
+  li { padding-block: 12px; border-bottom: 1px solid var(--edge); overflow-wrap: anywhere }
+  strong { font-weight: 550; font-size: 14px }
+  code { font-size: 12px; background: var(--sel); border-radius: 7px; padding: 2px 6px }
+  time { margin-left: auto }
+  button { color: var(--blue) }
+}
+@media (pointer: coarse) {
+  .history button, .importForm button, .importForm summary { min-height: 44px }
+}
