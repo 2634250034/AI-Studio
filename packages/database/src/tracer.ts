@@ -70,7 +70,7 @@ export function createTracer(db: BetterSQLite3Database, { details, sanitize }: T
           )).get()
           if (user?.role !== 'user') throw new Error('INVALID_TRACE_SOURCE')
         }
-        tx.insert(traces).values({ ...source, traceId, startedAtMs, status: 'running' }).run()
+        tx.insert(traces).values({ conversationId: source.conversationId, userSeq: source.userSeq, traceId, startedAtMs, status: 'running' }).run()
         tx.insert(spans).values({
           traceId, spanId, kind: 'AgentRun', startedAtMs, status: 'running', payload: payload(0, source),
         }).run()

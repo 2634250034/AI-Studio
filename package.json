@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm test",
-    "test:http": "tsx apps/server/tests/loopback.ts"
+    "test:http": "tsx apps/server/tests/loopback.ts",
+    "demo:meetings": "tsx apps/server/tests/extensions-loopback.ts"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

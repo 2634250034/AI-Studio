@@ -9,6 +9,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { z } from 'zod'
 import { conversations, messages, profiles, snapshots, traces } from './schema'
+import { createMeetingRepository } from './meetings'
 import { createTracer, type TraceOptions } from './tracer'
 
 const roles = ['frontend', 'ui', 'backend'] as const satisfies readonly Role[]
@@ -52,6 +53,7 @@ function createStore(db: BetterSQLite3Database, options: TraceOptions, close: ()
   const { sanitize } = options
   return {
     tracer: createTracer(db, options),
+    meetings: createMeetingRepository(db, sanitize),
     close,
     createConversation(role) {
       const id = randomUUID()

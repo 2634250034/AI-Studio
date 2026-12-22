@@ -4,11 +4,12 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "zod": "^4.2.1",
-    "openai": "^6.10.0",
     "@anthropic-ai/sdk": "^0.71.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@studio/config": "workspace:*",
     "@studio/shared": "workspace:*",
-    "@studio/config": "workspace:*"
+    "openai": "^6.10.0",
+    "zod": "^4.2.1"
   },
   "devDependencies": {
     "@studio/database": "workspace:*"

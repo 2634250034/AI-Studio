@@ -1,0 +1,7 @@
+{
+  "name": "meeting-extract",
+  "task": "extract",
+  "when": "从会议原文抽取带有来源和相关角色的中立事实。",
+  "triggers": [],
+  "boundTools": []
+}

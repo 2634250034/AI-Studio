@@ -7,8 +7,16 @@ const assignment = /((?:api[-_]?(?:key|url)|authorization|cookie|password|secret
 export function createRedactor(config: RuntimeConfig) {
   const secrets = [config.API_KEY, config.API_URL]
   for (const item of [...config.mcpServers, ...config.tools]) {
-    if ('url' in item) secrets.push(item.url, ...Object.values(item.headers ?? {}))
-    else secrets.push(...Object.values(item.env ?? {}))
+    if ('url' in item) secrets.push(item.url)
+    const values = 'url' in item ? item.headers : item.env
+    for (const [key, value] of Object.entries(values ?? {})) {
+      // A tool may echo just the credential, without its authorization scheme.
+      const credential = /^(?:Bearer|Basic)\s+(.+)$/i.exec(value)?.[1]
+      if (credential) secrets.push(credential)
+      if (value.length >= 8 || /key|secret|cookie|pass|auth|token|credential/i.test(key)) {
+        secrets.push(value)
+      }
+    }
   }
   const literals = [...new Set(secrets.filter(Boolean))].sort((a, b) => b.length - a.length)
 

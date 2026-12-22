@@ -22,3 +22,14 @@ it.each([cfg.API_KEY, cfg.API_URL, 'api_key: unknown', 'Bearer unknown', '{"secr
     expect(out).not.toContain(text)
   }
 )
+
+it('protects a standalone auth value returned by an external tool without corrupting IDs', () => {
+  const { sanitize } = createRedactor(parseConfig({ ...cfg, mcpServers: [
+    { name: 'http', enabled: true, transport: 'http', url: 'https://example.invalid', timeoutMs: 50,
+      headers: { Authorization: 'Bearer fixture-value' } },
+    { name: 'local', enabled: true, transport: 'stdio', command: 'mock', args: [],
+      timeoutMs: 50, env: { VERBOSE: '1', CLIENT_SECRET: 'env-private' } }
+  ] }))
+  expect(sanitize({ id: 'f1', text: 'fixture-value env-private' }))
+    .toEqual({ id: 'f1', text: '[REDACTED] [REDACTED]' })
+})
