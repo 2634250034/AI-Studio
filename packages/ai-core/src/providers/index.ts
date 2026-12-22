@@ -1,0 +1,66 @@
+import type { RuntimeConfig } from '@studio/config'
+import { StudioError, type Provider } from '@studio/shared'
+import { anthropic } from './anthropic'
+import { openai } from './openai'
+import { generationSchema, measure } from './common'
+
+export function createProvider(config: RuntimeConfig): Provider {
+  const generate = config.protocol === 'openai' ? openai : anthropic
+  return async input => {
+    const { signal, model, onRequest, onDelta } = input
+    let startedAt = 0
+    let ttftMs: number | null = null
+    let text = ''
+    let failure: StudioError | undefined
+    const transport: typeof fetch = async (url, init) => {
+      const request = new Request(url, { ...init, redirect: 'error' })
+      try {
+        await onRequest(await request.clone().text())
+      } catch {
+        failure = new StudioError('REQUEST_CAPTURE_FAILED')
+        throw failure
+      }
+      signal.throwIfAborted()
+      startedAt = performance.now()
+      try {
+        const response = await fetch(request)
+        if (!response.ok) {
+          const transient = [408, 429, 500, 502, 503, 504].includes(response.status)
+          failure = new StudioError('PROVIDER_HTTP_ERROR', transient)
+        }
+        return response
+      } catch {
+        failure = new StudioError('PROVIDER_NETWORK_ERROR', true)
+        throw failure
+      }
+    }
+    function emit(delta: string) {
+      signal.throwIfAborted()
+      if (typeof delta !== 'string') throw new StudioError('PROVIDER_INVALID_RESPONSE')
+      if (!delta) return
+      ttftMs ??= Math.round(performance.now() - startedAt)
+      text += delta
+      onDelta(delta)
+    }
+
+    try {
+      signal.throwIfAborted()
+      const result = await generate(config, { ...input, onDelta: emit }, transport)
+      signal.throwIfAborted()
+      if (!generationSchema.safeParse(result).success) throw new StudioError('PROVIDER_INVALID_RESPONSE')
+      const { calls, stop } = result
+      if ((!calls.length && !text) || new Set(calls.map(c => c.callId)).size !== calls.length) {
+        throw new StudioError('PROVIDER_INVALID_RESPONSE')
+      }
+      const usage = measure(result, config.pricingUsdPerMillion[model])
+      // Persist only public output. Combining deltas also allows cross-chunk redaction.
+      const rawOutput = { text, calls: calls.map(c => ({ ...c })), stop, usage: { ...usage } }
+      return { text, calls, generation: { rawOutput, reasoningSummary: null, ttftMs, usage } }
+    } catch (error) {
+      if (signal.aborted) throw new StudioError('PROVIDER_ABORTED')
+      if (failure) throw failure
+      if (error instanceof StudioError) throw error
+      throw new StudioError('PROVIDER_ERROR')
+    }
+  }
+}

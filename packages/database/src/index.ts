@@ -1,0 +1,110 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Message, Role, Store } from '@studio/shared'
+import Database from 'better-sqlite3'
+import { and, desc, eq, gt, sql } from 'drizzle-orm'
+import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
+import { z } from 'zod'
+import { conversations, messages, profiles, snapshots, traces } from './schema'
+import { createTracer, type TraceOptions } from './tracer'
+
+const roles = ['frontend', 'ui', 'backend'] as const satisfies readonly Role[]
+const list = z.array(z.string())
+const profileSchema = z.object({
+  role: z.enum(roles), focus_areas: list, excluded_topics: list, response_bias: z.string(),
+  revision: z.int().positive(),
+})
+const slotsSchema = z.strictObject({ rules: list, facts: list, progress: list, todos: list })
+const id = z.string().min(1)
+const messageSchema: z.ZodType<Message> = z.discriminatedUnion('role', [
+  z.strictObject({ id, role: z.literal('user'), text: z.string() }),
+  z.strictObject({
+    id, role: z.literal('assistant'), text: z.string(),
+    calls: z.array(z.strictObject({ callId: id, name: z.string(), arguments: z.json() })),
+  }),
+  z.strictObject({ id, role: z.literal('tool'), callId: id, result: z.json(), isError: z.boolean() }),
+])
+
+export function openDatabase(path: string, options: TraceOptions): Store {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  const client = new Database(path, { timeout: 100 })
+  try {
+    // Acquire ownership before migrations or interruption recovery can touch a live run.
+    client.pragma('locking_mode = EXCLUSIVE')
+    client.exec('BEGIN EXCLUSIVE; COMMIT;')
+    client.pragma('foreign_keys = ON')
+    const db = drizzle(client)
+    migrate(db, { migrationsFolder: fileURLToPath(new URL('../migrations/', import.meta.url)) })
+    db.insert(profiles).values(roles.map(role => ({
+      role, focus_areas: [], excluded_topics: [], response_bias: '', updatedAt: Date.now(),
+    }))).onConflictDoNothing().run()
+    return createStore(db, options, () => client.close())
+  } catch (error) {
+    client.close()
+    throw error
+  }
+}
+
+function createStore(db: BetterSQLite3Database, options: TraceOptions, close: () => void): Store {
+  const { sanitize } = options
+  return {
+    tracer: createTracer(db, options),
+    close,
+    createConversation(role) {
+      const id = randomUUID()
+      const now = Date.now()
+      db.insert(conversations).values({ id, role, title: '', createdAt: now, updatedAt: now }).run()
+      return id
+    },
+    getRole(id) {
+      return db.select({ role: conversations.role }).from(conversations)
+        .where(eq(conversations.id, id)).get()?.role ?? null
+    },
+    getProfile(role) {
+      const row = db.select().from(profiles).where(eq(profiles.role, role)).get()
+      return profileSchema.parse(sanitize(row))
+    },
+    append(conversationId, message) {
+      const body = messageSchema.parse(sanitize(message))
+      return db.transaction(tx => {
+        const now = Date.now()
+        const last = tx.select({ seq: messages.seq }).from(messages)
+          .where(eq(messages.conversationId, conversationId)).orderBy(desc(messages.seq)).limit(1).get()
+        const seq = (last?.seq ?? 0) + 1
+        tx.insert(messages).values({
+          id: body.id, role: body.role, conversationId, seq, body, createdAt: now,
+        }).run()
+        tx.update(conversations).set({ updatedAt: now }).where(eq(conversations.id, conversationId)).run()
+        return seq
+      }, { behavior: 'immediate' })
+    },
+    history(conversationId, after = 0, limit = -1) {
+      return db.select({ seq: messages.seq, body: messages.body }).from(messages)
+        .where(and(eq(messages.conversationId, conversationId), gt(messages.seq, after)))
+        .orderBy(messages.seq).limit(limit).all()
+        .map(({ seq, body }) => ({ seq, message: messageSchema.parse(sanitize(body)) }))
+    },
+    saveSnapshot(conversationId, revision, throughSeq, slots) {
+      db.insert(snapshots).values({
+        conversationId, revision, throughSeq, slots: slotsSchema.parse(sanitize(slots)), createdAt: Date.now(),
+      }).onConflictDoNothing().run()
+    },
+    getSnapshot(conversationId, revision) {
+      const row = db.select({ throughSeq: snapshots.throughSeq, slots: snapshots.slots }).from(snapshots)
+        .where(and(eq(snapshots.conversationId, conversationId), eq(snapshots.revision, revision)))
+        .orderBy(desc(snapshots.throughSeq)).limit(1).get()
+      if (!row) return null
+      const result = slotsSchema.safeParse(sanitize(row.slots))
+      return result.success ? { throughSeq: row.throughSeq, slots: result.data } : null
+    },
+    listTraces(conversationId) {
+      return db.select({
+        traceId: traces.traceId, userSeq: sql<number>`${traces.userSeq}`, status: traces.status,
+      }).from(traces).where(eq(traces.conversationId, conversationId))
+        .orderBy(desc(traces.userSeq)).all()
+    },
+  }
+}

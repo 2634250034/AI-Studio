@@ -1,0 +1,16 @@
+{
+  "name": "@studio/database",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "zod": "^4.2.1",
+    "drizzle-orm": "^0.45.0",
+    "better-sqlite3": "^12.4.1",
+    "@studio/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.31.0",
+    "@types/better-sqlite3": "^7.6.13"
+  }
+}

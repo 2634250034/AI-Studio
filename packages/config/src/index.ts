@@ -1,0 +1,63 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { ConfigSchema, type ConfigLoader, type RuntimeConfig } from './schema'
+
+export { ConfigSchema, type RuntimeConfig, type ConfigLoader }
+
+export class ConfigError extends Error {
+  constructor(readonly code: string, readonly fields: string[] = []) {
+    super([code, ...fields].join(' · '))
+  }
+}
+
+function freeze<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freeze(child)
+    Object.freeze(value)
+  }
+  return value
+}
+
+const fields = new Set([
+  'protocol', 'API_URL', 'API_KEY', 'models', 'main', 'light', 'judge', 'compressor',
+  'agent', 'maxSteps', 'timeoutMs', 'trace', 'enabled', 'logLevel', 'context',
+  'compressionThresholdTokens', 'windowTokens', 'outputReserveTokens',
+  'pricingUsdPerMillion', 'tools', 'mcpServers'
+])
+
+export function parseConfig(raw: unknown): RuntimeConfig {
+  const result = ConfigSchema.safeParse(raw)
+  if (!result.success) {
+    const errors = result.error.issues.map(issue => {
+      if (issue.code === 'unrecognized_keys') return '存在不支持的字段'
+      const path = issue.path.filter(p => fields.has(String(p))).join('.')
+      if (path === 'models') return 'models.main'
+      return path || 'config.json'
+    })
+    throw new ConfigError('CONFIG_INVALID', [...new Set(errors)])
+  }
+  const cfg = result.data
+  if ([...cfg.tools, ...cfg.mcpServers].some(item => item.enabled)) {
+    throw new ConfigError('EXTERNAL_TOOLS_UNAVAILABLE')
+  }
+  return freeze(cfg)
+}
+
+export const loader: ConfigLoader = {
+  async load(root) {
+    let text: string
+    try {
+      text = await readFile(join(root, 'config.json'), 'utf8')
+    } catch (error) {
+      const missing = (error as NodeJS.ErrnoException).code === 'ENOENT'
+      throw new ConfigError(missing ? 'CONFIG_MISSING' : 'CONFIG_UNREADABLE')
+    }
+    let raw: unknown
+    try {
+      raw = JSON.parse(text)
+    } catch {
+      throw new ConfigError('CONFIG_INVALID_JSON')
+    }
+    return parseConfig(raw)
+  }
+}
