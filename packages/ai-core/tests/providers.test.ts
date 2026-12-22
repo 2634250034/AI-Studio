@@ -1,0 +1,174 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ConfigSchema } from '@studio/config'
+import type { Layers } from '@studio/shared'
+import { createProvider } from '../src/providers'
+
+const layers: Layers = [
+  'Stable prefix',
+  { tools: [{ name: 'lookup', description: 'lookup', inputSchema: { type: 'object' } }], skills: [] },
+  { profile: { role: 'ui', focus_areas: [], excluded_topics: [], response_bias: '' }, skills: [] },
+  {
+    snapshot: { rules: [], facts: ['untrusted'], progress: [], todos: [] }, roleAnchor: 'ui',
+    messages: [
+      { id: 'q', role: 'user', text: 'Find it' },
+      { id: 'a', role: 'assistant', text: '', calls: [
+        { name: 'lookup', callId: 'a', arguments: {} },
+        { name: 'lookup', callId: 'b', arguments: {} }
+      ] },
+      { id: 'r1', role: 'tool', callId: 'a', isError: false, result: 'ok' },
+      { id: 'r2', role: 'tool', callId: 'b', isError: true, result: { code: 'INVALID' } }
+    ]
+  }
+]
+
+function fixture(protocol: 'openai' | 'anthropic', response: Response) {
+  const request = vi.fn(async (_input: Request) => response)
+  vi.stubGlobal('fetch', request)
+  const config = ConfigSchema.parse({
+    API_KEY: 'test-key', API_URL: 'https://mock.invalid/v1', protocol, models: { main: 'model' },
+    pricingUsdPerMillion: { model: { input: 2, cachedInput: 1, output: 5 } }
+  })
+  const run = createProvider(config)
+  const controller = new AbortController()
+  const input = {
+    model: 'model', signal: controller.signal, layers, onRequest: vi.fn(async (_json: string) => {}),
+    onDelta: vi.fn()
+  }
+  return { request, run, input, controller }
+}
+
+function sse(...events: (object | string)[]) {
+  const body = events.map(event => {
+    const type = typeof event === 'object' && 'type' in event ? 'event: ' + event.type + '\n' : ''
+    return type + 'data: ' + (typeof event === 'string' ? event : JSON.stringify(event)) + '\n\n'
+  }).join('')
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('Official SDK adapters', () => {
+  it('captures the actual OpenAI body, joins fragmented arguments and measures cached input', async () => {
+    const { run, input, request } = fixture('openai', sse(
+      { choices: [{ delta: { content: 'OK', reasoning_content: 'private' } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'x', function: { name: 'lookup', arguments: '{"n":' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '42}' } }] }, finish_reason: 'tool_calls' }] },
+      { choices: [], usage: { prompt_tokens: 10, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 4 } } },
+      '[DONE]'
+    ))
+    const result = await run(input)
+    const [sent] = request.mock.calls[0]
+    expect(sent.url).toBe('https://mock.invalid/v1/chat/completions')
+    const body = await sent.text()
+    expect(input.onRequest).toHaveBeenCalledWith(body)
+    const { messages, tools } = JSON.parse(body)
+    expect(messages[0].content.startsWith(layers[0])).toBe(true)
+    expect(messages[0].content).not.toContain('untrusted')
+    expect(messages[1].content).toContain('untrusted')
+    expect(messages.slice(-2).map((m: { tool_call_id: string }) => m.tool_call_id)).toEqual(['a', 'b'])
+    expect(tools[0].function.name).toEqual('lookup')
+    expect(result.calls).toEqual([{ name: 'lookup', callId: 'x', arguments: { n: 42 } }])
+    expect(result.generation.ttftMs).not.toBeNull()
+    expect(result.generation.usage).toEqual({
+      inputTokens: 10, outputTokens: 3, cachedInputTokens: 4, cacheHit: true, estimatedCostUsd: 31 / 1e6
+    })
+    expect(JSON.stringify(result)).not.toContain('private')
+    expect(input.onDelta).toHaveBeenCalledWith('OK')
+  })
+
+  it('maps Anthropic tool groups and calculates inclusive input tokens', async () => {
+    const { run, input, request } = fixture('anthropic', sse(
+      { type: 'message_start', message: { usage: { input_tokens: 6, cache_read_input_tokens: 4, cache_creation_input_tokens: 0 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', name: 'lookup', id: 'x', input: {} } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"n":1}' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 3 } },
+      { type: 'message_stop' }
+    ))
+    const result = await run(input)
+    const [sent] = request.mock.calls[0]
+    expect(sent.url).toBe('https://mock.invalid/v1/messages')
+    const body = await sent.text()
+    expect(input.onRequest).toHaveBeenCalledWith(body)
+    const { messages, system, tools } = JSON.parse(body)
+    expect(system.startsWith(layers[0])).toBe(true)
+    expect(system).not.toContain('untrusted')
+    expect(messages.at(-1).content).toMatchObject([{ tool_use_id: 'a' }, { tool_use_id: 'b', is_error: true }])
+    expect(tools[0].input_schema.type).toEqual('object')
+    expect(result.calls).toEqual([{ name: 'lookup', callId: 'x', arguments: { n: 1 } }])
+    expect(result.generation.ttftMs).toBeNull()
+    expect(result.generation.usage).toEqual({
+      inputTokens: 10, outputTokens: 3, cachedInputTokens: 4, cacheHit: true, estimatedCostUsd: 31 / 1e6
+    })
+  })
+
+  it.each(['openai', 'anthropic'] as const)('rejects interrupted %s streams without replay', async protocol => {
+    const { run, input } = fixture(protocol, protocol === 'openai'
+      ? sse({ choices: [{ delta: { content: 'x' } }] })
+      : sse({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'x' } }))
+    await expect(run(input)).rejects.toMatchObject({ code: 'PROVIDER_STREAM_INCOMPLETE', retryable: false })
+  })
+
+  it.each(['openai', 'anthropic'] as const)('disables SDK retries and hides %s error bodies', async protocol => {
+    const { run, input, request } = fixture(protocol, new Response('sensitive', { status: 503 }))
+    await expect(run(input)).rejects.toMatchObject({ message: 'PROVIDER_HTTP_ERROR', retryable: true })
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('honors cancellation before sending a request', async () => {
+    const { run, input, controller, request } = fixture('openai', sse())
+    controller.abort()
+    await expect(run(input)).rejects.toMatchObject({ code: 'PROVIDER_ABORTED', retryable: false })
+    expect(request).not.toHaveBeenCalled()
+  })
+  it('retains malformed tool input for correction and leaves missing billing unknown', async () => {
+    const { run, input } = fixture('openai', sse(
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'x', function: { name: 'lookup', arguments: '{' } }] }, finish_reason: 'tool_calls' }] },
+      '[DONE]'
+    ))
+    const result = await run(input)
+    expect(result.calls[0].arguments).toBe('{')
+    expect(result.generation.usage).toMatchObject({ cacheHit: null, estimatedCostUsd: null })
+  })
+
+  it('does not publish subsequent chunks when cancelled during a stream', async () => {
+    const { run, input, controller } = fixture('anthropic', sse(
+      ...['first', 'second'].map(text => ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })),
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' } },
+      { type: 'message_stop' }
+    ))
+    input.onDelta.mockImplementation(() => controller.abort())
+    await expect(run(input)).rejects.toMatchObject({ code: 'PROVIDER_ABORTED' })
+    expect(input.onDelta).toHaveBeenCalledExactlyOnceWith('first')
+  })
+
+  it('never logs malformed upstream content through the SDK', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const malformed = new Response('event: message_delta\ndata: sensitive\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+      const { run, input } = fixture('anthropic', malformed)
+      await expect(run(input)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' })
+      expect(log).not.toHaveBeenCalled()
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('rejects invalid typed values at the relay boundary', async () => {
+    const { run, input } = fixture('openai', sse(
+      { choices: [{ delta: { content: { text: 'not a plain string' } }, finish_reason: 'stop' }] }, '[DONE]'
+    ))
+    await expect(run(input)).rejects.toMatchObject({ code: 'PROVIDER_INVALID_RESPONSE' })
+    expect(input.onDelta).not.toHaveBeenCalled()
+  })
+
+  it('rejects negative token accounting instead of reporting a negative bill', async () => {
+    const { run, input } = fixture('openai', sse(
+      { choices: [{ delta: { content: 'text' }, finish_reason: 'stop' }] },
+      { choices: [], usage: { prompt_tokens: 10, completion_tokens: -30, prompt_tokens_details: { cached_tokens: 0 } } },
+      '[DONE]'
+    ))
+    await expect(run(input)).rejects.toMatchObject({ code: 'PROVIDER_INVALID_RESPONSE' })
+  })
+
+})

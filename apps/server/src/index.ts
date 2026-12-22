@@ -1,0 +1,120 @@
+import Fastify from 'fastify'
+import { createProvider, createRedactor, createRuntime } from '@studio/ai-core'
+import type { RuntimeConfig } from '@studio/config'
+import { openDatabase } from '@studio/database'
+import { ChatInput, ConversationInput, HistoryPage, IdParam, StudioError,
+  type AgentEvent, type Provider, type Tool } from '@studio/shared'
+import { ZodError } from 'zod'
+
+interface Options {
+  config: RuntimeConfig
+  database: string
+  provider?: Provider
+  tools?: Tool[]
+}
+
+export function createServer({ config, database, provider, tools = [] }: Options) {
+  const app = Fastify({
+    bodyLimit: 512 * 1024,
+    logController: new Fastify.LogController({ disableRequestLogging: true }),
+    logger: { level: config.trace.logLevel }
+  })
+  const { stream, sanitize } = createRedactor(config)
+  const store = openDatabase(database, { details: config.trace.enabled, sanitize })
+  const runtime = createRuntime({ config, store, provider: provider ?? createProvider(config), tools })
+  const active = new Set<AbortController>()
+  app.addHook('preClose', async () => { for (const request of active) request.abort() })
+  app.addHook('onClose', async () => store.close())
+  app.addHook('onRequest', async (request, reply) => {
+    const { host, origin } = request.headers
+    if (!host || !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
+      || (origin !== undefined && origin !== 'http://' + host)) {
+      return reply.code(403).send({ code: 'FORBIDDEN' })
+    }
+    reply.header('Cache-Control', 'no-store')
+  })
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })
+    if (err instanceof StudioError && ['CONVERSATION_BUSY', 'NOT_FOUND'].includes(err.code)) {
+      return reply.code(err.code === 'NOT_FOUND' ? 404 : 409).send({ code: err.code })
+    }
+    const status = (err as { statusCode?: number }).statusCode
+    if (status && status >= 400 && status < 500) return reply.code(status).send({ code: 'BAD_REQUEST' })
+    app.log.error({ code: 'INTERNAL_ERROR' })
+    return reply.code(500).send({ code: 'INTERNAL_ERROR' })
+  })
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ code: 'NOT_FOUND' }))
+  app.get('/api/health', async () => ({ ok: true }))
+  app.post('/api/conversations', async (req, reply) => {
+    const { role } = ConversationInput.parse(req.body)
+    return reply.code(201).send({ conversationId: store.createConversation(role), role })
+  })
+  app.get('/api/conversations/:id', async req => {
+    const { id } = IdParam.parse(req.params)
+    const { after, limit } = HistoryPage.parse(req.query)
+    const role = store.getRole(id)
+    if (!role) throw new StudioError('NOT_FOUND')
+    const rows = store.history(id, after, limit + 1)
+    return {
+      conversationId: id, role, messages: rows.slice(0, limit),
+      nextAfter: rows.length > limit ? rows[limit - 1].seq : null,
+      traces: store.listTraces(id)
+    }
+  })
+  app.get('/api/traces/:id', async req => {
+    const trace = await store.tracer.read(IdParam.parse(req.params).id)
+    if (!trace) throw new StudioError('NOT_FOUND')
+    return sanitize(trace)
+  })
+  app.post('/api/chat', async (req, reply) => {
+    const input = ChatInput.parse(req.body)
+    const controller = new AbortController()
+    active.add(controller)
+    const raw = reply.raw
+    const buffer = stream()
+    let traceId: string | undefined
+    let ended = false
+    let seq = 0
+    function write(event: AgentEvent) {
+      if (raw.destroyed || raw.writableEnded || ended) return
+      const json = JSON.stringify({ ...sanitize(event), seq: ++seq })
+      raw.write('event: ' + event.type + '\ndata: ' + json + '\n\n')
+      if (raw.writableLength > 1024 * 1024) controller.abort()
+    }
+    function emit(event: AgentEvent) {
+      if (event.type === 'trace.start') {
+        traceId = event.traceId
+        reply.hijack()
+        raw.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'
+        })
+        app.log.info({ traceId, event: event.type })
+      }
+      if (event.type === 'message.delta') {
+        const text = buffer.push(event.text)
+        if (text) write({ ...event, text })
+        return
+      }
+      if (event.type === 'trace.end' || event.type === 'error') {
+        const tail = buffer.finish()
+        if (tail) write({ type: 'message.delta', traceId: event.traceId, text: tail })
+        app.log.info({ traceId, event: event.type })
+      }
+      write(event)
+      ended = event.type === 'trace.end' || event.type === 'error'
+    }
+
+    raw.once('close', () => { if (!raw.writableFinished) controller.abort() })
+    try {
+      await runtime.run({ ...input, signal: controller.signal, emit })
+    } catch (error) {
+      if (!traceId) throw error
+      if (!ended) emit({ type: 'error', traceId, code: 'INTERNAL_ERROR' })
+    } finally {
+      active.delete(controller)
+      if (traceId && !raw.destroyed) raw.end()
+    }
+  })
+  return app
+}

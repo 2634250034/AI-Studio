@@ -1,0 +1,24 @@
+{
+  "name": "ai-studio",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.16.1",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "dev": "tsx watch apps/server/src/main.ts",
+    "start": "tsx apps/server/src/main.ts",
+    "demo": "tsx apps/server/src/demo.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm test",
+    "test:http": "tsx apps/server/tests/loopback.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3",
+    "vitest": "^4.0.0"
+  }
+}
