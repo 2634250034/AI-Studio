@@ -1,0 +1,27 @@
+{
+  "API_KEY": "<YOUR_API_KEY>",
+  "API_URL": "https://your-relay-endpoint/v1",
+  "protocol": "openai",
+  "models": {
+    "main": "<MAIN_MODEL>",
+    "light": "<LIGHT_MODEL>",
+    "compressor": "<COMPRESSOR_MODEL>",
+    "judge": "<JUDGE_MODEL>"
+  },
+  "context": {
+    "compressionThresholdTokens": 12000,
+    "windowTokens": 16384,
+    "outputReserveTokens": 2048
+  },
+  "agent": {
+    "maxSteps": 8,
+    "timeoutMs": 90000
+  },
+  "trace": {
+    "enabled": true,
+    "logLevel": "info"
+  },
+  "pricingUsdPerMillion": {},
+  "mcpServers": [],
+  "tools": []
+}
