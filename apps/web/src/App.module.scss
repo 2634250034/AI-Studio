@@ -1,31 +1,36 @@
 .shell, .main, .body { display: flex; min-width: 0; min-height: 0; overflow: hidden }
 .shell {
   height: 100vh; height: 100dvh; padding: 14px; gap: 13px;
-  background: radial-gradient(ellipse at 5% 95%, light-dark(#dbe7fc,#1c293f),transparent 52%),
-    radial-gradient(ellipse at 98% 0%, light-dark(#f0eaf9,#292434),transparent 48%), light-dark(#eef1f6,#101113);
+  background:
+    radial-gradient(ellipse at 6% 95%, light-dark(#bfd5f5, #163557), transparent 50%),
+    radial-gradient(ellipse at 98% 0%, light-dark(#dbd6fa, #352e5e), transparent 48%),
+    radial-gradient(ellipse at 10% 5%, light-dark(#deeaff, #243352), transparent 46%),
+    light-dark(#f4f6fc, #131720);
 }
 .shell > .rail, .main, .shell > .inspector {
-  border: 1px solid var(--rim);
-  border-radius: 22px;
-  box-shadow: 0 0 0 1px light-dark(#182b4809,#0002), 0 6px 22px -6px var(--glow);
+  border-radius: 24px;
+  color: var(--ink);
 }
-.main { background: var(--paper) }
+.main::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--paper) 76%, transparent);
+  z-index: -1;
+}
+.main { isolation: isolate }
 .main, .body { flex: 1; flex-direction: column }
 .shell, .rail, .bar { transition: background-color .2s }
 .rail {
   display: flex; flex-direction: column; flex: 0 0 clamp(218px, 18vw, 264px); gap: 4px;
   padding: env(safe-area-inset-top) 13px max(env(safe-area-inset-bottom), 15px);
-  background: linear-gradient(155deg, var(--pane) 52%, light-dark(#edf4fc, #1d2530));
   overflow-y: auto;
-  backdrop-filter: blur(26px);
   min-width: 0;
   header {
-    display: flex; align-items: center; gap: 9px; min-height: 74px; padding: 0 7px;
+    display: flex; align-items: center; gap: 9px; min-height: 65px; padding: 0 7px;
     font-size: 18px; font-weight: 650; letter-spacing: -.65px;
     button { margin-left: auto }
   }
-  > button:not(.account), .history button {
-    width: 100%; text-align: left; padding: 8px 12px; border-radius: 10px;
+  > button:not(.account) {
+    width: 100%; text-align: left; padding: 8px 12px; border-radius: 99px;
     &:hover { background: var(--hover) }
     &[aria-current] {
       color: var(--ink); background: var(--tile);
@@ -34,13 +39,7 @@
     }
   }
   > button:not(.account) { min-height: 38px; display: flex; align-items: center; gap: 11px; font-weight: 500 }
-  h2 { color: var(--faint); font-size: 12px; letter-spacing: .04em; padding: 22px 11px 4px; font-weight: 500 }
-}
-.history {
-  flex: 1; min-height: 75px; overflow: auto; padding: 3px; margin: 0 -3px; font-size: 13px; color: var(--sub);
-  button { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-bottom: 3px }
-  span { display: block; padding: 8px 11px }
-  small { display: block; font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; margin-top: 3px }
+  h2 { color: var(--faint); font-size: 12px; letter-spacing: .04em; padding: 14px 11px 4px; font-weight: 500 }
 }
 .account {
   display: flex; align-items: center; gap: 10px; padding: 14px 7px 0; margin-top: 10px;
@@ -55,20 +54,24 @@
 }
 .bar {
   display: flex; gap: 10px; align-items: center; padding: calc(14px + env(safe-area-inset-top)) 21px 14px; min-height: 68px;
-  h1 { margin-right: auto; font-size: 14px; font-weight: 550; letter-spacing: -.2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+  h1 { font-size: 14px; font-weight: 550; letter-spacing: -.2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 }
 .icon, .debug {
-  display: flex; min-width: 32px; height: 32px; align-items: center; justify-content: center; color: var(--sub); border-radius: 10px;
+  display: flex; min-width: 32px; height: 32px; align-items: center; justify-content: center; color: var(--sub); border-radius: 99px;
   &:hover { background: var(--hover) }
 }
 .debug {
   gap: 6px; padding-inline: 9px; font-size: 13px; font-weight: 500;
   &[aria-pressed=true] { color: var(--blue); background: var(--hover) }
 }
+.title {
+  min-width: 0; margin-right: auto; padding: 8px 17px; border-radius: 99px; max-width: 55%;
+  color: var(--ink);
+}
 .themes {
-  display: flex; gap: 1px; align-items: center; padding: 3px; border-radius: 12px; background: var(--sel);
+  flex-shrink: 0; display: flex; gap: 1px; align-items: center; padding: 4px; border-radius: 99px;
   button {
-    width: 31px; height: 27px; display: grid; place-items: center; border-radius: 9px; color: var(--sub);
+    width: 33px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: var(--sub);
     &:hover { background: var(--hover) }
     &[aria-pressed=true] { background: var(--paper); box-shadow: 0 1px 4px var(--glow); color: var(--ink) }
   }
@@ -76,7 +79,7 @@
 .preview { font-size: 11px; color: var(--sub); white-space: nowrap }
 .inspector, .mobileDebug {
   flex: 0 0 clamp(314px, 26vw, 410px); min-width: 0; height: 100%; overflow: hidden;
-  background: var(--pane); backdrop-filter: blur(24px); border-left: 1px solid var(--edge);
+  color: var(--ink);
 }
 .offline {
   color: var(--danger); background: var(--wash); padding: 10px; text-align: center;
@@ -95,9 +98,21 @@
   .icon, .debug { width: 36px; height: 38px; padding: 0 }
   .themes button { width: 30px; height: 30px }
   .debug span { display: none }
-  .rail > button, .history button { min-height: 44px }
+  .title { padding: 7px 12px }
+  .rail > button { min-height: 44px }
   .bar h1 { font-size: 13px }
 }
 @media (pointer: coarse) {
   .icon, .debug, .themes button { min-width: 40px; height: 42px }
+}
+
+@media (max-width: 404px) {
+  .bar { gap: 4px; padding-inline: 7px }
+  .title { padding-inline: 10px }
+  .themes button { width: 28px; height: 28px; min-width: 28px }
+}
+@media (max-width: 355px) {
+  .bar .preview { font-size: 10px }
+  .icon, .debug { min-width: 28px; width: 28px }
+  .title { padding-inline: 6px }
 }

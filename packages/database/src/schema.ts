@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   check, foreignKey, index, integer, primaryKey, sqliteTable, text, unique, uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
-import type { Message, Role, Snapshot, SpanKind, Status } from '@studio/shared'
+import type { Message, ProjectStatus, Role, Snapshot, SpanKind, Status } from '@studio/shared'
 
 export const profiles = sqliteTable('user_memory_profiles', {
   role: text('role').$type<Role>().primaryKey().notNull(),
@@ -49,7 +49,24 @@ export const projects = sqliteTable('projects', {
   name: text('name').notNull(),
   path: text('path').notNull().unique(),
   createdAt: integer('created_at').notNull(),
-})
+  status: text('status').$type<ProjectStatus>().notNull().default('planned'),
+  updatedAt: integer('updated_at').notNull().default(0),
+}, t => [
+  check('project_status', sql`${t.status} IN ('planned','active','paused','blocked','completed')`),
+])
+
+export const projectTasks = sqliteTable('project_tasks', {
+  id: text('id').primaryKey().notNull(),
+  projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  done: integer('done', { mode: 'boolean' }).notNull().default(false),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  index('tasks_by_project').on(t.projectId, t.createdAt),
+  check('task_title', sql`length(trim(${t.title})) BETWEEN 1 AND 256`),
+  check('task_done', sql`${t.done} IN (0,1)`),
+])
 
 export const conversations = sqliteTable('conversations', {
   id: text('id').primaryKey().notNull(),

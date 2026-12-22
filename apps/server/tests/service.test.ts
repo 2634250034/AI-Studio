@@ -95,7 +95,7 @@ it('serves the app only from its build directory and limits SPA fallbacks to UI 
   const app = createServer({ config, provider, database: ':memory:' })
   registerWeb(app, dir)
   try {
-    for (const path of ['/', '/chat/abc', '/meetings', '/meetings/new']) {
+    for (const path of ['/', '/chat/abc', '/meetings', '/meetings/new', '/cockpit', '/cockpit/abc']) {
       expect((await app.inject(path)).body).toContain('AI Studio')
     }
     for (const path of ['/config.json', '/data/studio.sqlite', '/api/unknown', '/.git/config']) {

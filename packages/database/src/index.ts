@@ -8,6 +8,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { z } from 'zod'
 import { conversations, messages, profiles, snapshots, tokenLedger, traces } from './schema'
+import { createProgressRepository } from './progress'
 import { projectStore } from './projects'
 import { createMeetingRepository } from './meetings'
 import { createTracer, type TraceOptions } from './tracer'
@@ -56,6 +57,7 @@ function createStore(db: BetterSQLite3Database, options: TraceOptions, close: ()
     meetings: createMeetingRepository(db, sanitize),
     close,
     ...projectStore(db, sanitize),
+    progress: createProgressRepository(db, sanitize),
     tokenUsage(fromMs, toMs) {
       const { inputTokens, outputTokens, recordedAt } = tokenLedger
       return db.select({
@@ -63,13 +65,16 @@ function createStore(db: BetterSQLite3Database, options: TraceOptions, close: ()
         unknown: sql<number>`count(*) filter (where ${inputTokens} is null or ${outputTokens} is null)`,
       }).from(tokenLedger).where(and(gte(recordedAt, fromMs), lt(recordedAt, toMs))).get()!
     },
-    listConversations(offset, limit) {
+    listConversations(offset, limit, filter = {}) {
       const rows = db.select({
         id: conversations.id, role: conversations.role, updatedAt: conversations.updatedAt,
         projectId: conversations.projectId, mode: conversations.mode,
         title: sql<string>`substr(json_extract(${messages.body}, '$.text'), 1, 64)`
       }).from(conversations).innerJoin(messages, and(
         eq(messages.conversationId, conversations.id), eq(messages.seq, 1), eq(messages.role, 'user')
+      )).where(and(
+        filter.projectId ? eq(conversations.projectId, filter.projectId) : undefined,
+        filter.mode ? eq(conversations.mode, filter.mode) : undefined,
       )).orderBy(desc(conversations.updatedAt), desc(conversations.id)).limit(limit).offset(offset).all()
       return rows.map(row => ({ ...row, title: sanitize(row.title).replace(/\s+/g, ' ').trim() || '新对话' }))
     },

@@ -23,9 +23,11 @@ export const HistoryPage = z.strictObject({
 })
 
 export const ConversationPage = z.strictObject({
+  projectId: z.uuid().optional(),
+  mode: z.enum(['workflow', 'legacy']).optional(),
   offset: z.coerce.number().int().nonnegative().default(0),
   limit: z.coerce.number().int().min(1).max(100).default(30)
-})
+}).refine(({ projectId, mode }) => !(projectId && mode))
 export interface ConversationListItem extends Binding {
   id: string
   title: string

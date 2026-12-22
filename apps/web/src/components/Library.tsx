@@ -1,11 +1,14 @@
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
-import { Check, ChevronRight, Folder, FolderPlus, Gauge, Sparkles, X } from 'lucide-react'
-import type { Project, Quota, WorkspaceInfo } from '@studio/shared'
+import { ArrowUpRight, Check, ChevronRight, Folder, FolderPlus, Gauge, MessageCircle, Search, Sparkles, X } from 'lucide-react'
+import type { Project, ProjectProgress, Quota, WorkspaceInfo } from '@studio/shared'
 import { api, ApiError } from '../api'
 import { useWorkspace } from '../workspace'
+import { Glass } from 'open-glass-ui'
+import { matchesProject } from './projectSearch'
+import { statusNames } from '../features/cockpit/status'
 import s from './library.module.scss'
 
 const titles = { skills: 'Skills', projects: '本地项目', quota: '剩余额度' }
@@ -63,7 +66,7 @@ function Skills() {
         <button key={item.name} onClick={() => {
           setSkill(item.name || null)
           setLibrary(null)
-          if (pathname.startsWith('/meetings')) navigate('/')
+          if (pathname.startsWith('/meetings') || pathname.startsWith('/cockpit')) navigate('/')
         }}>
           <Sparkles size={18} /><span>{item.name || '自动匹配'}<small>{item.when}</small></span>
           {(skill || '') === item.name && <Check size={17} />}
@@ -85,7 +88,11 @@ const errors: Record<string, string> = {
 }
 
 function Projects() {
-  const { data, refetch, isError } = useProjects()
+  const { data, refetch, isError } = useQuery({
+    queryKey: ['projects', 'overview'],
+    queryFn: ({ signal }) => api<ProjectProgress[]>('/api/projects/overview', { signal })
+  })
+  const [query, setQuery] = useState('')
   const { projectId, selectScope, setLibrary } = useWorkspace()
   const client = useQueryClient()
   const { pathname } = useLocation()
@@ -102,29 +109,57 @@ function Projects() {
     mutationFn: () => api<Project>('/api/projects', { method: 'POST', body: { name: name.trim(), path: path.trim() } }),
     onSuccess: project => {
       client.setQueryData<Project[]>(['projects'], old => [project, ...(old ?? []).filter(p => p.id !== project.id)])
+      void client.invalidateQueries({ queryKey: ['projects', 'overview'] })
       choose(project.id)
     }
   })
   if (!data) return <Status error={isError} retry={refetch} />
+  const visible = data.filter(project => matchesProject(query, project.name, project.path))
   return <>
-    <p>选择项目开启独立对话。目录只用于本机归档，不自动读取或上传文件。</p>
-    <div className={s.list}>
-      {data.map(project => <button key={project.id} onClick={() => choose(project.id)}>
-        <Folder size={18} /><span>{project.name}<small>{project.path}</small></span>
-        <small>{project.conversationCount} 个会话</small>{projectId === project.id && <Check size={15} />}
-      </button>)}
-    </div>
+    {data.length > 0 && !adding && <>
+      <div className={s.tools}>
+        <div className={s.search}>
+          <Search size={16} />
+          <input type="search" aria-label="查找本地项目" placeholder="名称或路径"
+            value={query} onChange={event => setQuery(event.target.value)} />
+        </div>
+        <button className={s.primary} onClick={() => setAdding(true)}><FolderPlus size={16} />添加项目</button>
+      </div>
+      <div className={s.cards}>
+        {visible.map(item => <Glass key={item.id} className={s.project} material="regular" data-current={projectId === item.id}>
+          <button className={s.choose} aria-label={'选择项目 ' + item.name} onClick={() => choose(item.id)}>
+            <span className={s.projectTop}>
+              <span className={s.folder}><Folder size={22} /></span>
+              <span className={s.status} data-status={item.status}>{statusNames[item.status]}</span>
+              {projectId === item.id && <Check size={16} aria-label="当前项目" />}
+            </span>
+            <strong title={item.name}>{item.name}</strong>
+            <small className={s.path} title={item.path}><bdi dir="ltr">{item.path}</bdi></small>
+            <span className={s.figures}><MessageCircle size={14} />{item.conversationCount} 个会话
+              <b>{item.percent === null ? '暂无任务' : item.done + ' / ' + item.total + ' · ' + item.percent + '%'}</b>
+            </span>
+            <progress aria-label={item.name + '任务完成情况'} max={item.total || 1} value={item.done} />
+          </button>
+          <Link to={'/cockpit/' + item.id} onClick={() => setLibrary(null)}>管理任务<ArrowUpRight size={14} /></Link>
+        </Glass>)}
+      </div>
+      {!visible.length && <p className={s.empty} role="status">没有匹配的项目，请尝试其他名称或路径。</p>}
+    </>}
     {adding || !data.length ? <form onSubmit={event => {
       event.preventDefault()
       if (!mutation.isPending && path.trim() && name.trim()) mutation.mutate()
     }}>
-      <label>项目名称<input required value={name} maxLength={120} placeholder="例如，工作台设计"
+      <p>添加已有文件夹并开启独立对话。不会自动读取或上传文件。</p>
+      <label>项目名称<input autoFocus required value={name} maxLength={120} placeholder="例如，工作台设计"
         onChange={e => setName(e.target.value)} /></label>
       <label>本地目录<input required value={path} maxLength={4096} placeholder="粘贴已有文件夹的绝对路径"
         onChange={e => setPath(e.target.value)} /></label>
       {mutation.isError && <p role="alert">{mutation.error instanceof ApiError && errors[mutation.error.code] || '无法添加项目，请检查连接。'}</p>}
-      <button className={s.primary} disabled={!name.trim() || !path.trim() || mutation.isPending}>添加并选择</button>
-    </form> : <button className={s.primary} onClick={() => setAdding(true)}><FolderPlus size={16} />添加本地项目</button>}
+      <footer>
+        {!!data.length && <button type="button" disabled={mutation.isPending} onClick={() => setAdding(false)}>返回项目</button>}
+        <button className={s.primary} disabled={!name.trim() || !path.trim() || mutation.isPending}>添加并选择</button>
+      </footer>
+    </form> : null}
   </>
 }
 
@@ -162,12 +197,14 @@ export function Library() {
   return <Dialog.Root open={library !== null} onOpenChange={open => { if (!open) setLibrary(null) }}>
     <Dialog.Portal>
       <Dialog.Overlay className={s.overlay} />
-      <Dialog.Content className={s.dialog} aria-describedby={undefined}>
-        <Dialog.Title>{library && titles[library]}</Dialog.Title>
-        <Dialog.Close className={s.close} aria-label="关闭"><X size={19} /></Dialog.Close>
-        {library === 'projects' && <Projects />}
-        {library === 'skills' && <Skills />}
-        {library === 'quota' && <Balances />}
+      <Dialog.Content asChild aria-describedby={undefined}>
+        <Glass material="frosted" className={s.dialog} data-library={library}>
+          <Dialog.Title>{library && titles[library]}</Dialog.Title>
+          <Dialog.Close className={s.close} aria-label="关闭"><X size={19} /></Dialog.Close>
+          {library === 'projects' && <Projects />}
+          {library === 'skills' && <Skills />}
+          {library === 'quota' && <Balances />}
+        </Glass>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>

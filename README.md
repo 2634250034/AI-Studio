@@ -6,6 +6,14 @@
 
 从「本地项目」选择目录后开启普通会话，也可切到 Workflow 免选项目。旧会话先阅读，归档时再绑定。模型、思考深度与每轮工具审核都在输入区调整。[项目、模型、审核和额度说明](docs/04-projects.md)
 
+## 驾驶舱与项目导航
+
+- 打开「驾驶舱」查看全部项目和任务汇总。点击项目，在任务清单中新增、编辑、勾选或删除任务。删除前需确认。项目状态可单独设置为未开始、进行中、已暂停、受阻或已完成。
+- 完成率按已完成任务数除以任务总数计算。总览按所有项目的任务数汇总，空清单显示「暂无任务」。完成任务不会改动项目状态。最近活动按项目创建、任务变更、状态更新和会话活动中的最新时间排序。
+- 打开「本地项目」查看项目卡片，点卡片选择项目，点「管理任务」打开对应的驾驶舱详情。卡片和输入框项目切换器都支持按项目名称或路径搜索，可输入多个以空格分隔的关键词。
+- 「项目对话」按项目独立展开和分页。Workflow、待归档各自成组。标题和外观选择器使用胶囊布局，界面接入 [OpenGlass UI](https://github.com/moekoelueker/open-glass-ui)，支持浅色、深色与跟随系统。
+- 服务启动时执行 SQLite 增量迁移。原有项目初始为未开始，任务清单为空。项目任务由用户维护，对话和会议不会自动添加任务。
+
 ## 先看工作台
 
 安装依赖后运行 `pnpm preview`，打开本机回环地址的 4173 端口。页面右上角标有「离线演示」。可从左侧打开示例周会，切换三个角色、点击数字查看原文，或选择「在对话中整理」带入草稿。点击回复下的「本轮详情」检查时间线、脱敏请求和用量。
@@ -49,10 +57,14 @@ pnpm start
 | 方法与相对路径 | 参数 | 返回 |
 | --- | --- | --- |
 | GET `/api/health` | 无 | 服务存活状态，不验证模型网络 |
-| GET `/api/conversations` | 可选 offset 和 limit，默认 0 和 30，最多 100 | 按最近更新排序，返回 items 和 nextOffset。标题截取首条已脱敏消息，空会话隐藏 |
+| GET `/api/conversations` | 可选 offset 和 limit，默认 0 和 30，最多 100。可按 projectId 或 mode 过滤，两者互斥 | 按最近更新排序，返回 items 和 nextOffset。标题截取首条已脱敏消息，空会话隐藏 |
 | GET `/api/workspace` | 无 | 可选模型、深度、技能索引与默认审核模式 |
 | GET `/api/quota` | 无 | 服务商余额、本地用量与剩余预算 |
 | GET 或 POST `/api/projects` | 新增时提交 name 和 path | 项目列表或新增项目 |
+| GET `/api/projects/overview` | 无 | 各项目状态、完成率、任务数、对话数与最近活动 |
+| PATCH `/api/projects/{id}` | status | 更新项目状态并返回最新汇总 |
+| GET 或 POST `/api/projects/{id}/tasks` | 新增时提交 title | 任务列表或新增任务 |
+| PATCH 或 DELETE `/api/projects/{id}/tasks/{taskId}` | 编辑时提交 title 或 done | 更新或删除当前项目的指定任务 |
 | POST `/api/conversations` | role 和 mode，project 模式必填 projectId，workflow 模式不绑定 | 201，返回会话 ID、角色与归属 |
 | PUT `/api/conversations/{id}/project` | projectId | 仅允许旧会话一次性归档 |
 | POST `/api/traces/{traceId}/reviews/{requestId}` | approved 布尔值 | 单次审核决定，失效或重复返回 409 |

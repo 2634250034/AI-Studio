@@ -29,7 +29,7 @@ export function projectStore(db: BetterSQLite3Database, sanitize: <T>(value: T) 
       const row = db.insert(projects).values({ id: randomUUID(), name: sanitize(name), path, createdAt: Date.now() })
         .onConflictDoNothing({ target: projects.path }).returning().get()
       if (!row) throw new StudioError('PROJECT_EXISTS')
-      return { ...row, conversationCount: 0 }
+      return { id: row.id, name: row.name, path: row.path, createdAt: row.createdAt, conversationCount: 0 }
     },
     createConversation(role, binding = { mode: 'workflow', projectId: null }) {
       const { mode, projectId } = binding

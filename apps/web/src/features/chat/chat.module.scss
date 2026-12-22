@@ -52,15 +52,9 @@
   align-self: center;
   container-type: inline-size;
   padding: 16px 13px 12px;
-  border: 1px solid var(--rim);
+  color: var(--ink);
   border-radius: var(--curve);
-  background: var(--tile);
-  box-shadow: 0 0 0 1px var(--edge), 0 3px 6px var(--hover), 0 16px 42px -9px var(--glow);
-  backdrop-filter: blur(24px) saturate(155%);
-  transition: box-shadow .2s;
-  &:focus-within {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--blue) 40%, transparent), 0 12px 32px var(--glow);
-  }
+  &:focus-within { outline: 1px solid color-mix(in srgb, var(--blue) 40%, transparent) }
   textarea {
     width: 100%;
     min-height: 32px;
