@@ -2,12 +2,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { Role } from '@studio/shared'
-import { api } from '../../api'
+import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
+import { useSettings } from './useSettings'
+import { advance, type Execution } from './execution'
 import { loadHistory, type Turn } from './history'
 
 export const roleNames: Record<Role, string> = { frontend: '前端', ui: '设计', backend: '后端' }
 const messages: Record<string, string> = {
+  INVALID_MODEL: '该模型已不可用，请刷新后重新选择。',
+  INVALID_EFFORT: '模型不支持当前思考深度，请选择默认。',
+  PROJECT_REQUIRED: '请先选择本地项目，或使用 Workflow 模式。',
   SKILL_FORBIDDEN: '当前角色无法使用该技能，请选择自动匹配。',
   AGENT_TIMEOUT: '本次生成超时。',
   CONTEXT_OVERFLOW: '内容超出模型窗口，请缩短消息或开启新对话。',
@@ -20,7 +25,7 @@ const messages: Record<string, string> = {
 
 interface LiveTurn extends Turn {
   id?: string
-  tool?: string
+  execution: Execution
 }
 interface Job {
   id?: string
@@ -36,7 +41,7 @@ export function useChat() {
   const setTitle = useWorkspace(s => s.setTitle)
   const [draft, setDraft] = useState('')
   const [newRole, setNewRole] = useState<Role>('frontend')
-  const [notes, setNotes] = useState(false)
+  const [binding, setBinding] = useState(false)
   const [live, setLive] = useState<LiveTurn | null>(null)
   const [notice, setNotice] = useState('')
   const job = useRef<Job | null>(null)
@@ -50,6 +55,8 @@ export function useChat() {
   })
   const turns = history.data?.turns ?? []
   const role = history.data?.role ?? newRole
+  const settings = useSettings(role, history.data)
+  const { setSkill, selectScope } = settings
   const traceId = (current ?? turns.at(-1))?.traceId ?? null
   const title = (turns[0]?.question ?? '').replace(/\s+/g, ' ').slice(0, 36)
 
@@ -66,19 +73,20 @@ export function useChat() {
     if (job.current && id && job.current.id === id) return
     job.current?.controller.abort()
     job.current = null
+    setBinding(false)
     setLive(null)
     setNotice('')
     if (!id && state?.draft !== undefined) {
       setDraft(state.draft)
       setNewRole(state.role ?? 'frontend')
-      setNotes(state.meeting === true)
+      if (state.meeting) setSkill('meeting-notes')
       navigate('/', { replace: true, state: null })
     } else if (id || state?.reset) {
       setDraft('')
-      setNotes(false)
+      setSkill(null)
       if (state?.reset) setNewRole('frontend')
     }
-  }, [id, location.state, navigate])
+  }, [id, location.state, navigate, setSkill])
 
   function changeRole(next: Role) {
     if (role === next) return
@@ -86,13 +94,37 @@ export function useChat() {
     else setNewRole(next)
   }
 
+  function changeScope(mode: 'workflow' | 'project', projectId: string | null) {
+    if (mode === settings.mode && projectId === (settings.project?.id ?? null)) return
+    selectScope(mode, projectId)
+    if (id || job.current) navigate('/', { state: { draft, role } })
+  }
+
+  async function bindLegacy(projectId: string) {
+    if (!id || binding || settings.mode !== 'legacy') return
+    setBinding(true)
+    setNotice('')
+    try {
+      await api('/api/conversations/' + encodeURIComponent(id) + '/project', {
+        method: 'PUT', body: { projectId }
+      })
+      await Promise.all(['chat', 'conversations', 'projects'].map(key =>
+        client.invalidateQueries({ queryKey: key === 'chat' ? [key, id] : [key] })))
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        await client.invalidateQueries({ queryKey: ['chat', id] })
+        setNotice('会话已在别处绑定，已刷新。')
+      } else setNotice('项目绑定未完成，请重新选择。')
+    } finally { setBinding(false) }
+  }
+
   async function send() {
     const text = draft.trim()
-    if (!text || job.current || turns.at(-1)?.status === 'running' || (id && !history.data)) return
+    if (!settings.ready || !settings.model || !text || job.current || turns.at(-1)?.status === 'running' || (id && !history.data)) return
     const active: Job = { id, controller: new AbortController() }
     const { signal } = active.controller
     job.current = active
-    setLive({ id, question: text, answer: '', status: 'running' })
+    setLive({ id, question: text, answer: '', status: 'running', execution: { steps: [] } })
     setNotice('')
     setDraft('')
     let started = false
@@ -101,7 +133,7 @@ export function useChat() {
       let conversationId = id
       if (!conversationId) {
         const created = await api<{ conversationId: string }>('/api/conversations', {
-          method: 'POST', body: { role }, signal
+          method: 'POST', body: { role, mode: settings.mode, projectId: settings.project?.id ?? null }, signal
         })
         signal.throwIfAborted()
         conversationId = created.conversationId
@@ -114,7 +146,10 @@ export function useChat() {
       }
       const response = await fetch('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ conversationId, text, skill: notes ? 'meeting-notes' : undefined }), signal
+        body: JSON.stringify({
+          conversationId, text, skill: settings.skill ?? undefined, model: settings.model.name,
+          effort: settings.effort, review: settings.review
+        }), signal
       })
       if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
         const info = await response.json().catch(() => null)
@@ -130,16 +165,18 @@ export function useChat() {
           setLive(old => old && { ...old, traceId: event.traceId })
         } else if (event.type === 'message.delta') {
           setLive(old => old && { ...old, answer: old.answer + event.text })
-        } else if (event.type === 'tool.start' || event.type === 'tool.end') {
-          setLive(old => old && { ...old, tool: event.type === 'tool.start' ? event.name : undefined })
         } else if (event.type === 'error') {
           failure = messages[event.code] ?? '生成失败，请查看本轮详情。'
+        } else {
+          setLive(old => old && { ...old, execution: advance(old.execution, event) })
         }
       })
     } catch {
       failure = signal.aborted ? '已停止生成。' : '连接中断，请核对历史记录后再试。'
     } finally {
       const conversationId = active.id
+      void client.invalidateQueries({ queryKey: ['quota'] })
+      void client.invalidateQueries({ queryKey: ['projects'] })
       void client.invalidateQueries({ queryKey: ['conversations'] })
       if (job.current === active && conversationId) {
         try {
@@ -165,7 +202,7 @@ export function useChat() {
   }
 
   return {
-    id, turns, live: current, draft, setDraft, role, changeRole, notes, setNotes,
+    id, turns, live: current, draft, setDraft, role, changeRole, settings, changeScope, bindLegacy, binding,
     send, notice, stop: () => job.current?.controller.abort(),
     loading: !!id && history.isPending && !current, history
   }

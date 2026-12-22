@@ -188,7 +188,7 @@ it('rejects concurrent turns, emits one cancellation, and ignores late provider 
   finish()
   await Promise.resolve()
   expect((await spans()).find(n => n.kind === 'LLMGeneration')?.status).toBe('cancelled')
-  expect(events.map(e => e.type)).toEqual(['trace.start', 'error'])
+  expect(events.map(e => e.type)).toEqual(['trace.start', 'context.updated', 'error'])
   expect(store.history(conversationId)).toHaveLength(1)
 })
 

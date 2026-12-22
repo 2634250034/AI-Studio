@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { StudioError, type Outcome, type RunInput, type Tool } from '@studio/shared'
+import { createReviews } from './agent/reviews'
 import { failure } from './agent/control'
 import { generate, type ModelDependencies } from './agent/generate'
 import { createToolset } from './agent/tools'
@@ -10,11 +11,23 @@ export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[]
   const skills = dependencies.skills ?? createSkillRegistry()
   const registered = dependencies.tools ?? []
   const allTools = createToolset(registered)
+  const reviews = createReviews()
   const busy = new Set<string>()
 
-  async function run({ conversationId, text, skill, signal: client, emit }: RunInput) {
+  async function run({
+    conversationId, text, skill, signal: client, emit,
+    model = config.models.main, effort = 'default', review = config.reviewDefault
+  }: RunInput) {
     const role = store.getRole(conversationId)
     if (!role) throw new StudioError('NOT_FOUND')
+    const binding = store.getBinding(conversationId)
+    if (!binding || binding.mode === 'legacy' || (binding.mode === 'project' && !binding.projectId)) {
+      throw new StudioError('PROJECT_REQUIRED')
+    }
+    const option = config.modelOptions.find(item => item.name === model)
+    if (!option) throw new StudioError('INVALID_MODEL')
+    if (!option.efforts.includes(effort)) throw new StudioError('INVALID_EFFORT')
+    if (review !== 'manual' && review !== 'auto') throw new StudioError('INVALID_REVIEW')
     if (busy.has(conversationId)) throw new StudioError('CONVERSATION_BUSY')
     const selected = skills.route(text, role, skill)
     const tools = selected
@@ -42,7 +55,7 @@ export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[]
           const answer = await generate({ ...dependencies, skills }, {
             parent: root, step, signal, task: 'chat', purpose: 'main', conversationId, role,
             available, selectedSkills: selected ? [selected.name] : [], incoming: []
-          }, emit)
+          }, emit, { model, effort })
           signal.throwIfAborted()
           const { calls } = answer
           if (new Set(calls.map(call => call.callId)).size !== calls.length) {
@@ -52,7 +65,8 @@ export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[]
           if (!calls.length) break
           for (const call of calls) {
             signal.throwIfAborted()
-            const result = await tools.invoke(call, store.tracer, root, step, signal, emit)
+            const result = await tools.invoke(call, store.tracer, root, step, signal, emit,
+              review === 'manual' ? reviews.request : undefined)
             signal.throwIfAborted()
             store.append(conversationId, result)
           }
@@ -70,5 +84,5 @@ export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[]
       busy.delete(conversationId)
     }
   }
-  return { run }
+  return { run, review: reviews.review }
 }

@@ -55,7 +55,7 @@ export function createProvider(config: RuntimeConfig): Provider {
       const usage = measure(result, config.pricingUsdPerMillion[model])
       // Persist only public output. Combining deltas also allows cross-chunk redaction.
       const rawOutput = { text, calls: calls.map(c => ({ ...c })), stop, usage: { ...usage } }
-      return { text, calls, generation: { rawOutput, reasoningSummary: null, ttftMs, usage } }
+      return { text, calls, generation: { rawOutput, reasoningSummary: result.reasoningSummary || null, ttftMs, usage } }
     } catch (error) {
       if (signal.aborted) throw new StudioError('PROVIDER_ABORTED')
       if (failure) throw failure

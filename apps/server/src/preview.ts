@@ -2,7 +2,8 @@ import { setTimeout as wait } from 'node:timers/promises'
 import Fastify from 'fastify'
 import { parseConfig } from '@studio/config'
 import type { Fact, Role, Summary } from '@studio/shared'
-import { createServer } from './index'
+import { createConfiguredServer } from './index'
+import { fileURLToPath } from 'node:url'
 
 const roles: Role[] = ['frontend', 'ui', 'backend']
 const sample = '项目周五上线。前端周四接入登录页。设计师周三前把图标交给前端。后端单独整理慢查询清单。'
@@ -44,13 +45,44 @@ function respond(system: string, text: string) {
 // The preview uses the real SDK, HTTP, SQLite, and trace path, with an isolated local model.
 const mock = Fastify({ forceCloseConnections: true })
 let seeding = true
+mock.get('/balance', async () => ({ data: { remaining: 18.60 } }))
+mock.get('/mcp', (_req, reply) => reply.code(405).send())
+mock.post('/mcp', (req, reply) => {
+  const { id, method, params } = req.body as { id: number; method: string; params: { protocolVersion: string } }
+  const send = (result: unknown) => reply.send({ id, jsonrpc: '2.0', result })
+  if (method === 'initialize') return send({
+    protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'preview', version: '1' }
+  })
+  if (method === 'tools/list') return send({ tools: [{
+    name: 'progress', description: '查看演示项目进度',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema: { type: 'object', properties: { progress: { type: 'string' } }, required: ['progress'] }
+  }] })
+  if (method === 'tools/call') return send({ content: [], structuredContent: { progress: '设计已交付，前端联调中，计划周五上线。' } })
+  return reply.code(202).send()
+})
 mock.post('/v1/chat/completions', async (req, reply) => {
-  const { messages } = req.body as { messages: { content: string }[] }
-  const answer = respond(messages[0].content, messages.at(-1)!.content)
+  const { messages, tools } = req.body as {
+    messages: { role: string; content: string }[]
+    tools?: { function: { name: string } }[]
+  }
+  const last = messages.at(-1)!
+  const tool = tools?.find(entry => entry.function.name === 'demo__progress')
+  const call = tool && last.role === 'user' && /查询进度|项目进度/.test(last.content)
+  const answer = last.role === 'tool'
+    ? (JSON.parse(last.content).progress ?? '本次工具调用未获授权或未成功，未获取进度。')
+    : respond(messages[0].content, last.content)
   reply.hijack()
   const raw = reply.raw
   raw.writeHead(200, { 'Content-Type': 'text/event-stream' })
   const frame = (value: unknown) => raw.write('data: ' + JSON.stringify(value) + '\n\n')
+  if (call) {
+    frame({ choices: [{ delta: { tool_calls: [{ index: 0, type: 'function', id: 'preview-' + Date.now(),
+      function: { name: tool.function.name, arguments: '{}' } }] }, finish_reason: 'tool_calls' }] })
+    frame({ choices: [], usage: { prompt_tokens: 128, completion_tokens: 12 } })
+    raw.end('data: [DONE]\n\n')
+    return
+  }
   const step = seeding || answer.startsWith('{') ? answer.length : 3
   for (let i = 0; i < answer.length && !raw.destroyed; i += step) {
     if (!seeding) await wait(i ? 66 : 260)
@@ -67,9 +99,16 @@ mock.post('/v1/chat/completions', async (req, reply) => {
 const endpoint = await mock.listen({ host: '127.0.0.1', port: 0 })
 const config = parseConfig({
   protocol: 'openai', API_KEY: 'offline-preview-credential', API_URL: endpoint + '/v1',
-  models: { main: 'offline-demo' }, trace: { enabled: true, logLevel: 'silent' }
+  models: { main: 'Demo Pro' },
+  modelOptions: [
+    { name: 'Demo Pro', efforts: ['low', 'medium', 'high'], windowTokens: 32768 },
+    { name: 'Demo Lite', windowTokens: 16384 }
+  ],
+  quota: { monthlyTokens: 10000, provider: { url: endpoint + '/balance', field: 'data.remaining', unit: 'USD' } },
+  mcpServers: [{ name: 'demo', transport: 'http', enabled: true, url: endpoint + '/mcp', timeoutMs: 5000 }],
+  trace: { enabled: true, logLevel: 'silent' }
 })
-const app = createServer({ config, database: ':memory:', web: true, preview: true })
+const app = await createConfiguredServer({ config, database: ':memory:', web: true, preview: true })
 app.addHook('onClose', async () => mock.close())
 try {
   async function post(path: string, payload: object) {
@@ -78,8 +117,11 @@ try {
     return response
   }
   await post('meetings', { title: '项目上线周会', rawMinutes: sample })
+  const { id: projectId } = (await post('projects', {
+    name: 'AI Studio', path: fileURLToPath(new URL('../../../', import.meta.url))
+  })).json()
   for (const role of [...roles].reverse()) {
-    const { conversationId } = (await post('conversations', { role })).json()
+    const { conversationId } = (await post('conversations', { role, mode: 'project', projectId })).json()
     const text = { backend: '后端待办整理', ui: '登录页设计交付', frontend: '本周上线准备' }[role]
     await post('chat', { conversationId, text })
   }

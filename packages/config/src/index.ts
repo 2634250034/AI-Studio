@@ -22,7 +22,8 @@ const fields = new Set([
   'protocol', 'API_URL', 'API_KEY', 'models', 'main', 'light', 'judge', 'compressor',
   'agent', 'maxSteps', 'timeoutMs', 'trace', 'enabled', 'logLevel', 'context',
   'compressionThresholdTokens', 'windowTokens', 'outputReserveTokens',
-  'pricingUsdPerMillion', 'tools', 'mcpServers'
+  'pricingUsdPerMillion', 'tools', 'mcpServers', 'modelOptions', 'reviewDefault',
+  'quota', 'monthlyTokens', 'provider', 'efforts'
 ])
 
 export function parseConfig(raw: unknown): RuntimeConfig {

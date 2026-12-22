@@ -40,7 +40,7 @@ it('round trips a sanitized conversation, terminal SSE event and trace after res
   const database = join(mkdtempSync(join(tmpdir(), 'studio-server-')), 'test.sqlite')
   let app = createServer({ config, provider, database })
   try {
-    const created = await app.inject({ method: 'POST', url: '/api/conversations', payload: { role: 'ui' } })
+    const created = await app.inject({ method: 'POST', url: '/api/conversations', payload: { mode: 'workflow', role: 'ui' } })
     const { conversationId } = created.json()
     const chat = await app.inject({ method: 'POST', url: '/api/chat', payload: { conversationId, text: config.API_KEY } })
     expect(chat.statusCode).toBe(200)
@@ -70,7 +70,7 @@ it('lists only started conversations with safe titles and stable pagination', as
   try {
     const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload })
     for (const role of ['frontend', 'ui', 'backend']) {
-      const { conversationId } = (await post('/api/conversations', { role })).json()
+      const { conversationId } = (await post('/api/conversations', { mode: 'workflow', role })).json()
       if (role !== 'backend') await post('/api/chat', { conversationId, text: role + '  ' + config.API_KEY })
     }
     const first = (await app.inject('/api/conversations?limit=1')).json()
@@ -81,7 +81,7 @@ it('lists only started conversations with safe titles and stable pagination', as
     expect(rows.map(x => x.role).sort()).toEqual(['frontend', 'ui'])
     for (const row of rows) {
       expect(row.title).toBe(row.role + ' [REDACTED]')
-      expect(Object.keys(row).sort()).toEqual(['id', 'role', 'title', 'updatedAt'])
+      expect(Object.keys(row).sort()).toEqual(['id', 'mode', 'projectId', 'role', 'title', 'updatedAt'])
     }
     expect((await app.inject('/api/conversations?limit=-1')).statusCode).toBe(400)
   } finally { await app.close() }

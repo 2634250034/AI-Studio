@@ -1,12 +1,20 @@
 import { z } from 'zod'
 
 const envelope = { seq: z.int().positive(), traceId: z.string().min(1) }
+const tool = {
+  name: z.string(), callId: z.string(), source: z.enum(['builtin','http','mcp']).default('builtin')
+}
 const chatEvent = z.discriminatedUnion('type', [
   z.object({ ...envelope, type: z.literal('trace.start') }),
   z.object({ ...envelope, type: z.literal('trace.end') }),
   z.object({ ...envelope, type: z.literal('message.delta'), text: z.string() }),
-  z.object({ ...envelope, type: z.literal('tool.start'), name: z.string() }),
-  z.object({ ...envelope, type: z.literal('tool.end'), name: z.string() }),
+  z.object({ ...envelope, type: z.literal('tool.start'), ...tool }),
+  z.object({ ...envelope, type: z.literal('tool.end'), ...tool, isError: z.boolean().optional() }),
+  z.object({ ...envelope, type: z.literal('skill.activated'), name: z.string() }),
+  z.object({ ...envelope, type: z.literal('review.requested'), ...tool, requestId: z.string().min(1), arguments: z.json() }),
+  z.object({ ...envelope, type: z.literal('review.resolved'), requestId: z.string(), approved: z.boolean() }),
+  z.object({ ...envelope, type: z.literal('reasoning.summary'), text: z.string() }),
+  z.object({ ...envelope, type: z.literal('context.updated'), used: z.int().nonnegative(), limit: z.int().positive(), model: z.string() }),
   z.object({ ...envelope, type: z.literal('usage.updated') }),
   z.object({ ...envelope, type: z.literal('error'), code: z.string() })
 ])

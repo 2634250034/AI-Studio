@@ -1,7 +1,10 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react'
-import * as Menu from '@radix-ui/react-dropdown-menu'
-import { ArrowUp, Check, ChevronDown, Sparkles, Square, UserRound } from 'lucide-react'
-import type { Role } from '@studio/shared'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { ArrowUp, Brain, Cpu, Folder, ShieldCheck, Sparkles, Square, UserRound, Workflow } from 'lucide-react'
+import { ContextMeter, estimateDraft } from './ContextMeter'
+import { Picker } from './Picker'
+import { effortNames } from './execution'
+import { useTraceSteps } from './ExecutionSteps'
+import type { Effort, ReviewMode, Role } from '@studio/shared'
 import { roleNames, type useChat } from './useChat'
 import styles from './chat.module.scss'
 
@@ -14,8 +17,22 @@ interface Props {
 export function Composer({ chat, home, field }: Props) {
   const composing = useRef(false)
   const initialTop = useRef<number | null>(null)
-  const { draft, live, id, turns, role, notes } = chat
-  const disabled = !draft.trim() || turns.at(-1)?.status === 'running'
+  const { draft, live, id, turns, role, settings } = chat
+  const { model, mode, project } = settings
+  const locked = !!live || turns.at(-1)?.status === 'running' || chat.binding
+  const disabled = !draft.trim() || !settings.ready || locked
+  const [chosen, choose] = useState<string>('')
+  const legacy = mode === 'legacy'
+  const target = legacy && settings.projects.find(p => p.id === chosen)
+  const previous = useTraceSteps(turns.at(-1)?.traceId)
+  const context = live?.execution.context ?? previous.data?.context
+  const lastAnswer = live?.answer ?? turns.at(-1)?.answer ?? ''
+  const estimate = (context?.used ?? 0) + estimateDraft(draft) + (context ? estimateDraft(lastAnswer) : 0)
+  const needsProject = mode !== 'workflow' && !project
+  const placeholder = needsProject
+    ? '先选择项目，或切换到 Workflow…'
+    : home ? '描述你要完成的任务…' : '继续提问…'
+  useLayoutEffect(() => choose(''), [id])
   useLayoutEffect(() => {
     const element = field.current!
     element.style.height = 'auto'
@@ -41,7 +58,7 @@ export function Composer({ chat, home, field }: Props) {
       void chat.send()
     }}>
       <textarea ref={field} value={draft} maxLength={100000} rows={1} aria-label="消息"
-        placeholder={home ? '给 AI Studio 发送消息…' : '继续提问…'}
+        placeholder={placeholder}
         onChange={e => chat.setDraft(e.target.value)}
         onCompositionStart={() => { composing.current = true }}
         onCompositionEnd={() => { composing.current = false }}
@@ -52,26 +69,24 @@ export function Composer({ chat, home, field }: Props) {
         }}
       />
       <div className={styles.controls}>
-        <Menu.Root>
-          <Menu.Trigger type="button" className={styles.option} aria-label={'角色 · ' + roleNames[role]}>
-            <UserRound size={17} />{roleNames[role]}<ChevronDown size={15} />
-          </Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Content side="top" align="start" sideOffset={8} className={styles.roles}>
-              {id && <Menu.Label>切换角色将开启新对话</Menu.Label>}
-              <Menu.RadioGroup value={role} onValueChange={next => chat.changeRole(next as Role)}>
-                {Object.entries(roleNames).map(([value, label]) => (
-                  <Menu.RadioItem key={value} value={value}>
-                    {label}<Menu.ItemIndicator><Check size={15} /></Menu.ItemIndicator>
-                  </Menu.RadioItem>
-                ))}
-              </Menu.RadioGroup>
-            </Menu.Content>
-          </Menu.Portal>
-        </Menu.Root>
-        <button type="button" aria-pressed={notes} className={styles.option} onClick={() => chat.setNotes(!notes)}>
-          <Sparkles size={17} />{notes ? '会议整理' : '自动匹配'}
-        </button>
+        <Picker name="角色" value={role} icon={<UserRound size={16} />} disabled={locked}
+          choices={(Object.keys(roleNames) as Role[]).map(value => ({ value, label: roleNames[value] }))}
+          hint={id ? '切换角色将开启新对话' : undefined}
+          className={styles.role} onChange={chat.changeRole} />
+        <Picker name="Skill" value={settings.skill ?? ''} icon={<Sparkles size={16} />} disabled={locked}
+          choices={[{ value: '', label: '自动匹配' }, ...settings.skills.map(item => ({
+            value: item.name, label: item.name === 'meeting-notes' ? '会议整理' : item.name, hint: item.when
+          }))]} className={styles.skill} onChange={name => settings.setSkill(name || null)} />
+        <Picker name="模型" value={model?.name ?? ''} icon={<Cpu size={16} />}
+          disabled={locked || !model} fallback="模型"
+          choices={settings.models.map(item => ({
+            value: item.name, label: item.name, hint: item.windowTokens.toLocaleString() + ' tokens'
+          }))} className={styles.model} onChange={settings.setModel} />
+        <Picker<Effort> name="思考深度" value={settings.effort} icon={<Brain size={16} />}
+          disabled={locked || !model || model.efforts.length < 2}
+          hint={model?.efforts.length === 1 ? '当前模型不支持调整思考深度' : undefined}
+          choices={model?.efforts.map(value => ({ value, label: effortNames[value] })) ?? []}
+          className={styles.depth} onChange={settings.setDepth} />
         {live ? (
           <button type="button" key="stop" className={styles.go} onClick={chat.stop} aria-label="停止生成">
             <Square size={14} fill="currentColor" />
@@ -82,6 +97,40 @@ export function Composer({ chat, home, field }: Props) {
           </button>
         )}
       </div>
+      <div className={styles.scope}>
+        {mode !== 'workflow' && <Picker name={legacy ? '绑定历史会话' : '当前项目'}
+          value={project?.id ?? (legacy ? chosen : '')} icon={<Folder size={15} />}
+          choices={settings.projects.map(p => ({ value: p.id, label: p.name, hint: p.path }))}
+          disabled={locked} fallback={legacy ? '绑定项目' : '选择项目'} className={styles.project}
+          hint={legacy ? '旧会话仅能绑定一次' : id ? '切换项目会新开对话' : undefined}
+          onChange={next => legacy ? choose(next) : chat.changeScope('project', next)}
+          addProject={settings.showProjects} />}
+        <Picker name="运行模式" value={mode === 'workflow' ? 'workflow' : 'project'}
+          icon={<Workflow size={15} />} disabled={locked} className={styles.mode}
+          choices={[{ value: 'project', label: '项目模式', hint: '对话绑定至本地项目' },
+            { value: 'workflow', label: 'Workflow', hint: '无需项目，直接对话' }]}
+          onChange={next => next !== mode && chat.changeScope(next, null)} />
+        <Picker<ReviewMode> name="工具审核" value={settings.review} icon={<ShieldCheck size={15} />} disabled={locked}
+          choices={[{ value: 'auto', label: '自动审核', hint: '允许执行通过权限和参数校验的工具' },
+            { value: 'manual', label: '人工审核', hint: '每次调用工具前，等待你的确认' }]}
+          className={styles.review} onChange={settings.setReview} />
+        <ContextMeter used={estimate} limit={model?.windowTokens ?? 0}
+          source={context ? '最近请求加回复与当前草稿，按字符估算' : '仅估算草稿，发送后更新'} />
+      </div>
+      {target && <div className={styles.warning}>
+        <span>确认将此会话绑定至「{target.name}」？绑定后无法更换。</span>
+        <button type="button" disabled={locked} onClick={() => choose('')}>取消</button>
+        <button type="button" disabled={locked} onClick={() => void chat.bindLegacy(target.id)}>确认绑定</button>
+      </div>}
+      {settings.blockedSkill && <div className={styles.warning} role="alert">
+        当前角色无法使用此技能<button type="button" onClick={() => settings.setSkill(null)}>改为自动匹配</button>
+      </div>}
+      {needsProject && draft.trim() && !target && !settings.failure && <div className={styles.warning} role="status">
+        {legacy ? '绑定项目后可继续此会话。' : '请选择本地项目，或切换到 Workflow 后发送。'}
+      </div>}
+      {settings.failure && <div className={styles.warning} role="alert">
+        配置读取失败<button type="button" onClick={settings.retry}>重试</button>
+      </div>}
     </form>
   )
 }

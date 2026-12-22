@@ -1,6 +1,29 @@
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type Role = 'frontend' | 'ui' | 'backend'
 export type ModelUse = 'main' | 'light' | 'compressor' | 'judge'
+export type ReviewMode = 'auto' | 'manual'
+export type Effort = 'default' | 'low' | 'medium' | 'high'
+export type ToolSource = 'builtin' | 'http' | 'mcp'
+export type Binding = { mode: 'project' | 'workflow' | 'legacy'; projectId: string | null }
+export interface Project {
+  id: string
+  name: string
+  path: string
+  createdAt: number
+  conversationCount: number
+}
+export interface WorkspaceInfo {
+  main: string
+  modelOptions: { name: string; efforts: Effort[]; windowTokens: number }[]
+  skills: { name: string; when: string; roles: Role[] }[]
+  meetingSkills?: { name: string; when: string }[]
+  reviewDefault: ReviewMode
+}
+export interface Quota {
+  provider: { status: 'available' | 'unconfigured' | 'unavailable'; remaining: number | null; unit: string }
+  local: { used: number; unknown: number; budget: number | null; remaining: number | null; resetsAt: number }
+  asOf: number
+}
 export interface Profile {
   role: Role
   focus_areas: string[]
@@ -75,6 +98,7 @@ export interface Usage {
   estimatedCostUsd: number | null
 }
 export interface RequestRef {
+  effort?: Effort
   requestId: string
   purpose: ModelUse
   model: string
@@ -91,9 +115,10 @@ export interface SpanData {
     result?: 'generated' | 'cache' | 'shared' | 'empty'
     sharedTraceId?: string
   }
-  PromptAssembly: RequestRef & { requestJson: string | null }
+  PromptAssembly: RequestRef & { requestJson: string | null; context?: { used: number; limit: number } }
   SkillActivation: { name: string; injectedContent: string }
-  ToolCall: ToolCall & { rawResult: Json; isError: boolean }
+  ToolCall: ToolCall & { rawResult: Json; isError: boolean; source?: ToolSource
+    review?: ReviewMode; decision?: 'approved' | 'rejected' }
   LLMGeneration: RequestRef & {
     rawOutput: Json
     reasoningSummary: string | null
@@ -142,7 +167,12 @@ export interface Store {
   meetings: import('./meetings').MeetingRepository
   tracer: Tracer
   close(): void
-  createConversation(role: Role): string
+  createConversation(role: Role, binding?: Binding): string
+  getBinding(id: string): Binding | null
+  bindProject(id: string, projectId: string): void
+  listProjects(): Project[]
+  addProject(name: string, path: string): Project
+  tokenUsage(fromMs: number, toMs: number): { used: number; unknown: number }
   listConversations(offset: number, limit: number): import('./http').ConversationListItem[]
   getRole(id: string): Role | null
   getProfile(role: Role): Profile & { revision: number }
@@ -155,6 +185,7 @@ export interface Store {
 export type Provider = (input: {
   layers: Layers
   model: string
+  effort?: Effort
   signal: AbortSignal
   onRequest: (requestJson: string) => Promise<void>
   onDelta: (text: string) => void
@@ -169,11 +200,19 @@ export class StudioError extends Error {
 export type AgentEvent = { traceId: string } & (
   | { type: 'trace.start' | 'trace.end' }
   | { type: 'message.delta'; text: string }
-  | { type: 'tool.start' | 'tool.end'; name: string; callId: string }
+  | { type: 'tool.start' | 'tool.end'; name: string; callId: string; source?: ToolSource; isError?: boolean }
+  | { type: 'context.updated'; used: number; limit: number; model: string }
+  | { type: 'skill.activated'; name: string }
+  | { type: 'review.requested'; requestId: string; callId: string; name: string; source: ToolSource; arguments: Json }
+  | { type: 'review.resolved'; requestId: string; approved: boolean }
+  | { type: 'reasoning.summary'; text: string }
   | { type: 'usage.updated'; usage: Usage }
   | { type: 'error'; code: string }
 )
 export interface RunInput {
+  model?: string
+  effort?: Effort
+  review?: ReviewMode
   skill?: string
   conversationId: string
   text: string
@@ -181,6 +220,7 @@ export interface RunInput {
   emit: (event: AgentEvent) => void
 }
 export interface Tool {
+  source?: ToolSource
   name: string
   description: string
   input: import('zod').ZodType

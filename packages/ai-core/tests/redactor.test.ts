@@ -33,3 +33,11 @@ it('protects a standalone auth value returned by an external tool without corrup
   expect(sanitize({ id: 'f1', text: 'fixture-value env-private' }))
     .toEqual({ id: 'f1', text: '[REDACTED] [REDACTED]' })
 })
+
+it('removes balance endpoint and its separate credentials from trace and text', () => {
+  const url = 'https://balance.invalid/account'
+  const { sanitize } = createRedactor(parseConfig({ ...cfg, quota: {
+    provider: { url, unit: 'USD', field: 'available', headers: { Authorization: 'Bearer secret-balance-key' } }
+  } }))
+  expect(sanitize({ text: url + ' secret-balance-key' })).toEqual({ text: '[REDACTED] [REDACTED]' })
+})

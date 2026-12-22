@@ -2,6 +2,8 @@ import { lazy, memo, Suspense, useLayoutEffect, useRef } from 'react'
 import { Activity, CalendarDays, ChevronRight, ListChecks } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useWorkspace } from '../../workspace'
+import { ExecutionSteps } from './ExecutionSteps'
+import type { Execution } from './execution'
 import { Composer } from './Composer'
 import type { Turn } from './history'
 import { useChat } from './useChat'
@@ -9,20 +11,21 @@ import styles from './chat.module.scss'
 
 const Answer = lazy(() => import('./MarkdownAnswer'))
 
-const Exchange = memo(function Exchange({ turn, tool }: { turn: Turn; tool?: string }) {
+const Exchange = memo(function Exchange({ turn, execution }: { turn: Turn; execution?: Execution }) {
   const openDebug = useWorkspace(s => s.openDebug)
   const { traceId, status, answer } = turn
   return (
     <article className={styles.turn}>
       <div className={styles.question}>{turn.question}</div>
       <div className={styles.assistant}><img src="/orb.svg" alt="" width="26" height="26" />AI Studio</div>
+      <ExecutionSteps traceId={traceId} live={execution} />
       <div className={styles.answer}>
         {answer && <Suspense fallback={<p className={styles.plain}>{answer}</p>}>
           <Answer text={answer} />
         </Suspense>}
-        {status === 'running' && (
+        {status === 'running' && !execution?.review && (
           <p className={styles.progress} role="status">
-            {tool ? '正在调用 ' + tool : answer ? '正在生成' : '正在思考'}
+            {answer ? '正在生成' : '正在处理'}
           </p>
         )}
         {status === 'failed' && <p className={styles.note}>本轮未完成</p>}
@@ -67,7 +70,7 @@ export function Chat() {
           following.current = scrollHeight - clientHeight - scrollTop < 72
         }}>
           {turns.map((turn, i) => <Exchange key={turn.traceId ?? i} turn={turn} />)}
-          {live && <Exchange turn={live} tool={live.tool} />}
+          {live && <Exchange turn={live} execution={live.execution} />}
         </div>
       )}
       {chat.notice && <div className={styles.notice} role="status">{chat.notice}</div>}

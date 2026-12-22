@@ -6,7 +6,8 @@ const assignment = /((?:api[-_]?(?:key|url)|authorization|cookie|password|secret
 
 export function createRedactor(config: RuntimeConfig) {
   const secrets = [config.API_KEY, config.API_URL]
-  for (const item of [...config.mcpServers, ...config.tools]) {
+  const balance = config.quota.provider
+  for (const item of [...config.mcpServers, ...config.tools, ...(balance ? [balance] : [])]) {
     if ('url' in item) secrets.push(item.url)
     const values = 'url' in item ? item.headers : item.env
     for (const [key, value] of Object.entries(values ?? {})) {

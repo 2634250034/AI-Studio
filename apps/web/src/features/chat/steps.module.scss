@@ -1,0 +1,70 @@
+.steps {
+  font-size: 13px;
+  color: var(--sub);
+  p { margin: 7px 0 }
+  ol { padding: 0 0 0 8px; margin: 6px 0 12px }
+  li {
+    position: relative;
+    display: grid;
+    align-items: baseline;
+    grid-template-columns: 19px minmax(0, 1fr) auto;
+    gap: 4px;
+    padding: 5px 0;
+    svg { transform: translateY(2px); color: var(--blue) }
+    &[data-error=true] svg, &[data-error=true] .detail { color: var(--danger) }
+    &:not(:last-child)::after {
+      content: '';
+      position: absolute;
+      width: 1px;
+      left: 6.5px;
+      top: 22px;
+      bottom: -4px;
+      background: var(--edge);
+    }
+  }
+}
+.detail { font-size: 12px; color: var(--faint); }
+.summary { grid-row: 2; grid-column: 2/-1; white-space: pre-wrap; line-height: 1.75; }
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 30px;
+  white-space: nowrap;
+  span { text-overflow: ellipsis; overflow: hidden; font-size: 12px; margin-left: 5px }
+  &[aria-expanded=true] svg { transform: rotate(90deg) }
+  &:hover { color: var(--ink) }
+}
+.review {
+  padding: 15px;
+  background: var(--wash);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  margin-block: 10px;
+  strong, div, button { display: flex; align-items: center; gap: 6px }
+  strong { color: var(--ink); font-size: 14px }
+  pre {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    font: 12px/1.6 ui-monospace, monospace;
+    border-radius: 10px;
+    background: var(--paper);
+    padding: 10px;
+    max-height: 150px;
+    overflow: auto;
+  }
+  div { justify-content: flex-end; gap: 10px; flex-wrap: wrap }
+  button {
+    background: var(--paper);
+    color: var(--ink);
+    border-radius: 10px;
+    padding: 8px 12px;
+    &:last-child { color: var(--on); background: var(--cta) }
+    &:hover:not(:disabled) { opacity: .8 }
+  }
+  [role=alert] { color: var(--danger) }
+}
+@media (pointer: coarse) {
+  .toggle, .review button { min-height: 44px }
+}

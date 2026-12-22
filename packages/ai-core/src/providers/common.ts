@@ -13,7 +13,8 @@ export const generationSchema = z.object({
   inputTokens: tokens.nullable(),
   outputTokens: tokens.nullable(),
   cached: tokens.nullable(),
-  created: tokens.optional()
+  created: tokens.optional(),
+  reasoningSummary: z.string().optional()
 }).refine(({ cached, inputTokens }) => cached === null || inputTokens === null || cached <= inputTokens)
 
 export type Generation = z.infer<typeof generationSchema>

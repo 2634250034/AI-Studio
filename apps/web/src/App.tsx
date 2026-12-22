@@ -7,6 +7,7 @@ import type { ConversationList } from '@studio/shared'
 import { api } from './api'
 import { useWorkspace } from './workspace'
 import { Chat } from './features/chat'
+import { Library, Resources, useProjects } from './components/Library'
 import { ProfileDialog } from './components/ProfileDialog'
 import styles from './App.module.scss'
 
@@ -36,6 +37,7 @@ interface NavProps {
 function Sidebar({ dismiss, collapse, editProfile }: NavProps) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  const projects = useProjects()
   const history = useInfiniteQuery({
     queryKey: ['conversations'], initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => api<ConversationList>('/api/conversations?offset=' + pageParam, { signal }),
@@ -54,11 +56,15 @@ function Sidebar({ dismiss, collapse, editProfile }: NavProps) {
     <button aria-current={pathname === '/' ? 'page' : undefined} onClick={() => go('/')}><SquarePen size={17} />新对话</button>
     <button aria-current={pathname.startsWith('/meetings') ? 'page' : undefined}
       onClick={() => go('/meetings')}><CalendarDays size={17} />会议</button>
+    <Resources dismiss={dismiss} />
     <h2>最近对话</h2>
     <div className={styles.history}>
       {rows.map(row => <button key={row.id} title={row.title}
         aria-current={pathname === '/chat/' + row.id ? 'page' : undefined}
-        onClick={() => go('/chat/' + row.id)}>{row.title}</button>)}
+        onClick={() => go('/chat/' + row.id)}>{row.title}
+        <small>{row.mode === 'legacy' ? '待归档' : row.mode === 'workflow' ? 'Workflow'
+          : projects.data?.find(p => p.id === row.projectId)?.name ?? '项目'}</small>
+      </button>)}
       {history.isError ? <button onClick={() => history.refetch()}>加载失败，点击重试</button>
         : history.isPending ? <span>加载中…</span>
         : !rows.length ? <span>暂无对话</span> : null}
@@ -90,7 +96,7 @@ export function App() {
   const [folded, setFolded] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
   const [profile, setProfile] = useState(false)
-  const { title, traceId, debugOpen, toggleDebug, closeDebug } = useWorkspace()
+  const { title, traceId, debugOpen, toggleDebug, closeDebug, library } = useWorkspace()
   const menu = useRef<HTMLButtonElement>(null)
   const debug = useRef<HTMLButtonElement>(null)
   const restore = useRef<HTMLElement | null>(null)
@@ -105,14 +111,14 @@ export function App() {
   const health = useQuery({ queryKey: ['health'], queryFn: () => api<{ preview: boolean }>('/api/health') })
   useEffect(() => {
     function escape(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !e.defaultPrevented && debugOpen && !narrow && !profile) {
+      if (e.key === 'Escape' && !e.defaultPrevented && debugOpen && !narrow && !profile && !library) {
         closeDebug()
         debug.current?.focus()
       }
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [closeDebug, debugOpen, narrow, profile])
+  }, [closeDebug, debugOpen, narrow, profile, library])
   useEffect(() => { document.title = (title || '工作台') + ' · AI Studio' }, [title])
   const sidebar = <Sidebar dismiss={() => { setNavOpen(false); closeDebug() }}
     collapse={() => { if (narrow) setNavOpen(false); else setFolded(true) }}
@@ -174,6 +180,7 @@ export function App() {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>}
+    <Library />
     <ProfileDialog open={profile} close={() => setProfile(false)} />
   </div>
 }
