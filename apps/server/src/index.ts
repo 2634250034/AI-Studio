@@ -2,10 +2,11 @@ import Fastify from 'fastify'
 import { connectTools, createProvider, createRedactor, createRuntime, createSkillRegistry } from '@studio/ai-core'
 import type { RuntimeConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
-import { ChatInput, ConversationInput, HistoryPage, IdParam, StudioError,
+import { ChatInput, ConversationInput, ConversationPage, HistoryPage, IdParam, StudioError,
   type AgentEvent, type Provider, type Tool } from '@studio/shared'
 import { ZodError } from 'zod'
 import { registerMeetingRoutes } from './meetings/routes'
+import { registerWeb } from './web'
 import { MeetingError } from './meetings/service'
 
 interface Options {
@@ -13,6 +14,8 @@ interface Options {
   database: string
   provider?: Provider
   tools?: Tool[]
+  web?: boolean
+  preview?: boolean
 }
 
 export async function createConfiguredServer(options: Options) {
@@ -27,7 +30,7 @@ export async function createConfiguredServer(options: Options) {
   }
 }
 
-export function createServer({ config, database, provider, tools = [] }: Options) {
+export function createServer({ config, database, provider, tools = [], web = false, preview = false }: Options) {
   const app = Fastify({
     bodyLimit: 512 * 1024,
     logController: new Fastify.LogController({ disableRequestLogging: true }),
@@ -71,8 +74,14 @@ export function createServer({ config, database, provider, tools = [] }: Options
     return reply.code(500).send({ code: 'INTERNAL_ERROR' })
   })
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ code: 'NOT_FOUND' }))
+  if (web) registerWeb(app)
   registerMeetingRoutes(app, dependencies, sanitize)
-  app.get('/api/health', async () => ({ ok: true }))
+  app.get('/api/health', async () => ({ ok: true, preview }))
+  app.get('/api/conversations', async req => {
+    const { offset, limit } = ConversationPage.parse(req.query)
+    const items = store.listConversations(offset, limit + 1)
+    return { items: items.slice(0, limit), nextOffset: items.length > limit ? offset + limit : null }
+  })
   app.post('/api/conversations', async (req, reply) => {
     const { role } = ConversationInput.parse(req.body)
     return reply.code(201).send({ conversationId: store.createConversation(role), role })

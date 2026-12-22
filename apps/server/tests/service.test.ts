@@ -64,3 +64,42 @@ it('round trips a sanitized conversation, terminal SSE event and trace after res
     expect(trace.spans[2].data.ttftMs).toBe(12)
   } finally { await app.close() }
 })
+
+it('lists only started conversations with safe titles and stable pagination', async () => {
+  const app = createServer({ config, provider, database: ':memory:' })
+  try {
+    const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload })
+    for (const role of ['frontend', 'ui', 'backend']) {
+      const { conversationId } = (await post('/api/conversations', { role })).json()
+      if (role !== 'backend') await post('/api/chat', { conversationId, text: role + '  ' + config.API_KEY })
+    }
+    const first = (await app.inject('/api/conversations?limit=1')).json()
+    const second = (await app.inject('/api/conversations?limit=1&offset=1')).json()
+    expect(first.nextOffset).toBe(1)
+    expect(second.nextOffset).toBeNull()
+    const rows = [...first.items, ...second.items]
+    expect(rows.map(x => x.role).sort()).toEqual(['frontend', 'ui'])
+    for (const row of rows) {
+      expect(row.title).toBe(row.role + ' [REDACTED]')
+      expect(Object.keys(row).sort()).toEqual(['id', 'role', 'title', 'updatedAt'])
+    }
+    expect((await app.inject('/api/conversations?limit=-1')).statusCode).toBe(400)
+  } finally { await app.close() }
+})
+
+it('serves the app only from its build directory and limits SPA fallbacks to UI routes', async () => {
+  const { writeFileSync } = await import('node:fs')
+  const { registerWeb } = await import('../src/web')
+  const dir = mkdtempSync(join(tmpdir(), 'studio-ui-'))
+  writeFileSync(join(dir, 'index.html'), '<main>AI Studio</main>')
+  const app = createServer({ config, provider, database: ':memory:' })
+  registerWeb(app, dir)
+  try {
+    for (const path of ['/', '/chat/abc', '/meetings', '/meetings/new']) {
+      expect((await app.inject(path)).body).toContain('AI Studio')
+    }
+    for (const path of ['/config.json', '/data/studio.sqlite', '/api/unknown', '/.git/config']) {
+      expect((await app.inject(path)).statusCode).toBe(404)
+    }
+  } finally { await app.close() }
+})

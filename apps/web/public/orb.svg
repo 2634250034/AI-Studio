@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+ <defs>
+  <linearGradient id="s4a" x1=".1" y1="0" x2=".93" y2=".9"><stop stop-color="#d9f9ff"/><stop offset=".25" stop-color="#7dccff"/><stop offset=".52" stop-color="#3167f4"/><stop offset=".8" stop-color="#8883f8"/><stop offset="1" stop-color="#ffbfea"/></linearGradient>
+  <linearGradient id="s4b" x1=".35" y1="1" x2=".74" y2="0"><stop stop-color="#8e81fa"/><stop offset=".28" stop-color="#4c8aff"/><stop offset=".51" stop-color="#b6ebff"/><stop offset=".69" stop-color="#edfcff"/><stop offset="1" stop-color="#99dcfc"/></linearGradient>
+  <linearGradient id="s4c" x1="0" y1=".9" x2="1" y2=".1"><stop stop-color="#385ced"/><stop offset=".32" stop-color="#70c4fb"/><stop offset=".58" stop-color="#e3f3ff"/><stop offset=".8" stop-color="#d5bcfb"/><stop offset="1" stop-color="#ffcfde"/></linearGradient>
+  <radialGradient id="s4d" cx=".66" cy=".26" r=".83"><stop stop-color="#fff"/><stop offset=".21" stop-color="#f4f4ff"/><stop offset=".59" stop-color="#b7d4ff"/><stop offset=".85" stop-color="#5687ff"/><stop offset="1" stop-color="#1a4bcb"/></radialGradient>
+  </defs>
+   <g transform="rotate(-18 60 60)" stroke-width=".7">
+    <circle cx="60" cy="60" r="51" fill="url(#s4d)" stroke="#b7dbff"/>
+    <path d="M9 58C15 88 34 99 66 86C89 77 86 23 60 10C91 8 113 36 111 64C109 94 77 119 45 109C24 103 7 81 9 58Z" fill="url(#s4a)" stroke="#bacbff"/>
+    <path d="M12 46C26 15 69 24 85 45C101 65 92 86 74 97C115 83 112 38 90 20C59 -4 23 12 12 46Z" fill="url(#s4c)" stroke="#ffffffb0"/>
+    <path d="M19 90C0 66 7 26 40 17C70 8 94 32 93 54C91 78 58 93 41 83C75 86 87 61 72 42C60 28 33 32 22 50C15 61 12 75 19 90Z" fill="url(#s4b)" stroke="#fff9"/>
+    <path d="M9 63C8 82 20 104 48 110C76 116 103 95 110 69C93 92 75 76 68 54C61 28 30 26 15 48C43 25 49 67 51 77C57 103 24 93 9 63Z" fill="url(#s4c)" stroke="#fff9" opacity=".9"/>
+    <path d="M23 35C50 6 87 28 91 51M15 76C31 107 86 106 106 74M19 45C49 26 58 65 58 72" fill="none" stroke="#fff" stroke-opacity=".8" stroke-linecap="round" stroke-width="1.4"/>
+   </g>
+  </svg>

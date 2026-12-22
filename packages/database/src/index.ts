@@ -61,6 +61,15 @@ function createStore(db: BetterSQLite3Database, options: TraceOptions, close: ()
       db.insert(conversations).values({ id, role, title: '', createdAt: now, updatedAt: now }).run()
       return id
     },
+    listConversations(offset, limit) {
+      const rows = db.select({
+        id: conversations.id, role: conversations.role, updatedAt: conversations.updatedAt,
+        title: sql<string>`substr(json_extract(${messages.body}, '$.text'), 1, 64)`
+      }).from(conversations).innerJoin(messages, and(
+        eq(messages.conversationId, conversations.id), eq(messages.seq, 1), eq(messages.role, 'user')
+      )).orderBy(desc(conversations.updatedAt), desc(conversations.id)).limit(limit).offset(offset).all()
+      return rows.map(row => ({ ...row, title: sanitize(row.title).replace(/\s+/g, ' ').trim() || '新对话' }))
+    },
     getRole(id) {
       return db.select({ role: conversations.role }).from(conversations)
         .where(eq(conversations.id, id)).get()?.role ?? null

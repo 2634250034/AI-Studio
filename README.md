@@ -1,8 +1,14 @@
 # AI Studio
 
-个人版 AI 工作台。阶段 3 已加入按需 Skill、外部工具接入和多角色会议服务。工作台界面安排在阶段 4。[开发计划](DEVELOPMENT_PLAN.md) · [架构](docs/01-architecture.md) · [配置](docs/01-config.md) · [数据库](docs/01-database.md) · [AI 契约](docs/01-ai-contracts.md)
+个人版 AI 工作台。阶段 4 已接通 React 对话、角色画像、多视角会议和 Debug 面板。[界面设计与交互](docs/04-design.md) · [开发计划](DEVELOPMENT_PLAN.md) · [架构](docs/01-architecture.md) · [配置](docs/01-config.md) · [数据库](docs/01-database.md) · [AI 契约](docs/01-ai-contracts.md)
 
-## 无密钥体验
+## 先看工作台
+
+安装依赖后运行 `pnpm preview`，打开本机回环地址的 4173 端口。页面右上角标有「离线演示」。可从左侧打开示例周会，切换三个角色、点击数字查看原文，或选择「在对话中整理」带入草稿。点击回复下的「本轮详情」检查时间线、脱敏请求和用量。
+
+演示模式有独立的内存 SQLite 和本机模拟模型。模型使用预设回答及关键词规则，Token 为示例估算。聊天、会议、画像和 Trace 在重启时清空。此入口不读取私有配置，不使用真实模型和外部服务。设备外观偏好保存在当前浏览器。
+
+## 安装与离线验证
 
 使用 Node.js 22.14+、pnpm 10.16.1。在仓库根目录运行以下命令。依赖安装需要访问软件仓库，之后的验证只使用本机资源。
 
@@ -12,6 +18,7 @@ pnpm check
 pnpm test:http
 pnpm demo
 pnpm demo:meetings
+pnpm preview
 ```
 
 - `pnpm check` 执行严格类型检查和自动化测试。SQLite 使用真实驱动，模型响应来自测试夹具。
@@ -25,10 +32,11 @@ pnpm demo:meetings
 保留已有的 `config.json`。首次创建时可参考 [config.example.json](config.example.json)。设置 `API_KEY`、`API_URL`、`protocol` 和 `models.main`。无需单独指定的辅助模型字段请直接省略。示例中的占位符无法通过校验。协议可选 `openai` 或 `anthropic`。按实际模型能力核对上下文窗口与预留输出。密钥和中转地址只保存在本机私有配置，勿粘贴进对话、文档或提交记录。
 
 ```sh
+pnpm build
 pnpm start
 ```
 
-服务在本机回环地址的 8787 端口运行。配置修改后需要重启。开发时可用 `pnpm dev`。启动时会发现已启用的外部能力。聊天、抽取和生成角色总结均可能产生模型费用。首次启动先校验配置，通过后才创建 `data/studio.sqlite`、执行迁移、补齐三份空白角色画像并恢复未结束的 Trace。每个数据库只允许一个运行实例。遇到 `DATABASE_BUSY` 时应先确认其他实例是否在运行。
+打开本机回环地址的 8787 端口。Fastify 仅从 `apps/web/dist` 提供构建后的网页。修改前端后需要重新构建并重启，未构建时仍可使用后端 API。修改配置后需重启。开发时可用两个终端分别运行 `pnpm dev` 和 `pnpm dev:web`，从 5173 端口访问 Vite 和同源 API 代理。启动时会发现已启用的外部能力。聊天、抽取和生成角色总结均可能产生模型费用。首次启动先校验配置，通过后才创建 `data/studio.sqlite`、执行迁移、补齐三份空白角色画像并恢复未结束的 Trace。每个数据库只允许一个运行实例。遇到 `DATABASE_BUSY` 时应先确认其他实例是否在运行。
 
 ## HTTP 接口
 
@@ -37,6 +45,7 @@ pnpm start
 | 方法与相对路径 | 参数 | 返回 |
 | --- | --- | --- |
 | GET `/api/health` | 无 | 服务存活状态，不验证模型网络 |
+| GET `/api/conversations` | 可选 offset 和 limit，默认 0 和 30，最多 100 | 按最近更新排序，返回 items 和 nextOffset。标题截取首条已脱敏消息，空会话隐藏 |
 | POST `/api/conversations` | `role` 取 frontend、ui 或 backend | 201，返回 conversationId 和角色 |
 | POST `/api/chat` | `conversationId`、`text`，可选 `skill` | SSE 流，每条数据含 traceId、seq、type |
 | GET `/api/conversations/{id}` | 可选 after 和 limit，默认 0 和 50，最多 100 | 按消息序号分页、下一游标及本会话 Trace 索引 |
@@ -52,6 +61,8 @@ pnpm start
 2. 通过 `GET /api/meetings?offset=0&limit=20` 分页查看 `items` 和 `nextOffset`。用 `GET /api/meetings/{id}` 查看原文及事实。更新使用 `PUT /api/meetings/{id}`，提交标题、原文及当前版本号 `revision`。过期写入返回 409。
 3. 无需请求体即可调用 `POST /api/meetings/{id}/summaries/{role}`。返回 `summary`、已筛选的 `facts`、`traceId`、`cached` 和 `source`。每条行动项、依赖和决定用 `factIds` 关联证据。来源标记分别为新生成 `generated`、持久缓存 `cache`、复用并发生成 `shared` 和无匹配事实 `empty`。共享请求可在根 Span 的 `sharedTraceId` 查询原始生成。
 4. `GET /api/profiles/{role}` 读取角色画像。向同一路径 PUT 时仅提交 `revision`、`focus_areas`、`excluded_topics` 和 `response_bias`。更新后该角色的总结与历史快照重新计算。
+
+点击会议列表项、录入会议或切换角色时可能触发生成，刷新详情页只读取已有事实，手动选择角色才请求总结。选择左下角「个人工作区」可编辑三个角色的画像。
 
 会议专用请求禁止执行工具。角色筛选依赖模型的目标角色标签，排除项按规范化后不区分大小写的子串匹配。服务验证引文确实出现在原文中、总结引用的事实属于当前视角。引用成立并不保证每条推论准确，重要结论仍需回查原文。角色用于个性化展示，单用户仍能读取完整会议和 Trace。
 
