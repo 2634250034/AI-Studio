@@ -143,6 +143,7 @@ export interface Store {
   tracer: Tracer
   close(): void
   createConversation(role: Role): string
+  listConversations(offset: number, limit: number): import('./http').ConversationListItem[]
   getRole(id: string): Role | null
   getProfile(role: Role): Profile & { revision: number }
   append(id: string, message: Message): number

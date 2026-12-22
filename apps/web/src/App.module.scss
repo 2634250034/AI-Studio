@@ -1,0 +1,90 @@
+.shell, .main, .body { display: flex; min-width: 0; min-height: 0; overflow: hidden }
+.shell { height: 100vh; height: 100dvh; background: var(--paper) }
+.main, .body { flex: 1; flex-direction: column }
+.shell, .rail, .bar { transition: background-color .2s }
+.rail {
+  display: flex; flex-direction: column; flex: 0 0 clamp(204px, 17vw, 252px); gap: 4px;
+  padding: env(safe-area-inset-top) 13px max(env(safe-area-inset-bottom), 15px);
+  background: linear-gradient(155deg, var(--pane) 52%, light-dark(#edf4fc, #1d2530));
+  border-right: 1px solid var(--edge);
+  backdrop-filter: blur(26px);
+  min-width: 0;
+  header {
+    display: flex; align-items: center; gap: 9px; min-height: 74px; padding: 0 7px;
+    font-size: 18px; font-weight: 650; letter-spacing: -.65px;
+    button { margin-left: auto }
+  }
+  > button:not(.account), .history button {
+    width: 100%; text-align: left; padding: 8px 12px; border-radius: 10px;
+    &:hover { background: var(--hover) }
+    &[aria-current] {
+      color: var(--ink); background: var(--tile);
+      box-shadow: inset 0 0 0 1px var(--rim), 0 1px 4px var(--glow), 0 0 0 1px var(--edge);
+      svg { color: var(--blue) }
+    }
+  }
+  > button:not(.account) { min-height: 38px; display: flex; align-items: center; gap: 11px; font-weight: 500 }
+  h2 { color: var(--faint); font-size: 12px; letter-spacing: .04em; padding: 22px 11px 4px; font-weight: 500 }
+}
+.history {
+  flex: 1; overflow: auto; padding: 3px; margin: 0 -3px; font-size: 13px; color: var(--sub);
+  button { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-bottom: 3px }
+  span { display: block; padding: 8px 11px }
+}
+.account {
+  display: flex; align-items: center; gap: 10px; padding: 14px 7px 0; margin-top: 10px;
+  border-top: 1px solid var(--edge); font-size: 13px;
+  span {
+    display: grid; place-items: center; width: 31px; height: 31px; border-radius: 50%;
+    background: linear-gradient(140deg, light-dark(#d1dffc,#46506a),light-dark(#f5deeb,#5b4759));
+    font-size: 12px; font-weight: 600;
+  }
+  svg { margin-left: auto; color: var(--sub) }
+  &:hover svg { color: var(--blue) }
+}
+.bar {
+  display: flex; gap: 10px; align-items: center; padding: calc(14px + env(safe-area-inset-top)) 21px 14px; min-height: 68px;
+  h1 { margin-right: auto; font-size: 14px; font-weight: 550; letter-spacing: -.2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+}
+.icon, .debug {
+  display: flex; min-width: 32px; height: 32px; align-items: center; justify-content: center; color: var(--sub); border-radius: 10px;
+  &:hover { background: var(--hover) }
+}
+.debug {
+  gap: 6px; padding-inline: 9px; font-size: 13px; font-weight: 500;
+  &[aria-pressed=true] { color: var(--blue); background: var(--hover) }
+}
+.themes {
+  display: flex; gap: 1px; align-items: center; padding: 3px; border-radius: 12px; background: var(--sel);
+  button {
+    width: 31px; height: 27px; display: grid; place-items: center; border-radius: 9px; color: var(--sub);
+    &:hover { background: var(--hover) }
+    &[aria-pressed=true] { background: var(--paper); box-shadow: 0 1px 4px var(--glow); color: var(--ink) }
+  }
+}
+.preview { font-size: 11px; color: var(--sub); white-space: nowrap }
+.inspector, .mobileDebug {
+  flex: 0 0 clamp(314px, 26vw, 410px); min-width: 0; height: 100%; overflow: hidden;
+  background: var(--pane); backdrop-filter: blur(24px); border-left: 1px solid var(--edge);
+}
+.offline {
+  color: var(--danger); background: var(--wash); padding: 10px; text-align: center;
+  button { margin-left: 12px; color: var(--blue) }
+}
+.loading { padding: 36px; color: var(--sub); text-align: center }
+.sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+.shade { position: fixed; inset: 0; background: #1015273d; z-index: 60 }
+.mobileNav, .mobileDebug { position: fixed; inset: 0 auto 0 0; z-index: 61; background: var(--wash) }
+.mobileNav { width: min(290px,86vw); .rail { height: 100% } }
+.mobileDebug { inset: 0 0 0 auto; width: min(100%,410px); padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom) }
+@media (max-width: 760px) {
+  .bar { min-height: 60px; padding: calc(10px + env(safe-area-inset-top)) 11px 10px; gap: 6px }
+  .icon, .debug { width: 36px; height: 38px; padding: 0 }
+  .themes button { width: 30px; height: 30px }
+  .debug span { display: none }
+  .rail > button, .history button { min-height: 44px }
+  .bar h1 { font-size: 13px }
+}
+@media (pointer: coarse) {
+  .icon, .debug, .themes button { min-width: 40px; height: 42px }
+}

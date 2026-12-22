@@ -14,7 +14,10 @@
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm test",
     "test:http": "tsx apps/server/tests/loopback.ts",
-    "demo:meetings": "tsx apps/server/tests/extensions-loopback.ts"
+    "demo:meetings": "tsx apps/server/tests/extensions-loopback.ts",
+    "dev:web": "pnpm --filter @studio/web dev",
+    "build": "pnpm --filter @studio/web build",
+    "preview": "pnpm build && tsx apps/server/src/preview.ts"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

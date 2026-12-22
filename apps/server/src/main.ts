@@ -7,7 +7,7 @@ import { createConfiguredServer } from './index'
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 try {
   const config = await loader.load(root)
-  const server = await createConfiguredServer({ config, database: join(root, 'data/studio.sqlite') })
+  const server = await createConfiguredServer({ config, web: true, database: join(root, 'data/studio.sqlite') })
   try {
     await server.listen({ host: '127.0.0.1', port: 8787 })
     for (const signal of ['SIGTERM', 'SIGINT']) {

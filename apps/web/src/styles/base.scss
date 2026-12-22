@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light;
+  --paper: light-dark(#fff, #19191c);
+  --ink: light-dark(#1d1e24, #f4f4f6);
+  --sub: light-dark(#60636d, #adb0bb);
+  --faint: light-dark(#707582, #a4a7b2);
+  --edge: light-dark(#171c3016, #ffffff1e);
+  --hover: light-dark(#161c2e0a, #ffffff0d);
+  --sel: light-dark(#191f310e, #ffffff16);
+  --blue: light-dark(#0765c9, #77b8ff);
+  --wash: light-dark(#f4f5f8, #242529);
+  --pane: light-dark(#f4f5f8ce, #24252bd9);
+  --tile: light-dark(#ffffffcf, #313239d6);
+  --rim: light-dark(#fff, #ffffff23);
+  --glow: light-dark(#38599418, #0005);
+  --cta: light-dark(#202125, #f9f9fa);
+  --on: light-dark(white, #1b1c20);
+  --curve: 24px;
+  --danger: light-dark(#ae3424,#ff9a87);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  letter-spacing: .01em;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme=dark] { color-scheme: dark }
+:root[data-theme=system] { color-scheme: light dark }
+*, *::before, *::after { box-sizing: border-box }
+body, h1, h2, h3, h4, p { margin: 0 }
+body { overscroll-behavior: none }
+button, textarea, input, select { margin: 0; font: inherit; color: inherit; letter-spacing: inherit }
+button {
+  border: 0; background: transparent; padding: 0;
+  cursor: pointer; transition: color .18s, background-color .18s, box-shadow .18s;
+}
+button:disabled { cursor: default; opacity: .55 }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px }
+a { color: var(--blue); text-underline-offset: 3px }
+svg { flex-shrink: 0 }
+.lucide { stroke-width: 1.7 }
+::selection { background: color-mix(in srgb, var(--blue) 20%, transparent) }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --tile: var(--paper); --pane: var(--wash) }
+}
+@supports not (backdrop-filter: blur(10px)) {
+  :root { --tile: var(--paper); --pane: var(--wash) }
+}

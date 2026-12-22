@@ -13,3 +13,18 @@ export const HistoryPage = z.strictObject({
   after: z.coerce.number().int().nonnegative().default(0),
   limit: z.coerce.number().int().min(1).max(100).default(50)
 })
+
+export const ConversationPage = z.strictObject({
+  offset: z.coerce.number().int().nonnegative().default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(30)
+})
+export interface ConversationListItem {
+  id: string
+  title: string
+  role: z.infer<typeof ConversationInput>['role']
+  updatedAt: number
+}
+export interface ConversationList {
+  items: ConversationListItem[]
+  nextOffset: number | null
+}

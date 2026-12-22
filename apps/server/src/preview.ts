@@ -1,0 +1,93 @@
+import { setTimeout as wait } from 'node:timers/promises'
+import Fastify from 'fastify'
+import { parseConfig } from '@studio/config'
+import type { Fact, Role, Summary } from '@studio/shared'
+import { createServer } from './index'
+
+const roles: Role[] = ['frontend', 'ui', 'backend']
+const sample = '项目周五上线。前端周四接入登录页。设计师周三前把图标交给前端。后端单独整理慢查询清单。'
+
+function extract(raw: string) {
+  return raw.split(/[。！？；\n]/).map(s => s.trim()).filter(Boolean).map((text, i): Fact => {
+    const related = roles.filter(r => ({ frontend: /前端/, ui: /设计|图标|UI/i, backend: /后端/ })[r].test(text))
+    return { id: 'f' + (i + 1), text, source: text, target_roles: related.length ? related : roles }
+  })
+}
+
+function summary(facts: Fact[], role: Role) {
+  const result: Summary = { actions: [], decisions: [], dependencies: [] }
+  for (const fact of facts) {
+    const group = /上线|决定|确定/.test(fact.text) ? 'decisions'
+      : role === 'frontend' && /图标|设计/.test(fact.text) ? 'dependencies' : 'actions'
+    result[group].push({ text: fact.text, factIds: [fact.id] })
+  }
+  return result
+}
+
+function respond(system: string, text: string) {
+  if (system.includes('meeting-extract')) return JSON.stringify({ facts: extract(JSON.parse(text).rawMinutes) })
+  const role = roles.find(r => system.includes('"role":"' + r + '"')) ?? 'frontend'
+  if (system.includes('meeting-project')) return JSON.stringify(summary(JSON.parse(text).facts, role))
+  if (system.includes('你负责压缩历史')) return JSON.stringify({ rules: [], facts: [], progress: [], todos: [] })
+  const items = text.split('\n').filter(s => s.startsWith('- '))
+  if (items.length) return '根据你提供的会议内容，整理出以下事项。\n\n' + items.join('\n')
+  if (/本周上线|周会|登录页|后端待办/.test(text)) {
+    return {
+      frontend: '项目计划于**周五上线**。前端有两件事需要跟进。\n\n1. 周三前向设计师确认图标交付。\n2. 周四完成登录页接入。\n\n建议收到图标后，先核对尺寸与深色背景下的显示效果。',
+      ui: '请在**周三前**把图标交付给前端，为周五上线预留联调时间。',
+      backend: '项目计划周五上线。后端需要单独整理慢查询清单，具体截止时间还未确定。'
+    }[role]
+  }
+  return '这是 **AI Studio 离线演示**。你可以用左侧「会议」体验三种角色视角，或打开「本轮详情」查看这次流式请求。\n\n当前没有连接真实模型。'
+}
+
+// The preview uses the real SDK, HTTP, SQLite, and trace path, with an isolated local model.
+const mock = Fastify({ forceCloseConnections: true })
+let seeding = true
+mock.post('/v1/chat/completions', async (req, reply) => {
+  const { messages } = req.body as { messages: { content: string }[] }
+  const answer = respond(messages[0].content, messages.at(-1)!.content)
+  reply.hijack()
+  const raw = reply.raw
+  raw.writeHead(200, { 'Content-Type': 'text/event-stream' })
+  const frame = (value: unknown) => raw.write('data: ' + JSON.stringify(value) + '\n\n')
+  const step = seeding || answer.startsWith('{') ? answer.length : 3
+  for (let i = 0; i < answer.length && !raw.destroyed; i += step) {
+    if (!seeding) await wait(i ? 66 : 260)
+    frame({ choices: [{ delta: { content: answer.slice(i, i + step) } }] })
+  }
+  if (raw.destroyed) return
+  frame({ choices: [{ delta: {}, finish_reason: 'stop' }] })
+  frame({ choices: [], usage: {
+    prompt_tokens: Math.ceil(JSON.stringify(messages).length / 2),
+    completion_tokens: Math.ceil(answer.length / 2), prompt_tokens_details: { cached_tokens: 0 }
+  } })
+  raw.end('data: [DONE]\n\n')
+})
+const endpoint = await mock.listen({ host: '127.0.0.1', port: 0 })
+const config = parseConfig({
+  protocol: 'openai', API_KEY: 'offline-preview-credential', API_URL: endpoint + '/v1',
+  models: { main: 'offline-demo' }, trace: { enabled: true, logLevel: 'silent' }
+})
+const app = createServer({ config, database: ':memory:', web: true, preview: true })
+app.addHook('onClose', async () => mock.close())
+try {
+  async function post(path: string, payload: object) {
+    const response = await app.inject({ method: 'POST', url: '/api/' + path, payload })
+    if (response.statusCode >= 400 || response.body.includes('event: error')) throw new Error('Preview data failed')
+    return response
+  }
+  await post('meetings', { title: '项目上线周会', rawMinutes: sample })
+  for (const role of [...roles].reverse()) {
+    const { conversationId } = (await post('conversations', { role })).json()
+    const text = { backend: '后端待办整理', ui: '登录页设计交付', frontend: '本周上线准备' }[role]
+    await post('chat', { conversationId, text })
+  }
+  seeding = false
+  const address = await app.listen({ host: '127.0.0.1', port: 4173 })
+  console.log('AI Studio 离线演示', address)
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { void app.close() })
+} catch (error) {
+  await app.close()
+  throw error
+}
