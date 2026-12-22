@@ -1,0 +1,7 @@
+{
+  "name": "meeting-notes",
+  "task": "chat",
+  "when": "把用户提供的会议内容整理为简明的纪要和待办。",
+  "triggers": ["整理会议纪要", "总结会议", "会议总结"],
+  "boundTools": []
+}

@@ -34,6 +34,7 @@ export interface ActiveSkill {
   outputFormat: string
 }
 export interface AssemblyInput {
+  profile?: Profile
   parent: SpanRef
   step: number
   signal: AbortSignal
@@ -83,7 +84,13 @@ export type RunSource =
   | { conversationId: string; userSeq: number }
   | { conversationId: null; userSeq: null }
 export interface SpanData {
-  AgentRun: RunSource
+  AgentRun: RunSource & {
+    meetingId?: string
+    task?: 'extract' | 'project'
+    role?: Role
+    result?: 'generated' | 'cache' | 'shared' | 'empty'
+    sharedTraceId?: string
+  }
   PromptAssembly: RequestRef & { requestJson: string | null }
   SkillActivation: { name: string; injectedContent: string }
   ToolCall: ToolCall & { rawResult: Json; isError: boolean }
@@ -132,6 +139,7 @@ export interface Tracer {
 
 export type Row = { seq: number; message: Message }
 export interface Store {
+  meetings: import('./meetings').MeetingRepository
   tracer: Tracer
   close(): void
   createConversation(role: Role): string
@@ -165,6 +173,7 @@ export type AgentEvent = { traceId: string } & (
   | { type: 'error'; code: string }
 )
 export interface RunInput {
+  skill?: string
   conversationId: string
   text: string
   signal: AbortSignal
@@ -178,3 +187,4 @@ export interface Tool {
   execute(input: unknown, signal: AbortSignal): Promise<unknown>
 }
 export * from './http'
+export * from './meetings'

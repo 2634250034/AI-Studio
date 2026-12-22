@@ -1,12 +1,13 @@
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { ConfigError, loader } from '@studio/config'
-import { createServer } from './index'
+import { StudioError } from '@studio/shared'
+import { createConfiguredServer } from './index'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 try {
   const config = await loader.load(root)
-  const server = createServer({ config, database: join(root, 'data/studio.sqlite') })
+  const server = await createConfiguredServer({ config, database: join(root, 'data/studio.sqlite') })
   try {
     await server.listen({ host: '127.0.0.1', port: 8787 })
     for (const signal of ['SIGTERM', 'SIGINT']) {
@@ -19,6 +20,7 @@ try {
 } catch (error) {
   const code = (error as NodeJS.ErrnoException).code
   if (error instanceof ConfigError) console.error(error.message)
+  else if (error instanceof StudioError) console.error(error.code)
   else if (code === 'SQLITE_BUSY') console.error('DATABASE_BUSY · 请检查是否已有服务在使用此数据库')
   else if (code === 'EADDRINUSE') console.error('PORT_BUSY · 8787')
   else console.error('SERVER_START_FAILED')

@@ -1,6 +1,6 @@
 # AI Studio
 
-个人版 AI 工作台。当前交付阶段 2 的本地服务、Agent 循环、SQLite 和 Trace API。工作台界面安排在阶段 4。[开发计划](DEVELOPMENT_PLAN.md) · [架构](docs/01-architecture.md) · [配置](docs/01-config.md) · [数据库](docs/01-database.md) · [AI 契约](docs/01-ai-contracts.md)
+个人版 AI 工作台。阶段 3 已加入按需 Skill、外部工具接入和多角色会议服务。工作台界面安排在阶段 4。[开发计划](DEVELOPMENT_PLAN.md) · [架构](docs/01-architecture.md) · [配置](docs/01-config.md) · [数据库](docs/01-database.md) · [AI 契约](docs/01-ai-contracts.md)
 
 ## 无密钥体验
 
@@ -11,11 +11,13 @@ pnpm install --frozen-lockfile
 pnpm check
 pnpm test:http
 pnpm demo
+pnpm demo:meetings
 ```
 
 - `pnpm check` 执行严格类型检查和自动化测试。SQLite 使用真实驱动，模型响应来自测试夹具。
 - `pnpm test:http` 用临时回环端口验证 Anthropic 请求、流式文本、并发拒绝、客户端断开及上游取消。
 - `pnpm demo` 用 OpenAI 官方 SDK 请求本机模拟端点，使用独立内存库，不读取私有配置。模拟模型第一次传错参数，读取错误后纠正，再根据工具返回回答。演示程序会逐一比较实际收到的请求与记录的快照。
+- `pnpm demo:meetings` 启动本机模拟模型和工具服务，验证两类外部调用、会话清理、三角色隔离及缓存。使用临时端口和内存数据库，不读取私人纪要。
 - [查看一次完整演示记录](docs/02-demo.json)。可按 `trace.spans` 查看 3 次请求与生成、2 次工具调用和根节点。第一个工具节点失败是预期行为。模型回复与用量均为模拟数据。
 
 ## 启动本地服务
@@ -26,7 +28,7 @@ pnpm demo
 pnpm start
 ```
 
-服务在本机回环地址的 8787 端口运行。配置修改后需要重启。开发时可用 `pnpm dev`。启动本身不请求模型，向正式服务发送聊天消息会使用实际配置并可能产生费用。首次启动先校验配置，通过后才创建 `data/studio.sqlite`、执行迁移、补齐三份空白角色画像并恢复未结束的 Trace。每个数据库只允许一个运行实例。遇到 `DATABASE_BUSY` 时应先确认其他实例是否在运行。
+服务在本机回环地址的 8787 端口运行。配置修改后需要重启。开发时可用 `pnpm dev`。启动时会发现已启用的外部能力。聊天、抽取和生成角色总结均可能产生模型费用。首次启动先校验配置，通过后才创建 `data/studio.sqlite`、执行迁移、补齐三份空白角色画像并恢复未结束的 Trace。每个数据库只允许一个运行实例。遇到 `DATABASE_BUSY` 时应先确认其他实例是否在运行。
 
 ## HTTP 接口
 
@@ -36,15 +38,31 @@ pnpm start
 | --- | --- | --- |
 | GET `/api/health` | 无 | 服务存活状态，不验证模型网络 |
 | POST `/api/conversations` | `role` 取 frontend、ui 或 backend | 201，返回 conversationId 和角色 |
-| POST `/api/chat` | `conversationId`、`text` | SSE 流，每条数据含 traceId、seq、type |
+| POST `/api/chat` | `conversationId`、`text`，可选 `skill` | SSE 流，每条数据含 traceId、seq、type |
 | GET `/api/conversations/{id}` | 可选 after 和 limit，默认 0 和 50，最多 100 | 按消息序号分页、下一游标及本会话 Trace 索引 |
 | GET `/api/traces/{id}` | Trace ID | 按 parentSpanId 可还原的节点列表和脱敏详情 |
 
 同一会话仅允许一轮运行，第二个请求返回 409。SSE 首条为 `trace.start`，中间包含文本、用量和工具事件，终态为 `trace.end` 或 `error`。中途断开会中止任务，客户端可通过历史接口回查。不要收到错误后自动重放工具操作。
+
+## 会议与画像
+
+[阶段 3 接口设计及验收样例](docs/03-design.md) · [共享数据契约](packages/shared/src/meetings.ts)
+
+1. 向 `POST /api/meetings` 发送 `title` 和 `rawMinutes`。成功返回 201 和 `{meeting, traceId}`，保留 `meeting.id` 与 `revision`。抽取调用轻量模型，未指定时回退到主模型。若原文已保存但抽取失败，错误响应中含 `meetingId` 和 `traceId`，用 `POST /api/meetings/{id}/extract` 重试。
+2. 通过 `GET /api/meetings?offset=0&limit=20` 分页查看 `items` 和 `nextOffset`。用 `GET /api/meetings/{id}` 查看原文及事实。更新使用 `PUT /api/meetings/{id}`，提交标题、原文及当前版本号 `revision`。过期写入返回 409。
+3. 无需请求体即可调用 `POST /api/meetings/{id}/summaries/{role}`。返回 `summary`、已筛选的 `facts`、`traceId`、`cached` 和 `source`。每条行动项、依赖和决定用 `factIds` 关联证据。来源标记分别为新生成 `generated`、持久缓存 `cache`、复用并发生成 `shared` 和无匹配事实 `empty`。共享请求可在根 Span 的 `sharedTraceId` 查询原始生成。
+4. `GET /api/profiles/{role}` 读取角色画像。向同一路径 PUT 时仅提交 `revision`、`focus_areas`、`excluded_topics` 和 `response_bias`。更新后该角色的总结与历史快照重新计算。
+
+会议专用请求禁止执行工具。角色筛选依赖模型的目标角色标签，排除项按规范化后不区分大小写的子串匹配。服务验证引文确实出现在原文中、总结引用的事实属于当前视角。引用成立并不保证每条推论准确，重要结论仍需回查原文。角色用于个性化展示，单用户仍能读取完整会议和 Trace。
+
+## Skill 与外部接入
+
+- 每个 Skill 的索引和正文分别存放于独立目录。显式选择优先，未指定时按授权范围内的最长匹配触发语选择。一次对话只激活一个 Skill。未命中时可使用本轮全部已授权工具，命中时只可使用交集。正文首次命中后在该服务实例中复用，修改后重启生效。
+- 私有配置的 `tools`、`mcpServers` 均默认空。只有 `enabled` 显式为 true 才启用。启动器会连接已启用的远程服务或运行本地程序，只配置可信来源。实际字段见[当前 Zod 定义](packages/config/src/schema.ts)。
+- 输入结构必须是对象。出参缺少声明时可用 `mcpServers[].outputSchemas` 以原始名称补充。只支持[可验证的 Schema 子集](packages/ai-core/src/tools/schema.ts)。启用项的契约缺失、未知约束、命名冲突或发现失败都会阻止启动。调用过程中失败会以安全错误码反馈并记入 Trace。
 
 ## 运行边界
 
 - 四层组装和历史压缩按字符数和 UTF-8 字节估算预算，不能保证与供应商分词完全一致。压缩仅覆盖已结束的完整轮次。失败的轮次仍可查，不重放未完成的调用组。压缩失败且原文也装不下时返回 `CONTEXT_OVERFLOW`。
 - 默认开启脱敏追踪。详细内容关闭时仍保留状态、时间和关联关系。未知的 Token、费用和首字延迟为 null。成本按实际模型名查配置。以供应商报告为准。仅收集公开文本、工具及用量，未公开的推理不可用。
 - 保存与展示前处理常见敏感字段及已知配置值。含结构化片段或疑似凭据的增量可能暂存到终态再发送。SQLite 为本地明文存储，仍会包含业务内容，不适合存放秘密。
-- 阶段 2 仅在测试和演示注入工具。正式服务尚未开放外部工具、MCP、Skill 与会议接口，启用尚未支持的配置时启动器会拒绝启动。

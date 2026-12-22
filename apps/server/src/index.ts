@@ -1,16 +1,30 @@
 import Fastify from 'fastify'
-import { createProvider, createRedactor, createRuntime } from '@studio/ai-core'
+import { connectTools, createProvider, createRedactor, createRuntime, createSkillRegistry } from '@studio/ai-core'
 import type { RuntimeConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
 import { ChatInput, ConversationInput, HistoryPage, IdParam, StudioError,
   type AgentEvent, type Provider, type Tool } from '@studio/shared'
 import { ZodError } from 'zod'
+import { registerMeetingRoutes } from './meetings/routes'
+import { MeetingError } from './meetings/service'
 
 interface Options {
   config: RuntimeConfig
   database: string
   provider?: Provider
   tools?: Tool[]
+}
+
+export async function createConfiguredServer(options: Options) {
+  const external = await connectTools(options.config)
+  try {
+    const server = createServer({ ...options, tools: [...(options.tools ?? []), ...external.tools] })
+    server.addHook('onClose', async () => external.close())
+    return server
+  } catch (error) {
+    await external.close()
+    throw error
+  }
 }
 
 export function createServer({ config, database, provider, tools = [] }: Options) {
@@ -20,8 +34,16 @@ export function createServer({ config, database, provider, tools = [] }: Options
     logger: { level: config.trace.logLevel }
   })
   const { stream, sanitize } = createRedactor(config)
+  const skills = createSkillRegistry()
   const store = openDatabase(database, { details: config.trace.enabled, sanitize })
-  const runtime = createRuntime({ config, store, provider: provider ?? createProvider(config), tools })
+  const dependencies = { config, store, provider: provider ?? createProvider(config), skills }
+  let runtime: ReturnType<typeof createRuntime>
+  try {
+    runtime = createRuntime({ ...dependencies, tools })
+  } catch (error) {
+    store.close()
+    throw error
+  }
   const active = new Set<AbortController>()
   app.addHook('preClose', async () => { for (const request of active) request.abort() })
   app.addHook('onClose', async () => store.close())
@@ -35,8 +57,13 @@ export function createServer({ config, database, provider, tools = [] }: Options
   })
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })
-    if (err instanceof StudioError && ['CONVERSATION_BUSY', 'NOT_FOUND'].includes(err.code)) {
-      return reply.code(err.code === 'NOT_FOUND' ? 404 : 409).send({ code: err.code })
+    if (err instanceof StudioError) {
+      const statuses: Record<string, number> = {
+        CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
+        SKILL_FORBIDDEN: 403, AGENT_TIMEOUT: 504, CONTEXT_OVERFLOW: 413, AGENT_CANCELLED: 503
+      }
+      const details = err instanceof MeetingError ? { meetingId: err.meetingId, traceId: err.traceId } : {}
+      return reply.code(statuses[err.code] ?? 502).send({ code: err.code, ...details })
     }
     const status = (err as { statusCode?: number }).statusCode
     if (status && status >= 400 && status < 500) return reply.code(status).send({ code: 'BAD_REQUEST' })
@@ -44,6 +71,7 @@ export function createServer({ config, database, provider, tools = [] }: Options
     return reply.code(500).send({ code: 'INTERNAL_ERROR' })
   })
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ code: 'NOT_FOUND' }))
+  registerMeetingRoutes(app, dependencies, sanitize)
   app.get('/api/health', async () => ({ ok: true }))
   app.post('/api/conversations', async (req, reply) => {
     const { role } = ConversationInput.parse(req.body)

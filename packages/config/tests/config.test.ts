@@ -26,9 +26,10 @@ it.each([
   expect(() => parseConfig({ ...valid, ...params })).toThrow('CONFIG_INVALID')
 })
 
-it('rejects enabled external tools until the registry is implemented', () => {
+it('accepts explicit activation, defaults to disabled and rejects duplicate names', () => {
   const item = { name: 'x', enabled: true, timeoutMs: 200, transport: 'http', url: valid.API_URL }
-  expect(() => parseConfig({ ...valid, mcpServers: [item] })).toThrow('EXTERNAL_TOOLS_UNAVAILABLE')
+  expect(parseConfig({ ...valid, mcpServers: [item] }).mcpServers[0].enabled).toBe(true)
+  expect(parseConfig({ ...valid, mcpServers: [{ ...item, enabled: undefined }] }).mcpServers[0].enabled).toBe(false)
   expect(() => parseConfig({ ...valid, mcpServers: [item, item] })).toThrow('CONFIG_INVALID')
 })
 

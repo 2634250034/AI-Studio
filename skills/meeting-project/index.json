@@ -1,0 +1,7 @@
+{
+  "name": "meeting-project",
+  "task": "project",
+  "when": "从已筛选的会议事实生成当前角色的行动项、依赖与决定。",
+  "triggers": [],
+  "boundTools": []
+}

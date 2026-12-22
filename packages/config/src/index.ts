@@ -36,11 +36,7 @@ export function parseConfig(raw: unknown): RuntimeConfig {
     })
     throw new ConfigError('CONFIG_INVALID', [...new Set(errors)])
   }
-  const cfg = result.data
-  if ([...cfg.tools, ...cfg.mcpServers].some(item => item.enabled)) {
-    throw new ConfigError('EXTERNAL_TOOLS_UNAVAILABLE')
-  }
-  return freeze(cfg)
+  return freeze(result.data)
 }
 
 export const loader: ConfigLoader = {

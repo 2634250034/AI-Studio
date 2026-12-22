@@ -3,16 +3,24 @@ import { StudioError, type Outcome, type RunInput, type Tool } from '@studio/sha
 import { failure } from './agent/control'
 import { generate, type ModelDependencies } from './agent/generate'
 import { createToolset } from './agent/tools'
+import { createSkillRegistry } from './skills'
 
 export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[] }) {
   const { config, store } = dependencies
-  const tools = createToolset(dependencies.tools ?? [])
+  const skills = dependencies.skills ?? createSkillRegistry()
+  const registered = dependencies.tools ?? []
+  const allTools = createToolset(registered)
   const busy = new Set<string>()
 
-  async function run({ conversationId, text, signal: client, emit }: RunInput) {
+  async function run({ conversationId, text, skill, signal: client, emit }: RunInput) {
     const role = store.getRole(conversationId)
     if (!role) throw new StudioError('NOT_FOUND')
     if (busy.has(conversationId)) throw new StudioError('CONVERSATION_BUSY')
+    const selected = skills.route(text, role, skill)
+    const tools = selected
+      ? createToolset(registered.filter(tool => selected.boundTools.includes(tool.name)))
+      : allTools
+    const available = { tools: tools.index, skills: skills.index('chat', role) }
     busy.add(conversationId)
     const controller = new AbortController()
     const { signal } = controller
@@ -31,9 +39,9 @@ export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[]
         for (let step = 1; ; step++) {
           signal.throwIfAborted()
           if (step > config.agent.maxSteps) throw new StudioError('MAX_STEPS')
-          const answer = await generate(dependencies, {
+          const answer = await generate({ ...dependencies, skills }, {
             parent: root, step, signal, task: 'chat', purpose: 'main', conversationId, role,
-            available: { tools: tools.index, skills: [] }, selectedSkills: [], incoming: []
+            available, selectedSkills: selected ? [selected.name] : [], incoming: []
           }, emit)
           signal.throwIfAborted()
           const { calls } = answer

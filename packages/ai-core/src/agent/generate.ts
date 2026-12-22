@@ -4,15 +4,17 @@ import { StudioError, type AssemblyInput, type Provider, type RunInput, type Sna
   type SpanData, type SpanHandle, type Store } from '@studio/shared'
 import { createAssembler, parseSnapshot } from '../context/assembler'
 import { failure, interruptible } from './control'
+import type { SkillRegistry } from '../skills'
 
 export interface ModelDependencies {
   config: RuntimeConfig
   store: Store
   provider: Provider
+  skills?: SkillRegistry
 }
 
 export async function generate(
-  { config, store, provider }: ModelDependencies, input: AssemblyInput, emit: RunInput['emit']
+  { config, store, provider, skills }: ModelDependencies, input: AssemblyInput, emit: RunInput['emit']
 ) {
   const { tracer } = store
   let compressionAttempted = false
@@ -22,7 +24,7 @@ export async function generate(
     const result = await invoke(request)
     if (!result.snapshot) throw new StudioError('INVALID_SNAPSHOT')
     return result.snapshot
-  })
+  }, skills)
 
   async function invoke(request: AssemblyInput) {
     const { step, purpose, parent, signal } = request
@@ -42,6 +44,11 @@ export async function generate(
       let partial = ''
       try {
         const layers = await assembler.assemble({ ...request, parent: prompt })
+        for (const skill of layers[2].skills) {
+          const activation = { name: skill.name, injectedContent: JSON.stringify(skill) }
+          const span = await tracer.startSpan(prompt, 'SkillActivation', step, activation)
+          await span.finish({ status: 'succeeded' }, activation)
+        }
         const result = await interruptible(signal, () => provider({
           model, layers, signal,
           async onRequest(body) {
@@ -53,12 +60,15 @@ export async function generate(
           onDelta(text) {
             if (signal.aborted) return
             partial += text
-            if (!compressing) emit({ type: 'message.delta', traceId, text })
+            if (request.task === 'chat') emit({ type: 'message.delta', traceId, text })
           }
         }))
         if (!generation) throw new StudioError('MISSING_REQUEST_CAPTURE')
         payload = { ...ref, ...result.generation }
         emit({ type: 'usage.updated', traceId, usage: payload.usage })
+        if ((request.task === 'extract' || request.task === 'project') && result.calls.length) {
+          throw new StudioError('TOOL_FORBIDDEN')
+        }
         let snapshot: Snapshot | undefined
         if (compressing) {
           if (result.calls.length) throw new StudioError('INVALID_SNAPSHOT')

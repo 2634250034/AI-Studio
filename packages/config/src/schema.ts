@@ -12,17 +12,18 @@ const endpoint = z.url().refine(raw => {
     && u.hostname !== 'your-relay-endpoint'
 })
 
+const outputSchemas = z.record(z.string(), z.record(z.string(), z.json())).optional()
 const connection = {
   name,
-  enabled: z.boolean(),
-  timeoutMs: positive,
+  enabled: z.boolean().default(false),
+  timeoutMs: positive.max(600000),
   headers: z.record(z.string(), value).optional()
 }
 const mcp = z.discriminatedUnion('transport', [
-  z.strictObject({ ...connection, transport: z.literal('http'), url: endpoint }),
+  z.strictObject({ ...connection, outputSchemas, transport: z.literal('http'), url: endpoint }),
   z.strictObject({
-    name, enabled: z.boolean(), timeoutMs: positive,
-    transport: z.literal('stdio'), command: value,
+    name, enabled: z.boolean().default(false), timeoutMs: positive.max(600000),
+    outputSchemas, transport: z.literal('stdio'), command: value,
     args: z.array(z.string()), env: z.record(z.string(), value).optional()
   })
 ])
