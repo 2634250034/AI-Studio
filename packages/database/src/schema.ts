@@ -201,6 +201,14 @@ export const users = sqliteTable('studio_users', {
     (${t.id} <> 'admin' AND ${t.provider} IN ('wecom','dingtalk','feishu'))`),
 ])
 
+export const authSessions = sqliteTable('auth_sessions', {
+  tokenHash: text('token_hash').primaryKey().notNull(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  revision: text('revision').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  createdAt: integer('created_at').notNull(),
+}, t => [index('sessions_by_expiry').on(t.expiresAt)])
+
 export const projectMembers = sqliteTable('project_members', {
   projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
   userId: text('user_id').notNull().references(() => users.id),

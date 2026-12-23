@@ -15,6 +15,7 @@ import { projectStore } from './projects'
 import { createMeetingRepository } from './meetings'
 import { createFileJournal } from './fileChanges'
 import { createTaskRepository } from './tasks'
+import { createAuthSessions } from './authSessions'
 import { createTracer, type TraceOptions } from './tracer'
 
 const roles = ['frontend', 'ui', 'backend'] as const satisfies readonly Role[]
@@ -63,9 +64,10 @@ function createStore(
   const { admin, collaboration, chatFilter, requireChat } = access
   const { journal, byConversation } = createFileJournal(db, access, sanitize)
   const tasks = createTaskRepository(db, access, sanitize)
+  const authSessions = createAuthSessions(db)
   const bots = createBotRepository(db, sanitize, access)
   return {
-    collaboration, bots, fileChanges: journal, tasks,
+    collaboration, bots, fileChanges: journal, tasks, authSessions,
     forUser(user) {
       if (!admin) forbidden()
       return createStore(db, options, close, tracer, user)

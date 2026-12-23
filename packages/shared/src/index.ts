@@ -187,6 +187,7 @@ export interface Store {
   tracer: Tracer
   fileChanges: import('./fileChanges').FileJournal
   tasks: import('./tasks').TaskRepository
+  authSessions: import('./authSessions').AuthSessionRepository
   close(): void
   createConversation(role: Role, binding?: Binding): string
   getBinding(id: string): Binding | null
@@ -260,6 +261,7 @@ export * from './models'
 export * from './bots'
 export * from './projectOptions'
 export * from './tasks'
+export * from './authSessions'
 
 export type GenerationTaskStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 export interface GenerationTaskSummary {

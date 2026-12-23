@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { RuntimeConfig } from '@studio/config'
-import type { User } from '@studio/shared'
+import type { AuthSessionRepository, User } from '@studio/shared'
 import { z } from 'zod'
 import { authorization, exchange, providers, type Provider } from './oauth'
 import { verifyPassword } from './password'
@@ -10,7 +10,7 @@ declare module 'fastify' {
   interface FastifyRequest { user: User; sessionRevision?: string }
 }
 
-const sessionTTL = 8 * 3600
+const sessionTTL = 30 * 24 * 3600
 const stateTTL = 300
 const token = () => randomBytes(32).toString('base64url')
 const adminInput = z.strictObject({ username: z.string().min(1).max(128), password: z.string().min(1).max(256) })
@@ -34,7 +34,8 @@ interface Attempt {
 }
 
 export function registerAuth(
-  app: FastifyInstance, config: RuntimeConfig['auth'], preview: boolean, upsert: (user: User) => User
+  app: FastifyInstance, config: RuntimeConfig['auth'], preview: boolean, upsert: (user: User) => User,
+  persistent?: AuthSessionRepository
 ) {
   if (!config && !preview) throw new Error('AUTH_NOT_CONFIGURED')
   const secure = config?.publicOrigin.startsWith('https:') ?? false
@@ -48,6 +49,7 @@ export function registerAuth(
     for (const cache of [sessions, attempts, limits]) {
       for (const [key, value] of cache) if (value.expires <= Date.now()) cache.delete(key)
     }
+    persistent?.sweep(Date.now())
   }, 60_000)
   sweep.unref()
   app.addHook('onClose', async () => {
@@ -75,6 +77,12 @@ export function registerAuth(
     const key = cookie(req, prefix)
     const session = sessions.get(key)
     if (session && session.expires > Date.now()) return session
+    const saved = persistent?.get(key)
+    if (saved) {
+      const restored = { user: saved.user, revision: saved.revision, expires: saved.expiresAt }
+      sessions.set(key, restored)
+      return restored
+    }
     sessions.delete(key)
     return null
   }
@@ -84,7 +92,9 @@ export function registerAuth(
   }
 
   function invalidate(req: FastifyRequest) {
-    sessions.delete(cookie(req, prefix))
+    const key = cookie(req, prefix)
+    sessions.delete(key)
+    if (key) persistent?.delete(key)
     attempts.delete(cookie(req, pendingCookie))
   }
 
@@ -92,7 +102,10 @@ export function registerAuth(
     const user = upsert(identity)
     invalidate(req)
     const key = token()
-    sessions.set(key, { user, revision: randomUUID(), expires: Date.now() + sessionTTL * 1000 })
+    const revision = randomUUID()
+    const expires = Date.now() + sessionTTL * 1000
+    sessions.set(key, { user, revision, expires })
+    persistent?.save(key, user, revision, expires)
     setCookie(reply, prefix, key, sessionTTL)
     return user
   }

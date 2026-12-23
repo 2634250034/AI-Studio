@@ -97,7 +97,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
   if (fixture) {
     app.addHook('onRequest', async req => { req.user = administrator })
   } else {
-    isCurrentSession = registerAuth(app, config.auth, preview, user => store.collaboration.upsertUser(user))
+    isCurrentSession = registerAuth(app, config.auth, preview, user => store.collaboration.upsertUser(user), store.authSessions)
   }
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })

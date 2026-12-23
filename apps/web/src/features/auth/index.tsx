@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Navigate, useLocation } from 'react-router-dom'
-import { ArrowRight, Feather, LockKeyhole, MessagesSquare, ShieldCheck, UserRound, Zap } from 'lucide-react'
+import { ArrowRight, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
 import type { User } from '@studio/shared'
 import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
 import s from './login.module.scss'
+import { DingTalkIcon, FeishuIcon, WeComIcon } from './BrandIcons'
 
 type Provider = Exclude<User['provider'], 'admin'>
 interface Session {
@@ -17,9 +18,9 @@ interface Session {
 }
 
 const services = [
-  ['wecom', '企业微信', MessagesSquare],
-  ['dingtalk', '钉钉', Zap],
-  ['feishu', '飞书', Feather]
+  ['wecom', '企业微信', WeComIcon],
+  ['dingtalk', '钉钉', DingTalkIcon],
+  ['feishu', '飞书', FeishuIcon]
 ] as const
 
 const problems: Record<string, string> = {

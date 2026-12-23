@@ -29,6 +29,29 @@ function create(settings: AuthConfig | undefined = config, preview = false) {
   return { app, get, post }
 }
 
+it('restores a persistent administrator session after the in-memory cache is recreated', async () => {
+  const saved = new Map<string, { user: any; revision: string; expiresAt: number }>()
+  const persistent = {
+    save: (token: string, user: any, revision: string, expiresAt: number) => saved.set(token, { user, revision, expiresAt }),
+    get: (token: string) => saved.get(token) ?? null,
+    delete: (token: string) => saved.delete(token), sweep: () => {}
+  }
+  const first = Fastify()
+  registerAuth(first, config, false, user => user, persistent)
+  first.get('/api/test', async req => req.user)
+  try {
+    const response = await first.inject({ method: 'POST', url: '/api/auth/admin', headers, payload: { username: 'operator', password } })
+    const cookie = String(response.headers['set-cookie']).split(';')[0]
+    expect(saved.size).toBe(1)
+    await first.close()
+    const second = Fastify()
+    registerAuth(second, config, false, user => user, persistent)
+    second.get('/api/test', async req => req.user)
+    expect((await second.inject({ url: '/api/test', headers: { ...headers, cookie } })).statusCode).toBe(200)
+    await second.close()
+  } finally { await first.close().catch(() => {}) }
+})
+
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -49,7 +72,7 @@ it('gates protected API routes, verifies the administrator, rotates cookies and 
     expect((await post('/api/auth/admin', { ...credentials, password: 'no' })).statusCode).toBe(401)
     const response = await login()
     expect(response.statusCode).toBe(200)
-    expect(response.headers['set-cookie']).toMatch(/HttpOnly; SameSite=Lax; Max-Age=28800; Secure/)
+    expect(response.headers['set-cookie']).toMatch(/HttpOnly; SameSite=Lax; Max-Age=2592000; Secure/)
     const first = String(response.headers['set-cookie']).split(';')[0]
     expect((await get('/api/test', first)).json()).toMatchObject({ id: 'admin', admin: true })
     const second = String((await post('/api/auth/admin', credentials, first)).headers['set-cookie']).split(';')[0]
@@ -182,7 +205,7 @@ it('expires browser sessions without returning the cookie value in JSON', async 
     const me = await get('/api/auth/session', cookie)
     expect(me.body).not.toContain(session.value)
     expect(me.json().revision).toBeTruthy()
-    const later = Date.now() + 8 * 3_600_000 + 1000
+    const later = Date.now() + 30 * 24 * 3_600_000 + 1000
     vi.spyOn(Date, 'now').mockReturnValue(later)
     expect((await get('/api/test', cookie)).statusCode).toBe(401)
     expect((await get('/api/auth/session', cookie)).json().user).toBeNull()
