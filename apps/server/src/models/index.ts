@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { createProvider, createRedactor } from '@studio/ai-core'
 import { parseConfig, type RuntimeConfig } from '@studio/config'
-import { AccountInfo, Catalog, StudioError, type ModelCenter, type ModelEntry, type Provider, type User } from '@studio/shared'
+import { AccountInfo, Catalog, StudioError, type Bot, type ModelCenter, type ModelEntry, type Provider, type User } from '@studio/shared'
 import { modelNetwork } from './network'
 import { persistCenter } from './persist'
 
@@ -78,17 +78,17 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
     return provider ?? createProvider(settings, account && !preview ? network.send : fetch)
   }
 
-  function resolve(user: User, requested?: string) {
-    const available = visible(user)
+  function resolve(user: User, requested?: string, bot?: Bot) {
+    const available = visible(user).filter(m => !bot || bot.models.includes(m.name))
     const { main, modelOptions } = workspace(user, available)
-    const name = requested ?? main
+    const name = requested ?? (bot ? available.find(m => m.name === bot.defaultModel)?.name ?? available[0]?.name : main)
     const model = available.find(m => m.name === name)
     if (!model) throw new StudioError('INVALID_MODEL')
     const run = connect(model)
     const account = center.providers.find(p => p.id === model.providerId)
     const selected = revision
     // Preserve the legacy system compressor. Managed connections keep all history on the selected account.
-    const compressor = account ? name : config.models.compressor ?? config.models.main
+    const compressor = account || bot ? name : config.models.compressor ?? config.models.main
     const compress = provider ?? createProvider(config)
     const dispatch: Provider = input => {
       if (revision !== selected) {

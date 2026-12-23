@@ -9,9 +9,10 @@ export function workspaceRoute(path: string) {
   return pages.includes(page as Page) ? { page: page as Page, id: match[1] } : null
 }
 
-export function workspaceUrl(page: Page, id?: string, projectId?: string | null, trace?: string, workflow = false) {
+export function workspaceUrl(page: Page, id?: string, projectId?: string | null, trace?: string, workflow = false, botId?: string | null) {
   const query = new URLSearchParams()
   if (!id && projectId) query.set('project', projectId)
+  if (!id && !workflow && projectId && botId) query.set('bot', botId)
   if (!id && workflow) query.set('mode', 'workflow')
   if (trace && (page === 'model' || page === 'activity')) query.set('trace', trace)
   const base = id ? '/chat/' + encodeURIComponent(id) + (page === 'chat' ? '' : '/' + page)

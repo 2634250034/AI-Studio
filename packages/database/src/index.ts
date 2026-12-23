@@ -9,6 +9,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { z } from 'zod'
 import { conversations, messages, profiles, snapshots, tokenLedger, traces } from './schema'
 import { createAccess, forbidden } from './collaboration'
+import { createBotRepository } from './bots'
 import { createProgressRepository } from './progress'
 import { projectStore } from './projects'
 import { createMeetingRepository } from './meetings'
@@ -58,8 +59,9 @@ function createStore(
   const { sanitize } = options
   const access = createAccess(db, identity, sanitize)
   const { admin, collaboration, chatFilter, requireChat } = access
+  const bots = createBotRepository(db, sanitize, access)
   return {
-    collaboration,
+    collaboration, bots,
     forUser(user) {
       if (!admin) forbidden()
       return createStore(db, options, close, tracer, user)
@@ -83,7 +85,7 @@ function createStore(
       saveFacts: forbidden, updateProfile: forbidden, cached: forbidden, saveSummary: forbidden,
     },
     close: admin ? close : forbidden,
-    ...projectStore(db, sanitize, access),
+    ...projectStore(db, sanitize, access, bots),
     progress: createProgressRepository(db, sanitize, access),
     tokenUsage(fromMs, toMs) {
       if (!admin) forbidden()

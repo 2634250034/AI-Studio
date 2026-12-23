@@ -4,6 +4,7 @@ import { api } from '../../api'
 type TraceIndex = { userSeq: number; traceId: string; status: Status }
 
 interface Page {
+  botId?: string
   mode: 'project' | 'workflow' | 'legacy'
   projectId: string | null
   role: Role
@@ -40,7 +41,7 @@ export async function loadHistory(id: string, signal: AbortSignal) {
   for (;;) {
     const page = await api<Page>('/api/conversations/' + encodeURIComponent(id) + '?limit=100&after=' + after, { signal })
     rows.push(...page.messages)
-    if (page.nextAfter === null) return { role: page.role, mode: page.mode, projectId: page.projectId, turns: groupTurns(rows, page.traces) }
+    if (page.nextAfter === null) return { role: page.role, botId: page.botId, mode: page.mode, projectId: page.projectId, turns: groupTurns(rows, page.traces) }
     if (page.nextAfter <= after) throw new Error('INVALID_HISTORY')
     after = page.nextAfter
   }

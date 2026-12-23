@@ -25,7 +25,7 @@ export function createScopes(base: Base, database: string, tools: Tool[], saniti
     const chat = { ...workspace, getProfile: personal.getProfile }
     return {
       workspace, personal,
-      runtime: createRuntime({ ...base, store: chat, resolve: name => models.resolve(user, name), tools: user.admin ? tools : [] }),
+      runtime: createRuntime({ ...base, store: chat, resolve: (name, bot) => models.resolve(user, name, bot), tools: user.admin ? tools : [] }),
       meetings: createMeetingService({ ...base, store: personal }, shutdown.signal)
     }
   }

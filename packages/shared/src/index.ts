@@ -4,7 +4,7 @@ export type ModelUse = 'main' | 'light' | 'compressor' | 'judge'
 export type ReviewMode = 'auto' | 'manual'
 export type Effort = 'default' | 'low' | 'medium' | 'high'
 export type ToolSource = 'builtin' | 'http' | 'mcp'
-export type Binding = { mode: 'project' | 'workflow' | 'legacy'; projectId: string | null }
+export type Binding = { botId?: string; mode: 'project' | 'workflow' | 'legacy'; projectId: string | null }
 export interface Project {
   id: string
   name: string
@@ -57,6 +57,7 @@ export interface ActiveSkill {
   outputFormat: string
 }
 export interface AssemblyInput {
+  bot?: import('./bots').BotContext
   profile?: Profile
   parent: SpanRef
   step: number
@@ -78,7 +79,7 @@ export type History = {
 export type Layers = readonly [
   base: string,
   index: Capabilities,
-  dynamic: { profile: Profile | null; skills: ActiveSkill[] },
+  dynamic: { bot?: import('./bots').BotContext; profile: Profile | null; skills: ActiveSkill[] },
   history: History
 ]
 export interface ContextAssembler {
@@ -164,6 +165,7 @@ export interface Tracer {
 
 export type Row = { seq: number; message: Message }
 export interface Store {
+  bots: import('./bots').BotRepository
   collaboration: import('./collaboration').CollaborationRepository
   forUser(user: import('./collaboration').User): Store
   progress: import('./progress').ProgressRepository
@@ -235,3 +237,4 @@ export * from './meetings'
 export * from './progress'
 export * from './collaboration'
 export * from './models'
+export * from './bots'

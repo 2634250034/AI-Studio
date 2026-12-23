@@ -27,6 +27,7 @@
       radial-gradient(ellipse 31% 18% at 80% 54%,light-dark(#ffe1cb94,#fe90661d),transparent);
   }
   h2 {
+    overflow-wrap: anywhere; max-width: 100%;
     font-weight: 600;
     text-align: center;
     font-size: clamp(23px, 3.3vw, 32px);
@@ -38,6 +39,7 @@
 }
 
 .hero {
+  > span { width: 100%; height: auto; aspect-ratio: 1; border-radius: 32%; svg { width: 50%; height: 50% } }
   flex: none;
   width: clamp(76px, 12dvh, 98px);
   height: auto;
@@ -110,6 +112,7 @@
   &:disabled { cursor: default; opacity: .72 }
 }
 .scope {
+  flex-wrap: wrap;
   gap: 7px;
   border-top: 1px solid var(--edge);
   margin-top: 12px;
@@ -123,6 +126,16 @@
     &:hover:not(:disabled), &[data-state=open] { background: var(--sel) }
   }
 }
+@container (max-width: 570px) {
+  .scope:has(.bot) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    .project { grid-column: span 2 }
+    .project, .bot { max-width: 100%; justify-content: center }
+    .bot { max-width: 34cqi }
+    .review { justify-self: start }
+  }
+}
+.bot { max-width: 35%; color: var(--blue) }
 .project { max-width: 36%; color: var(--ink); svg:first-child { color: var(--blue) } }
 .mode, .review { flex: none }
 .meter {
@@ -219,6 +232,7 @@
   line-height: 1.7;
 }
 .assistant {
+  > span { width: 26px; height: 26px; border-radius: 9px; svg { width: 15px; height: 15px } }
   gap: 8px;
   margin: 26px 0 10px;
   font-size: 15px;

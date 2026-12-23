@@ -1,6 +1,8 @@
 import { lazy, memo, Suspense, useLayoutEffect, useRef } from 'react'
 import { Activity, CalendarDays, ChevronRight, ListChecks } from 'lucide-react'
 import { Link, useParams, useNavigate, Navigate } from 'react-router-dom'
+import type { Bot } from '@studio/shared'
+import { Avatar } from '../bots/Avatar'
 import { pages, workspaceUrl, type Page } from '../workspace/routes'
 import { WorkspacePage } from '../workspace/WorkspacePage'
 import { ExecutionSteps } from './ExecutionSteps'
@@ -12,14 +14,17 @@ import styles from './chat.module.scss'
 
 const Answer = lazy(() => import('./MarkdownAnswer'))
 
-const Exchange = memo(function Exchange({ turn, execution }: { turn: Turn; execution?: Execution }) {
+const Exchange = memo(function Exchange({ turn, execution, bot }: { turn: Turn; execution?: Execution; bot?: Bot }) {
   const navigate = useNavigate()
   const { id } = useParams()
   const { traceId, status, answer } = turn
   return (
     <article className={styles.turn}>
       <div className={styles.question}>{turn.question}</div>
-      <div className={styles.assistant}><img src="/orb.svg" alt="" width="26" height="26" />AI Studio</div>
+      <div className={styles.assistant}>
+        {bot ? <Avatar kind={bot.avatar} /> : <img src="/orb.svg" alt="" width="26" height="26" />}
+        {bot?.name ?? 'AI Studio'}
+      </div>
       <ExecutionSteps traceId={traceId} live={execution} />
       <div className={styles.answer}>
         {answer && <Suspense fallback={<p className={styles.plain}>{answer}</p>}>
@@ -70,15 +75,16 @@ export function Chat() {
   return (
     <div className={home ? styles.welcome : styles.thread}>
       {home ? <>
-        <img src="/orb.svg" alt="" width={104} height={104} className={styles.hero} />
-        <h2>今天想聊点什么？</h2>
+        {chat.settings.bot ? <div className={styles.hero}><Avatar kind={chat.settings.bot.avatar} /></div>
+          : <img src="/orb.svg" alt="" width={104} height={104} className={styles.hero} />}
+        <h2>{chat.settings.bot ? chat.settings.bot.name + ' · ' + chat.settings.bot.title : '今天想聊点什么？'}</h2>
       </> : (
         <div className={styles.list} ref={scroll} onScroll={event => {
           const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
           following.current = scrollHeight - clientHeight - scrollTop < 72
         }}>
-          {turns.map((turn, i) => <Exchange key={turn.traceId ?? i} turn={turn} />)}
-          {live && <Exchange turn={live} execution={live.execution} />}
+          {turns.map((turn, i) => <Exchange key={turn.traceId ?? i} turn={turn} bot={chat.settings.bot} />)}
+          {live && <Exchange turn={live} bot={chat.settings.bot} execution={live.execution} />}
         </div>
       )}
       {chat.notice && <div className={styles.notice} role="status">{chat.notice}</div>}

@@ -59,13 +59,14 @@ export function createSkillRegistry(root = rootDirectory) {
       .map(({ name, when }) => ({ name, when }))
   }
 
-  function route(text: string, role: Role, explicit?: string) {
+  function route(text: string, role: Role, explicit?: string, permitted?: string[]) {
+    if (explicit && permitted && !permitted.includes(explicit)) throw new StudioError('SKILL_FORBIDDEN')
     if (explicit !== undefined) return lookup(explicit, 'chat', role)
     const normalized = text.toLowerCase()
     let match: Entry | undefined
     let longest = 0
     for (const entry of entries.values()) {
-      if (!allowed(entry, 'chat', role)) continue
+      if (!allowed(entry, 'chat', role) || (permitted && !permitted.includes(entry.name))) continue
       for (const trigger of entry.triggers) {
         if (trigger.length > longest && normalized.includes(trigger.toLowerCase())) {
           match = entry

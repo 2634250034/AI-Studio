@@ -8,7 +8,7 @@ import { conversationOwners, conversations, messages, projectMembers, projects, 
 type ProjectStore = Pick<Store,
   'listProjects' | 'addProject' | 'createConversation' | 'getBinding' | 'bindProject'>
 
-export function projectStore(db: BetterSQLite3Database, sanitize: <T>(value: T) => T, scope: Access): ProjectStore {
+export function projectStore(db: BetterSQLite3Database, sanitize: <T>(value: T) => T, scope: Access, bots: Store['bots']): ProjectStore {
   const { userId, requireProject, projectFilter, chatFilter } = scope
   return {
     listProjects() {
@@ -36,20 +36,27 @@ export function projectStore(db: BetterSQLite3Database, sanitize: <T>(value: T) 
       })
     },
     createConversation(role, binding = { mode: 'workflow', projectId: null }) {
-      const { mode, projectId } = binding
+      const { mode, projectId, botId } = binding
       if (mode === 'project' && projectId) requireProject(projectId)
       else if (mode !== 'workflow' || projectId !== null) throw new StudioError('INVALID_BINDING')
+      if (botId) {
+        if (!projectId) throw new StudioError('INVALID_BINDING')
+        bots.require(botId, projectId)
+      }
       const id = randomUUID()
       const now = Date.now()
       return db.transaction(tx => {
-        tx.insert(conversations).values({ id, role, mode, projectId, title: '', createdAt: now, updatedAt: now }).run()
+        tx.insert(conversations).values({ id, role, mode, projectId, botId, title: '', createdAt: now, updatedAt: now }).run()
         tx.insert(conversationOwners).values({ userId, conversationId: id }).run()
         return id
       })
     },
     getBinding(id) {
-      return db.select({ mode: conversations.mode, projectId: conversations.projectId })
-        .from(conversations).where(and(eq(conversations.id, id), chatFilter)).get() ?? null
+      const row = db.select({ mode: conversations.mode, projectId: conversations.projectId, botId: conversations.botId })
+        .from(conversations).where(and(eq(conversations.id, id), chatFilter)).get()
+      if (!row) return null
+      const { botId, ...binding } = row
+      return botId ? { ...binding, botId } : binding
     },
     bindProject(id, projectId) {
       if (!scope.admin) forbidden()

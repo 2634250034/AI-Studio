@@ -2,6 +2,7 @@ import Fastify, { type FastifyRequest } from 'fastify'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
+import { registerBots } from './bots'
 import { createModelCenter } from './models'
 import { registerAuth } from './auth'
 import { registerChanges } from './repositories/changes'
@@ -98,6 +99,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
     if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })
     if (err instanceof StudioError) {
       const statuses: Record<string, number> = {
+        BOT_UNAVAILABLE: 403, TOOL_FORBIDDEN: 403,
         INVALID_INPUT: 400, INVALID_CATALOG: 400, INVALID_MEMBER: 400, KEY_REQUIRED: 400, TEST_BUSY: 429,
         CONFIG_WRITE_FAILED: 500, MODEL_TEST_FAILED: 502,
         GIT_READ_ONLY: 403, GIT_PROTECTED: 403, GIT_BUSY: 409, GIT_STALE: 409, GIT_DIRTY: 409,
@@ -153,6 +155,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
       catalog.set(entry.name, skill)
     }
   }
+  registerBots(app, scope, models, [...catalog.values()], tools, sanitize)
   app.get('/api/workspace', async req => sanitize({
     ...models.workspace(req.user), reviewDefault: config.reviewDefault,
     skills: [...catalog.values()],
@@ -173,8 +176,11 @@ export function createServer({ config, database, configRoot, provider, tools = [
     return { items: items.slice(0, limit), nextOffset: items.length > limit ? offset + limit : null }
   })
   app.post('/api/conversations', async (req, reply) => {
-    const { role, mode, projectId } = CreateConversation.parse(req.body)
-    return reply.code(201).send({ conversationId: scope(req).workspace.createConversation(role, { mode, projectId }), role, mode, projectId })
+    const input = CreateConversation.parse(req.body)
+    const { role, mode, projectId } = input
+    const botId = input.mode === 'project' ? input.botId : undefined
+    const conversationId = scope(req).workspace.createConversation(role, { mode, projectId, botId })
+    return reply.code(201).send({ conversationId, role, mode, projectId, botId })
   })
   app.get('/api/conversations/:id', async req => {
     const { id } = IdParam.parse(req.params)
