@@ -260,3 +260,15 @@ it('does not publish an undo when one of multiple files has changed later', asyn
   expect(readFileSync(join(root, 'second.ts'), 'utf8')).toBe('later\n')
   expect(store.fileChanges.list(traceId).every(c => c.revertedAt == null)).toBe(true)
 })
+
+it('allows protected project files only when the project was explicitly trusted', async () => {
+  const trustedRoot = join(folder, 'trusted')
+  mkdirSync(trustedRoot, { recursive: true })
+  writeFileSync(join(trustedRoot, '.env'), 'SERVICE_TOKEN=local-secret\n')
+  const trustedProject = store.addProject('trusted', trustedRoot, { trusted: true, defaultBotId: null, initializeGit: false, protectLargeFiles: true, baselineBranch: null })
+  const trustedConversation = store.createConversation('frontend', { mode: 'project', projectId: trustedProject.id })
+  const [read] = createWorkspaceTools({ store, projectId: trustedProject.id, conversationId: trustedConversation, sanitize,
+    checks: [] }).filter(tool => tool.name === 'read_file')
+  const result = await read.execute({ path: '.env', offset: 0 }, AbortSignal.timeout(1000), { traceId: crypto.randomUUID(), spanId: crypto.randomUUID() })
+  expect(result).toMatchObject({ path: '.env', text: 'SERVICE_TOKEN=local-secret\n' })
+})

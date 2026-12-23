@@ -1,6 +1,7 @@
 import { GlassSelect } from '../../components/GlassSelect'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import * as Dialog from '@radix-ui/react-dialog'
 import { Bot, FileUp, FolderOpen, FolderUp, Github } from 'lucide-react'
 import type { BotChoice, Project, ProjectOptions } from '@studio/shared'
 import { animalImage } from '../bots/Avatar'
@@ -29,15 +30,15 @@ const credential = /-----BEGIN [\w ]*PRIVATE KEY-----|gh[pousr]_[a-z0-9]{30,}|gi
 
 interface Entry { file: File; path: string }
 
-function selection(files: FileList) {
+function selection(files: FileList, trusted = false) {
   const items: Entry[] = []
   let size = 0
   for (const file of files) {
     const segments = (file.webkitRelativePath || file.name).split('/')
-    if (segments.some(part => blocked.test(part))) continue
+    if (!trusted && segments.some(part => blocked.test(part))) continue
     const path = (file.webkitRelativePath ? segments.slice(1) : segments).join('/')
     size += file.size
-    if (items.length >= 1000 || size > 50 * 1024 ** 2) {
+    if (!trusted && (items.length >= 1000 || size > 50 * 1024 ** 2)) {
       return { items: [], skipped: 0, error: errors.UPLOAD_LIMIT }
     }
     items.push({ file, path })
@@ -57,6 +58,9 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
   const [botId, setBotId] = useState('')
   const [initialize, setInitialize] = useState(false)
   const [protect, setProtect] = useState(true)
+  const [trusted, setTrusted] = useState(false)
+  const [trustOpen, setTrustOpen] = useState(false)
+  const [pendingPicker, setPendingPicker] = useState<'folder' | 'files' | null>(null)
   const [branch, setBranch] = useState('')
   const bots = useQuery({ queryKey: ['bots', 'assignable'],
     queryFn: ({ signal }) => api<BotChoice[]>('/api/bots/assignable', { signal }) })
@@ -73,7 +77,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
       const title = name.trim()
       const options: ProjectOptions = {
         defaultBotId: botId || null, initializeGit: mode !== 'clone' && initialize,
-        baselineBranch: branch.trim() || null, protectLargeFiles: protect
+        baselineBranch: branch.trim() || null, protectLargeFiles: protect, trusted
       }
       if (mode === 'directory') return api<Project>('/api/projects', {
         method: 'POST', body: { ...options, name: title, path: path.trim() }
@@ -85,7 +89,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
       form.append('name', title)
       form.append('options', JSON.stringify(options))
       for (const entry of files.items) {
-        if (credential.test(await entry.file.text())) throw new ApiError('SENSITIVE_FILE', 400)
+        if (!trusted && credential.test(await entry.file.text())) throw new ApiError('SENSITIVE_FILE', 400)
         form.append('files', entry.file, encodeURIComponent(entry.path))
       }
       return api<Project>('/api/projects/upload', { method: 'POST', body: form })
@@ -94,7 +98,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
   function pick(input: HTMLInputElement) {
     if (!input.files?.length) return
     create.reset()
-    const chosen = selection(input.files)
+    const chosen = selection(input.files, trusted)
     setFiles(chosen)
     if (!name.trim() && chosen.items.length) {
       const first = chosen.items[0].file
@@ -133,13 +137,13 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
         <input hidden type="file" multiple ref={folder} aria-label="上传文件夹"
           {...{ webkitdirectory: '' }} onChange={e => pick(e.currentTarget)} />
         <input hidden type="file" multiple ref={multiple} aria-label="上传多个文件" onChange={e => pick(e.currentTarget)} />
-        <button type="button" disabled={create.isPending} onClick={() => folder.current?.click()}>
+        <button type="button" disabled={create.isPending} onClick={() => trusted ? folder.current?.click() : (setPendingPicker('folder'), setTrustOpen(true))}>
           <FolderUp size={18} />选择文件夹</button>
-        <button type="button" disabled={create.isPending} onClick={() => multiple.current?.click()}>
+        <button type="button" disabled={create.isPending} onClick={() => trusted ? multiple.current?.click() : (setPendingPicker('files'), setTrustOpen(true))}>
           <FileUp size={18} />选择文件</button>
       </div>
-      <p>保留文件夹结构，排除隐藏文件、Git 历史、依赖目录和常见凭据文件。上传前请自行检查敏感信息。</p>
-      <p>{errors.UPLOAD_LIMIT}</p>
+      <p>{trusted ? '信任项目模式：保留完整目录结构，包括隐藏文件、密钥、Token、SSH 和配置文件。内容会保存到本机项目目录。' : '安全模式会排除隐藏文件、Git 历史、依赖目录和常见凭据文件。'}</p>
+      {!trusted && <p>{errors.UPLOAD_LIMIT}</p>}
       {preview && <p>演示上传仅临时保存，退出服务后清理。</p>}
       {files.error && <p role="alert">{files.error}</p>}
       {!!files.items.length && <details>
@@ -179,5 +183,21 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
         {create.isPending ? '导入中…' : mode === 'clone' ? '克隆并创建' : mode === 'upload' ? '上传并创建' : '关联并创建'}
       </button>
     </footer>
+    <Dialog.Root open={trustOpen} onOpenChange={setTrustOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={s.overlay} />
+        <Dialog.Content className={s.trustDialog} aria-describedby={undefined}>
+          <Dialog.Title>信任这个项目并上传完整文件？</Dialog.Title>
+          <Dialog.Description>信任模式会允许上传和后续 AI 工具读取项目中的密钥、Token、SSH、隐藏文件和配置文件。仅对你完全信任的项目使用。</Dialog.Description>
+          <label><input type="checkbox" checked={trusted} onChange={event => setTrusted(event.target.checked)} />我确认这是可信项目</label>
+          <div><Dialog.Close>取消</Dialog.Close><button type="button" disabled={!trusted} onClick={() => {
+            setTrustOpen(false)
+            if (pendingPicker === 'folder') folder.current?.click()
+            if (pendingPicker === 'files') multiple.current?.click()
+            setPendingPicker(null)
+          }}>继续选择文件</button></div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   </form>
 }

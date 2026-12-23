@@ -14,13 +14,13 @@ export function projectStore(db: BetterSQLite3Database, sanitize: <T>(value: T) 
     listProjects() {
       return db.select({
         id: projects.id, name: projects.name, path: projects.path, createdAt: projects.createdAt,
-        defaultBotId: projects.defaultBotId, baselineBranch: projects.baselineBranch, protectLargeFiles: projects.protectLargeFiles,
+        defaultBotId: projects.defaultBotId, baselineBranch: projects.baselineBranch, protectLargeFiles: projects.protectLargeFiles, trusted: projects.trusted,
         conversationCount: count(messages.id),
       }).from(projects)
         .leftJoin(conversations, and(eq(conversations.projectId, projects.id), chatFilter))
         .leftJoin(messages, and(eq(messages.conversationId, conversations.id), eq(messages.seq, 1), eq(messages.role, 'user')))
         .where(projectFilter).groupBy(projects.id).orderBy(desc(projects.createdAt), desc(projects.id)).all()
-        .map(row => ({ ...row, name: sanitize(row.name), path: sanitize(row.path) }))
+        .map(row => ({ ...row, name: sanitize(row.name), path: sanitize(row.path), ...(row.trusted && { trusted: true }) }))
     },
     addProject(name, path, options) {
       if (options?.baselineBranch && sanitize(options.baselineBranch) !== options.baselineBranch) throw new StudioError('INVALID_BRANCH')
@@ -30,7 +30,7 @@ export function projectStore(db: BetterSQLite3Database, sanitize: <T>(value: T) 
         if (defaultBotId && !bots.assignable().some(bot => bot.id === defaultBotId)) throw new StudioError('BOT_UNAVAILABLE')
         const row = tx.insert(projects).values({
           id: randomUUID(), name: sanitize(name), path, createdAt: Date.now(), defaultBotId,
-          baselineBranch: options?.baselineBranch ?? null, protectLargeFiles: options?.protectLargeFiles ?? true
+          baselineBranch: options?.baselineBranch ?? null, protectLargeFiles: options?.protectLargeFiles ?? true, trusted: options?.trusted ?? false
         })
           .onConflictDoNothing({ target: projects.path }).returning().get()
         if (!row) throw new StudioError('PROJECT_EXISTS')
@@ -44,7 +44,8 @@ export function projectStore(db: BetterSQLite3Database, sanitize: <T>(value: T) 
           return { projectId: row.id, index, start: day, end: day }
         })).run()
         return { id: row.id, name: row.name, path: row.path, createdAt: row.createdAt, conversationCount: 0,
-          defaultBotId, baselineBranch: row.baselineBranch, protectLargeFiles: row.protectLargeFiles }
+          defaultBotId, baselineBranch: row.baselineBranch, protectLargeFiles: row.protectLargeFiles,
+          ...(row.trusted && { trusted: true }) }
       })
     },
     createConversation(role, binding = { mode: 'workflow', projectId: null }) {

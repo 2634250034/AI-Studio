@@ -21,7 +21,7 @@ async function search(workspace: Workspace, input: z.infer<typeof searchInput>, 
     let start: number | null = 0
     while (start !== null) {
       signal.throwIfAborted()
-      const page = await list(root, path, start, sanitize)
+      const page = await list(root, path, start, sanitize, workspace.trusted)
       for (const item of page.entries) {
         signal.throwIfAborted()
         if (++visited > 2000 || bytes >= 8 * 1024 * 1024) return false
@@ -30,7 +30,7 @@ async function search(workspace: Workspace, input: z.infer<typeof searchInput>, 
           if (!await walk(file)) return false
           continue
         }
-        const result = await content(root, file, sanitize).catch(() => null)
+        const result = await content(root, file, sanitize, workspace.trusted).catch(() => null)
         if (!result || result.kind !== 'text' || result.text === undefined) continue
         bytes += result.size ?? 0
         const lines = result.text.split('\n')
@@ -54,10 +54,11 @@ type WorkspaceOptions = Pick<Workspace, 'store' | 'projectId' | 'conversationId'
 }
 
 export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks }: WorkspaceOptions): Tool[] {
-  const root = store.listProjects().find(project => project.id === projectId)?.path
+  const project = store.listProjects().find(project => project.id === projectId)
+  const root = project?.path
   if (!root) throw new StudioError('NOT_FOUND')
   const workspace: Workspace = {
-    root, store, projectId, conversationId, sanitize,
+    root, store, projectId, conversationId, sanitize, trusted: project?.trusted,
     verify() {
       const binding = store.getBinding(conversationId)
       if (binding?.mode !== 'project' || binding.projectId !== projectId ||
@@ -103,12 +104,12 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
       z.strictObject({ path: folder, offset }), z.strictObject({
         entries: z.array(z.strictObject({ name: z.string(), kind: z.enum(['file', 'directory']) })),
         nextOffset: z.int().nullable()
-      }), ({ path, offset }) => list(root, path, offset, sanitize)),
+      }), ({ path, offset }) => list(root, path, offset, sanitize, workspace.trusted)),
     tool('read_file', 'read', '按字符分页读项目文本，返回完整文件的 version。编辑或删除前先读取，冲突后重新读取。',
       z.strictObject({ path: filePath, offset }), z.strictObject({
         path: filePath, version: z.string(), text: z.string(), nextOffset: z.int().nullable()
       }), async ({ path, offset }) => {
-        const file = await content(root, path, sanitize)
+        const file = await content(root, path, sanitize, workspace.trusted)
         if (file.kind !== 'text' || file.text === undefined) rejectContent(file.kind)
         let end = Math.min(offset + 12000, file.text.length)
         if (end < file.text.length && /[\uD800-\uDBFF]/.test(file.text[end - 1])) end--

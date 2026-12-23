@@ -14,6 +14,7 @@ export interface Project {
   defaultBotId?: string | null
   baselineBranch?: string | null
   protectLargeFiles?: boolean
+  trusted?: boolean
 }
 export interface WorkspaceInfo {
   main: string

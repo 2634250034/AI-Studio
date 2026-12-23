@@ -11,13 +11,13 @@ const blocked = /^(?:node_modules|data|dist|coverage|logs|config(?:\..*)?\.json(
 const unsafe = /[\\:\u0000-\u001f\u007f]/
 
 // Syntax policy shared with Git. A successful match is not permission to follow a link.
-export function isAllowedPath(relative: string): boolean {
+export function isAllowedPath(relative: string, allowProtected = false): boolean {
   if (!relative || relative.length > 4096) return false
   const parts = relative.split('/')
   return parts.length <= 64 && parts.every(part => {
     const normalized = part.normalize('NFKC')
-    return normalized && !normalized.startsWith('.') && !/[. ~]$/.test(normalized)
-      && !normalized.includes('/') && !unsafe.test(normalized) && !blocked.test(normalized)
+    return normalized && normalized !== '.' && normalized !== '..' && (allowProtected || !normalized.startsWith('.')) && (allowProtected || !/[. ~]$/.test(normalized))
+      && !normalized.includes('/') && !unsafe.test(normalized) && (allowProtected || !blocked.test(normalized))
       && Buffer.byteLength(part) <= 255
   })
 }
@@ -35,8 +35,8 @@ export function textIssue(text: string, sanitize: Options['sanitize']) {
   if (containsCredential(text) || sanitize(raw) !== raw || sanitize(text) !== text) return 'protected'
 }
 
-export async function locate(root: string, relative: string) {
-  if (relative && !isAllowedPath(relative)) throw new StudioError('NOT_FOUND')
+export async function locate(root: string, relative: string, allowProtected = false) {
+  if (relative && !isAllowedPath(relative, allowProtected)) throw new StudioError('NOT_FOUND')
   const target = join(root, relative)
   if (await realpath(root) !== root || await realpath(target) !== target) throw new StudioError('NOT_FOUND')
   const stat = await lstat(target)
@@ -44,10 +44,10 @@ export async function locate(root: string, relative: string) {
   return { target, stat }
 }
 
-export async function readablePath(root: string, relative: string): Promise<boolean> {
+export async function readablePath(root: string, relative: string, allowProtected = false): Promise<boolean> {
   if (!relative) return false
   try {
-    return (await locate(root, relative)).stat.isFile()
+    return (await locate(root, relative, allowProtected)).stat.isFile()
   } catch {
     return false
   }
@@ -66,19 +66,19 @@ interface Options {
   sanitize<T>(value: T): T
 }
 
-export async function list(root: string, path: string, offset: number, sanitize: Options['sanitize']) {
-  const { target, stat } = await locate(root, path)
+export async function list(root: string, path: string, offset: number, sanitize: Options['sanitize'], allowProtected = false) {
+  const { target, stat } = await locate(root, path, allowProtected)
   if (!stat.isDirectory()) throw new StudioError('NOT_FOUND')
   const children = (await readdir(target, { withFileTypes: true }))
-    .filter(entry => (entry.isDirectory() || entry.isFile()) && isAllowedPath(path ? path + '/' + entry.name : entry.name)
-      && sanitize(entry.name) === entry.name && !containsCredential(entry.name))
+    .filter(entry => (entry.isDirectory() || entry.isFile()) && isAllowedPath(path ? path + '/' + entry.name : entry.name, allowProtected)
+      && sanitize(entry.name) === entry.name && (allowProtected || !containsCredential(entry.name)))
     .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || order.compare(a.name, b.name))
   const page = await Promise.all(children.slice(offset, offset + pageSize).map(async entry => {
     const info = await lstat(join(target, entry.name)).catch(() => null)
     if (!info || !(info.isDirectory() || (info.isFile() && info.nlink === 1))) return null
     return { name: entry.name, kind: info.isDirectory() ? 'directory' : 'file' }
   }))
-  const current = await locate(root, path)
+  const current = await locate(root, path, allowProtected)
   if (stat.ino !== current.stat.ino || stat.dev !== current.stat.dev) throw new StudioError('NOT_FOUND')
   return {
     entries: page.filter(item => item !== null),
@@ -86,8 +86,8 @@ export async function list(root: string, path: string, offset: number, sanitize:
   }
 }
 
-export async function content(root: string, path: string, sanitize: Options['sanitize']) {
-  const { stat, target } = await locate(root, path)
+export async function content(root: string, path: string, sanitize: Options['sanitize'], allowProtected = false) {
+  const { stat, target } = await locate(root, path, allowProtected)
   if (!stat.isFile()) throw new StudioError('NOT_FOUND')
   if (stat.size > previewLimit) return { kind: 'large', size: stat.size }
   const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -104,7 +104,7 @@ export async function content(root: string, path: string, sanitize: Options['san
       if (!bytesRead) break
       size += bytesRead
     }
-    const current = await locate(root, path)
+    const current = await locate(root, path, allowProtected)
     if (opened.ino !== current.stat.ino || opened.dev !== current.stat.dev) throw new StudioError('NOT_FOUND')
     if (size !== stat.size || current.stat.size !== size || current.stat.mtimeMs !== opened.mtimeMs) {
       throw new StudioError('VERSION_CONFLICT')
@@ -115,7 +115,7 @@ export async function content(root: string, path: string, sanitize: Options['san
     } catch {
       return { kind: 'binary', size }
     }
-    const issue = textIssue(text, sanitize)
+    const issue = allowProtected ? undefined : textIssue(text, sanitize)
     if (issue) return issue === 'protected' ? { kind: issue } : { kind: issue, size }
     return { kind: 'text', size, text }
   } finally {

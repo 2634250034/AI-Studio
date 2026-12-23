@@ -23,12 +23,13 @@ export interface Workspace {
   projectId: string
   conversationId: string
   root: string
+  trusted?: boolean
   sanitize<T>(value: T): T
   verify(): void
 }
 
 export function verifyPath(workspace: Workspace, path: string) {
-  if (!isAllowedPath(path) || workspace.sanitize(path) !== path || containsCredential(path)) {
+  if (!isAllowedPath(path, workspace.trusted) || workspace.sanitize(path) !== path || (!workspace.trusted && containsCredential(path))) {
     throw new StudioError('FILE_FORBIDDEN')
   }
 }
@@ -39,8 +40,8 @@ export function rejectContent(kind: string): never {
   throw new StudioError('FILE_BINARY')
 }
 
-export function checkText({ sanitize }: Workspace, text: string) {
-  const issue = textIssue(text, sanitize)
+export function checkText({ sanitize, trusted }: Workspace, text: string) {
+  const issue = trusted ? undefined : textIssue(text, sanitize)
   if (issue) rejectContent(issue)
 }
 

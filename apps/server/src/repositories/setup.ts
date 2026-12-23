@@ -48,13 +48,13 @@ function marker(root: string) {
   })
 }
 
-async function safeToCommit(root: string, path: string, sanitize: Sanitize) {
+async function safeToCommit(root: string, path: string, sanitize: Sanitize, trusted = false) {
   const handle = await open(join(root, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = await handle.stat()
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > 50 * 1024 * 1024) throw new StudioError('GIT_TOO_LARGE')
     const content = await handle.readFile('utf8')
-    return !containsCredential(content) && sanitize(content) === content
+    return trusted || (!containsCredential(content) && sanitize(content) === content)
   } finally { await handle.close() }
 }
 
@@ -76,11 +76,11 @@ export async function initializeRepository(root: string, options: ProjectOptions
     const large: string[] = []
     for (const path of files) {
       signal.throwIfAborted()
-      if (!isAllowedPath(path) || path.includes('\uFFFD') || containsCredential(path) ||
+      if (!isAllowedPath(path, options.trusted) || path.includes('\uFFFD') || (!options.trusted && containsCredential(path)) ||
         sanitize(path) !== path || !await readablePath(root, path)) continue
       if (options.protectLargeFiles && (await lstat(join(root, path))).size > largeFileLimit) {
         large.push(path)
-      } else if (await safeToCommit(root, path, sanitize)) include.push(path)
+      } else if (await safeToCommit(root, path, sanitize, options.trusted)) include.push(path)
     }
     await excludeFiles(gitDir, large)
     for (let i = 0; i < include.length; i += 64) await run('add', '--', ...include.slice(i, i + 64))

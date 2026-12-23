@@ -78,6 +78,13 @@
       "when": 1798015627299,
       "tag": "0010_auth_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798016169038,
+      "tag": "0011_trusted_projects",
+      "breakpoints": true
     }
   ]
 }
