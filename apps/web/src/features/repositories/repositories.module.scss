@@ -44,7 +44,7 @@
 }
 .trustDialog {
   position: fixed;
-  z-index: 70;
+  z-index: 100;
   left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(440px, 92vw);
   padding: 24px;
@@ -61,6 +61,7 @@
   button { min-height: 40px; padding: 8px 14px; border-radius: 11px; background: var(--wash); }
   button:last-child { background: var(--cta); color: var(--on); }
 }
+.overlay { position: fixed; inset: 0; z-index: 90; background: #10152566; backdrop-filter: blur(4px); }
 .history {
   margin-top: 30px; font-variant-numeric: tabular-nums;
   header, h2, li div { display: flex; gap: 8px; align-items: center }
