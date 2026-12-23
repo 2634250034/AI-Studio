@@ -30,20 +30,29 @@ const credential = /-----BEGIN [\w ]*PRIVATE KEY-----|gh[pousr]_[a-z0-9]{30,}|gi
 
 interface Entry { file: File; path: string }
 
-function selection(files: FileList, trusted = false) {
+function selectionEntries(entries: Entry[], trusted = false) {
   const items: Entry[] = []
   let size = 0
-  for (const file of files) {
+  for (const entry of entries) {
+    const file = entry.file
     const segments = (file.webkitRelativePath || file.name).split('/')
     if (!trusted && segments.some(part => blocked.test(part))) continue
-    const path = (file.webkitRelativePath ? segments.slice(1) : segments).join('/')
+    const path = entry.path
     size += file.size
     if (!trusted && (items.length >= 1000 || size > 50 * 1024 ** 2)) {
       return { items: [], skipped: 0, error: errors.UPLOAD_LIMIT }
     }
     items.push({ file, path })
   }
-  return { items, skipped: files.length - items.length, error: items.length ? '' : '没有可上传的文件。' }
+  return { items, skipped: entries.length - items.length, error: items.length ? '' : '没有可上传的文件。' }
+}
+
+function selection(files: FileList, trusted = false) {
+  const entries = Array.from(files, file => {
+    const segments = (file.webkitRelativePath || file.name).split('/')
+    return { file, path: (file.webkitRelativePath ? segments.slice(1) : segments).join('/') }
+  })
+  return selectionEntries(entries, trusted)
 }
 
 interface Props {
@@ -69,6 +78,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
   const [url, setUrl] = useState('')
   const [path, setPath] = useState('')
   const [files, setFiles] = useState<ReturnType<typeof selection>>({ items: [], error: '', skipped: 0 })
+  const [selectedEntries, setSelectedEntries] = useState<Entry[]>([])
   const folder = useRef<HTMLInputElement>(null)
   const multiple = useRef<HTMLInputElement>(null)
   const create = useMutation({
@@ -98,8 +108,10 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
   function pick(input: HTMLInputElement) {
     if (!input.files?.length) return
     create.reset()
-    const chosen = selection(input.files, trusted)
-    setFiles(chosen)
+    const chosen = selection(input.files, true)
+    setSelectedEntries(chosen.items)
+    setFiles(trusted ? chosen : selectionEntries(chosen.items, false))
+    if (!trusted) setTrustOpen(true)
     if (!name.trim() && chosen.items.length) {
       const first = chosen.items[0].file
       setName((first.webkitRelativePath.split('/')[0] || first.name).slice(0, 120))
@@ -137,9 +149,9 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
         <input hidden type="file" multiple ref={folder} aria-label="上传文件夹"
           {...{ webkitdirectory: '' }} onChange={e => pick(e.currentTarget)} />
         <input hidden type="file" multiple ref={multiple} aria-label="上传多个文件" onChange={e => pick(e.currentTarget)} />
-        <button type="button" disabled={create.isPending} onClick={() => trusted ? folder.current?.click() : (setPendingPicker('folder'), setTrustOpen(true))}>
+        <button type="button" disabled={create.isPending} onClick={() => { setPendingPicker('folder'); folder.current?.click() }}>
           <FolderUp size={18} />选择文件夹</button>
-        <button type="button" disabled={create.isPending} onClick={() => trusted ? multiple.current?.click() : (setPendingPicker('files'), setTrustOpen(true))}>
+        <button type="button" disabled={create.isPending} onClick={() => { setPendingPicker('files'); multiple.current?.click() }}>
           <FileUp size={18} />选择文件</button>
       </div>
       <p>{trusted ? '信任项目模式：保留完整目录结构，包括隐藏文件、密钥、Token、SSH 和配置文件。内容会保存到本机项目目录。' : '安全模式会排除隐藏文件、Git 历史、依赖目录和常见凭据文件。'}</p>
@@ -183,13 +195,20 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
         {create.isPending ? '导入中…' : mode === 'clone' ? '克隆并创建' : mode === 'upload' ? '上传并创建' : '关联并创建'}
       </button>
     </footer>
-    <Dialog.Root open={trustOpen} onOpenChange={setTrustOpen}>
+    <Dialog.Root open={trustOpen} onOpenChange={value => {
+      setTrustOpen(value)
+      if (!value && !trusted && selectedEntries.length) setFiles(selectionEntries(selectedEntries, false))
+    }}>
       <Dialog.Portal>
         <Dialog.Overlay className={s.overlay} />
         <Dialog.Content className={s.trustDialog} aria-describedby={undefined}>
           <Dialog.Title>信任这个项目并上传完整文件？</Dialog.Title>
           <Dialog.Description>信任模式会允许上传和后续 AI 工具读取项目中的密钥、Token、SSH、隐藏文件和配置文件。仅对你完全信任的项目使用。</Dialog.Description>
-          <label><input type="checkbox" checked={trusted} onChange={event => setTrusted(event.target.checked)} />我确认这是可信项目</label>
+          <label><input type="checkbox" checked={trusted} onChange={event => {
+            const value = event.target.checked
+            setTrusted(value)
+            if (selectedEntries.length) setFiles(selectionEntries(selectedEntries, value))
+          }} />我确认这是可信项目</label>
           <div><Dialog.Close>取消</Dialog.Close><button type="button" disabled={!trusted} onClick={() => {
             setTrustOpen(false)
             if (pendingPicker === 'folder') folder.current?.click()
