@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { FileChange, StudioError, type FileSnapshot, type SpanRef, type Store } from '@studio/shared'
 import { structuredPatch, formatPatch } from 'diff'
 import { z } from 'zod'
-import { containsCredential, isAllowedPath } from '../repositories/files'
+import { containsCredential, isAllowedPath, previewLimit, textIssue } from '../repositories/files'
 
 export const filePath = z.string().min(1).max(4096)
 const version = z.string().regex(/^[0-9a-f]{64}$/)
@@ -33,12 +33,15 @@ export function verifyPath(workspace: Workspace, path: string) {
   }
 }
 
+export function rejectContent(kind: string): never {
+  if (kind === 'protected') throw new StudioError('FILE_SENSITIVE')
+  if (kind === 'large') throw new StudioError('FILE_TOO_LARGE')
+  throw new StudioError('FILE_BINARY')
+}
+
 function checkText({ sanitize }: Workspace, text: string) {
-  if (Buffer.from(text).toString('utf8') !== text || /[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(text) ||
-      Buffer.byteLength(text) > 512 * 1024 || containsCredential(text) ||
-      sanitize(text) !== text || sanitize('source ' + text) !== 'source ' + text) {
-    throw new StudioError('FILE_FORBIDDEN')
-  }
+  const issue = textIssue(text, sanitize)
+  if (issue) rejectContent(issue)
 }
 
 export function difference({ path, before, after }: Pick<FileSnapshot, 'path' | 'before' | 'after'>) {
@@ -59,7 +62,8 @@ export function difference({ path, before, after }: Pick<FileSnapshot, 'path' | 
 function readCurrent(target: string) {
   const stat = lstatSync(target, { throwIfNoEntry: false })
   if (!stat) return null
-  if (realpathSync(target) !== target || !stat.isFile() || stat.nlink !== 1 || stat.size > 512 * 1024) {
+  if (stat.size > previewLimit) rejectContent('large')
+  if (realpathSync(target) !== target || !stat.isFile() || stat.nlink !== 1) {
     throw new StudioError('FILE_FORBIDDEN')
   }
   const fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -77,7 +81,7 @@ function readCurrent(target: string) {
     if (size !== stat.size) throw new StudioError('VERSION_CONFLICT')
     const bytes = buffer.subarray(0, size)
     const text = bytes.toString('utf8')
-    if (!Buffer.from(text).equals(bytes)) throw new StudioError('FILE_FORBIDDEN')
+    if (!Buffer.from(text).equals(bytes)) rejectContent('binary')
     return { stat, text }
   } finally { closeSync(fd) }
 }
@@ -101,7 +105,10 @@ export function applyEdit(workspace: Workspace, input: Edit, span: SpanRef, sign
   const before = original?.text ?? null
   if (before !== null) checkText(workspace, before)
   const beforeVersion = before === null ? null : digest(before)
-  if ('version' in input ? beforeVersion !== input.version : original !== null) throw new StudioError('VERSION_CONFLICT')
+  if ('version' in input) {
+    if (!original) throw new StudioError('FILE_NOT_FOUND')
+    if (beforeVersion !== input.version) throw new StudioError('VERSION_CONFLICT')
+  } else if (original) throw new StudioError('FILE_EXISTS')
   const after = 'text' in input ? input.text : 'oldText' in input ? replaceOnce(before!, input.oldText, input.newText) : null
   if (after !== null) checkText(workspace, after)
   const { added, removed } = difference({ path, before, after })

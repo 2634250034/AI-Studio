@@ -78,3 +78,37 @@ it('withholds unresolved fields and credential fragments on interruption', () =>
   expect(partial('正文 ' + cfg.API_KEY.slice(0, 10))).toBe('正文 [REDACTED]')
   expect(partial('普通 Token 和 [链接](url) {')).toBe('普通 Token 和 [链接](url) {')
 })
+
+it.each([
+  'const token = useSession()',
+  'const token = uni.getStorageSync("token")',
+  "const accessToken = localStorage.getItem('access_token') || ''",
+  'const headers = { token: token, Authorization: token }',
+  'const apiKey = process.env.SERVICE_KEY',
+  'const api_url = "http://127.0.0.1:8080/api"',
+  "if (token === null) return",
+])('keeps code references intact in file results, review payloads and nested requests: %s', source => {
+  const result = { text: source, oldText: source, request: JSON.stringify({ content: source }) }
+  expect(sanitize(result)).toEqual(result)
+  expect(sanitize('source ' + source)).toBe('source ' + source)
+})
+
+it.each([
+  'const token = "hidden-value"',
+  "const token = 'hidden-value'",
+  'token: hiddenValue',
+  'const token = load("hidden-value")',
+  'const token = getToken() + "hidden-value"',
+  'const api_url = "https://hidden-value@example.invalid"',
+  'const api_url = "https://example.invalid?key=hidden-value"',
+  'api_key = hidden-value',
+  'Authorization: Bearer hidden-value',
+  '{"token":"hidden-value"}'
+])('retains redaction of literals and ambiguous expressions %#', text => {
+  expect(sanitize(text)).not.toContain('hidden')
+})
+
+it('never exempts configured private values or real JSON credential fields', () => {
+  expect(sanitize('const api_url = "' + cfg.API_URL + '"')).not.toContain(cfg.API_URL)
+  expect(sanitize({ token: 'token', apiKey: 'useSession()' })).toEqual({ token: '[REDACTED]', apiKey: '[REDACTED]' })
+})

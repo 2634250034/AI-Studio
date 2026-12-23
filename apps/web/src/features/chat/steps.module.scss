@@ -11,6 +11,7 @@
     gap: 4px;
     padding: 5px 0;
     svg { transform: translateY(2px); color: var(--blue) }
+    &[data-error=true] .detail { grid-row: 2; grid-column: 2 / -1; overflow-wrap: anywhere; }
     &[data-error=true] svg, &[data-error=true] .detail { color: var(--danger) }
     &:not(:last-child)::after {
       content: '';

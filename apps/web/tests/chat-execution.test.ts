@@ -140,3 +140,17 @@ it('shows the exact target and literal old/new text before approving a project e
   expect(html).toContain('&lt;h1&gt;after')
   expect(html).not.toContain('<h1>')
 })
+
+it('distinguishes sensitive file protection from OS access errors live and in history', () => {
+  const live = advance({ steps: [] }, {
+    seq: 2, traceId: 't', name: 'read_file', type: 'tool.end', callId: 'read', source: 'builtin',
+    isError: true, errorCode: 'FILE_SENSITIVE'
+  })
+  expect(live.steps[0].detail).toContain('敏感信息保护')
+  const history = traceExecution({ spans: [
+    { kind: 'ToolCall', status: 'failed', code: 'FILE_ACCESS_DENIED', data: { source: 'builtin', name: 'read_file' } },
+    { kind: 'ToolCall', status: 'failed', code: 'FILE_SENSITIVE', data: { source: 'builtin', name: 'read_file' } }
+  ] } as unknown as Trace)
+  expect(history.steps[0].detail).toContain('本机文件')
+  expect(history.steps[1].detail).toBe(live.steps[0].detail)
+})

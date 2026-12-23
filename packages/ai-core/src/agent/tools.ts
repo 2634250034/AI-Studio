@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { FileChange, StudioError, type Message, type RunInput, type SpanData, type SpanRef,
+import { FileChange, fileErrorMessage, StudioError, type Message, type RunInput, type SpanData, type SpanRef,
   type Tool, type ToolCall, type Tracer } from '@studio/shared'
 import type { RequestReview } from './reviews'
 import { failure, interruptible } from './control'
@@ -28,6 +28,7 @@ export function createToolset(tools: Tool[]) {
     const span = await tracer.startSpan(parent, 'ToolCall', step, data)
     const message = { id: randomUUID(), role: 'tool', callId } as const
     let paths: string[] = []
+    let errorCode: string | undefined
     try {
       if (!tool) throw new StudioError('TOOL_FORBIDDEN')
       const input = tool.input.safeParse(call.arguments)
@@ -60,11 +61,13 @@ export function createToolset(tools: Tool[]) {
     } catch (error) {
       const outcome = failure(error instanceof StudioError ? error : new StudioError('TOOL_ERROR'), signal)
       data.isError = true
+      const hint = tool?.access && fileErrorMessage(outcome.code)
+      if (hint) errorCode = outcome.code
       await span.finish(outcome, data)
       signal.throwIfAborted()
-      return { ...message, result: { code: outcome.code, paths }, isError: true }
+      return { ...message, result: { code: outcome.code, paths, ...(hint && { hint }) }, isError: true }
     } finally {
-      emit({ ...event, type: 'tool.end', isError: data.isError, durationMs: Math.max(0, Date.now() - started) })
+      emit({ ...event, type: 'tool.end', isError: data.isError, errorCode, durationMs: Math.max(0, Date.now() - started) })
     }
   }
   return { index, invoke }

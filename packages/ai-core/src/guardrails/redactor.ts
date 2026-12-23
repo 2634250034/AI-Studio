@@ -2,7 +2,28 @@ import type { RuntimeConfig } from '@studio/config'
 
 const mask = '[REDACTED]'
 const field = /^(?:x[-_])?(?:api[-_]?(?:key|url)|authorization|cookie|set-cookie|password(?:hash)?|client[-_]?secret|secret|(?:access|refresh)[-_]?token|token)$/i
-const assignment = /((?:api[-_]?(?:key|url)|authorization|cookie|password(?:hash)?|client[-_]?secret|secret|token)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|(?:Bearer\s+)?[^\s,}]+)/gi
+const assignment = /((?:api[-_]?(?:key|url)|authorization|cookie|password(?:hash)?|client[-_]?secret|secret|token)["']?[ \t]*(?::|=(?!=|>))\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60|[^\r\n,;}]+)/gi
+
+// Recognize complete source expressions, never arbitrary unquoted words or
+// quoted credentials. Structured JSON fields and configured secrets are
+// protected separately, before these exceptions can apply.
+const reference = /^(?:token|accessToken|refreshToken|(?:process\.env|import\.meta\.env)\.[a-zA-Z_$][\w$]*|(?:await\s+)?(?:[a-zA-Z_$][\w$]*\.)*[a-zA-Z_$][\w$]*\(\s*\))$/
+const storage = /^(?:uni|wx|Taro|localStorage|sessionStorage)\.(?:getStorageSync|getItem)\(\s*(['"])[\w.-]{1,128}\1\s*\)(?:\s*(?:\|\||\?\?)\s*(?:''|""))?$/
+
+function businessUrl(key: string, value: string, prefix: string) {
+  if (!/^api[-_]?url/i.test(key) || !/\b(?:const|let|var)\s+$/.test(prefix) ||
+      !/^(['"])https?:\/\/[^'"\\\s?#@]+\1$/i.test(value)) return false
+  return URL.canParse(value.slice(1, -1))
+}
+
+export function redactAssignments(text: string) {
+  return text.replace(assignment, (match, key: string, raw: string, offset: number) => {
+    const value = raw.trim()
+    if (reference.test(value) || storage.test(value) ||
+        businessUrl(key, value, text.slice(Math.max(0, offset - 32), offset))) return match
+    return key + '"' + mask + '"'
+  }).replace(/Bearer\s+[\w.+~/-]+=*/gi, 'Bearer ' + mask)
+}
 
 export function createRedactor(config: RuntimeConfig, privateTokens: string[] = []) {
   const secrets = [config.API_KEY, config.API_URL, ...privateTokens]
@@ -29,8 +50,7 @@ export function createRedactor(config: RuntimeConfig, privateTokens: string[] = 
 
   function scrubText(value: string) {
     for (const secret of literals) value = value.replaceAll(secret, mask)
-    return value.replace(assignment, '$1"' + mask + '"')
-      .replace(/Bearer\s+[\w.+~/-]+=*/gi, 'Bearer ' + mask)
+    return redactAssignments(value)
   }
 
   function walk(value: unknown, depth: number): unknown {

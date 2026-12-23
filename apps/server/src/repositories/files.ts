@@ -2,9 +2,11 @@ import { constants } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { redactAssignments } from '@studio/ai-core'
 import { IdParam, StudioError, type Store } from '@studio/shared'
 import { z } from 'zod'
 
+export const previewLimit = 512 * 1024
 const blocked = /^(?:node_modules|data|dist|coverage|logs|config(?:\..*)?\.json(?:[.~_-].*)?|id_(?:rsa|ecdsa|ed25519|dsa).*|credentials?.*|secrets?(?:\..*)?|.*\.(?:pem|key|p12|pfx|jks|keystore|env|db|sqlite\d?|log)(?:[.~-].*)?)$/i
 const unsafe = /[\\:\u0000-\u001f\u007f]/
 
@@ -21,7 +23,16 @@ export function isAllowedPath(relative: string): boolean {
 }
 
 export function containsCredential(text: string): boolean {
-  return /-----BEGIN [\w ]*PRIVATE KEY-----|gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{30,}|sk-[a-z0-9_-]{30,}|(?:api[_-]?key|client[_-]?secret|password|access[_-]?token)["']?\s*[:=]\s*["']?[^\s"'<,;]{8,}/i.test(text)
+  return /-----BEGIN [\w ]*PRIVATE KEY-----|gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{30,}|sk-[a-z0-9_-]{30,}/i.test(text)
+    || redactAssignments(text) !== text
+}
+
+// Inspect both raw source and structured text so duplicate JSON keys cannot hide a credential.
+export function textIssue(text: string, sanitize: Options['sanitize']) {
+  if (Buffer.byteLength(text) > previewLimit) return 'large'
+  if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(text) || Buffer.from(text).toString('utf8') !== text) return 'binary'
+  const raw = 'source ' + text
+  if (containsCredential(text) || sanitize(raw) !== raw || sanitize(text) !== text) return 'protected'
 }
 
 export async function locate(root: string, relative: string) {
@@ -42,7 +53,6 @@ export async function readablePath(root: string, relative: string): Promise<bool
   }
 }
 
-const previewLimit = 512 * 1024
 const pageSize = 150
 const order = new Intl.Collator('zh-CN', { numeric: true })
 const fileQuery = z.strictObject({ path: z.string().min(1).max(4096) })
@@ -105,10 +115,8 @@ export async function content(root: string, path: string, sanitize: Options['san
     } catch {
       return { kind: 'binary', size }
     }
-    if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(text)) return { kind: 'binary', size }
-    // Check raw text as well as structured JSON so duplicate field names cannot mask configured secrets.
-    const raw = 'source ' + text
-    if (containsCredential(text) || sanitize(raw) !== raw || sanitize(text) !== text) return { kind: 'protected' }
+    const issue = textIssue(text, sanitize)
+    if (issue) return issue === 'protected' ? { kind: issue } : { kind: issue, size }
     return { kind: 'text', size, text }
   } finally {
     await handle.close()

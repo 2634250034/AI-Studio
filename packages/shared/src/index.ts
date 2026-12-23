@@ -220,7 +220,7 @@ export class StudioError extends Error {
 export type AgentEvent = { traceId: string } & (
   | { type: 'trace.start' | 'trace.end' }
   | { type: 'message.delta'; text: string; requestId?: string }
-  | { type: 'tool.start' | 'tool.end'; name: string; callId: string; source?: ToolSource; isError?: boolean; durationMs?: number }
+  | { type: 'tool.start' | 'tool.end'; name: string; callId: string; source?: ToolSource; isError?: boolean; errorCode?: string; durationMs?: number }
   | { type: 'context.updated'; requestId: string; durationMs: number; attempt: number; effort: Effort; used: number; limit: number; model: string }
   | { type: 'skill.activated'; name: string }
   | { type: 'review.requested'; requestId: string; callId: string; name: string; source: ToolSource; arguments: Json }

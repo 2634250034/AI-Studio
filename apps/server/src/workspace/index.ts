@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { RuntimeConfig } from '@studio/config'
 import { FileChange, StudioError, type SpanRef, type Tool } from '@studio/shared'
 import { content, list } from '../repositories/files'
-import { applyEdit, create, difference, digest, filePath, patch, remove, verifyPath, type Workspace } from './edits'
+import { applyEdit, create, difference, digest, filePath, patch, rejectContent, remove, verifyPath, type Workspace } from './edits'
 import { runCheck } from './checks'
 
 export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check']
@@ -83,7 +83,16 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
           workspace.verify()
           return result
         } catch (error) {
-          if (error instanceof StudioError) throw error
+          if (error instanceof StudioError) {
+            if (error.code === 'NOT_FOUND' && name !== 'get_diff') throw new StudioError('FILE_FORBIDDEN')
+            throw error
+          }
+          switch ((error as NodeJS.ErrnoException)?.code) {
+            case 'ENOENT': case 'ENOTDIR': throw new StudioError('FILE_NOT_FOUND')
+            case 'EPERM': case 'EACCES': case 'EROFS': throw new StudioError('FILE_ACCESS_DENIED')
+            case 'ELOOP': throw new StudioError('FILE_FORBIDDEN')
+            case 'EEXIST': throw new StudioError('FILE_EXISTS')
+          }
           throw new StudioError('WORKSPACE_OPERATION_FAILED')
         }
       }
@@ -100,7 +109,7 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
         path: filePath, version: z.string(), text: z.string(), nextOffset: z.int().nullable()
       }), async ({ path, offset }) => {
         const file = await content(root, path, sanitize)
-        if (file.kind !== 'text' || file.text === undefined) throw new StudioError('FILE_FORBIDDEN')
+        if (file.kind !== 'text' || file.text === undefined) rejectContent(file.kind)
         let end = Math.min(offset + 12000, file.text.length)
         if (end < file.text.length && /[\uD800-\uDBFF]/.test(file.text[end - 1])) end--
         return { path, version: digest(file.text), text: file.text.slice(offset, end), nextOffset: end < file.text.length ? end : null }

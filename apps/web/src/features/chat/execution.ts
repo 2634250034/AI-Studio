@@ -1,4 +1,4 @@
-import type { Effort, ToolSource, Trace } from '@studio/shared'
+import { fileErrorMessage, type Effort, type ToolSource, type Trace } from '@studio/shared'
 import { inspect } from '../debug/inspect'
 import type { ChatEvent } from './stream'
 
@@ -78,7 +78,7 @@ export function advance(state: Execution, event: ChatEvent): Execution {
       const step: Step = {
         kind: 'tool', text: toolNames[event.source] + ' · ' + event.name,
         durationMs: event.durationMs, callId: event.callId,
-        detail: event.isError ? '未完成' : '已完成', failed: event.isError
+        detail: event.isError ? fileErrorMessage(event.errorCode) ?? '未完成' : '已完成', failed: event.isError
       }
       return index < 0 ? next(step) : { ...state, steps: state.steps.map((s, i) => i === index ? step : s) }
     }
@@ -116,7 +116,8 @@ export function traceExecution(trace: Trace): Execution {
     } else if (span.kind === 'ToolCall') {
       const { name, source, decision } = span.data ?? {}
       const title = source ? toolNames[source] : '工具'
-      const detail = decision === 'rejected' ? '已拒绝' : failed ? '未完成'
+      const issue = failed && source === 'builtin' ? fileErrorMessage(span.code) : undefined
+      const detail = decision === 'rejected' ? '已拒绝' : failed ? issue ?? '未完成'
         : span.status === 'running' ? '执行中' : decision === 'approved' ? '已批准并完成' : '已完成'
       steps.push({ kind: 'tool', text: title + ' · ' + (name ?? '详情已关闭'), detail, failed })
     }

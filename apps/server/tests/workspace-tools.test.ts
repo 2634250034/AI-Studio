@@ -173,3 +173,52 @@ it('returns only applied file summaries in SSE and history from an authorized pr
     expect(names.at(-1)).toEqual([])
   } finally { await app.close() }
 })
+
+it('reads, finds, edits and journals code that uses a token without storing credentials', async () => {
+  const file = 'src/request.ts'
+  const source = [
+    "const baseURL = 'http://example.invalid:8000/api'",
+    'const token = useSession()',
+    'const headers = { token: token }',
+    "const accessToken = uni.getStorageSync('access_token')"
+  ].join('\n')
+  writeFileSync(join(root, file), source)
+  const { traceId, outputs } = await run([
+    ['search_code', { query: 'useSession' }],
+    ['read_file', { path: file }],
+    ['apply_patch', { path: file, version: digest(source), oldText: 'example.invalid', newText: '127.0.0.1' }],
+    ['get_diff', {}]
+  ])
+  expect(outputs[0].result).toMatchObject({ matches: [{ path: file, line: 2 }] })
+  expect(outputs[1].result).toMatchObject({ text: source, version: digest(source) })
+  expect(outputs[2].isError).toBe(false)
+  const after = source.replace('example.invalid', '127.0.0.1')
+  expect(readFileSync(join(root, file), 'utf8')).toBe(after)
+  const [change] = store.fileChanges.list(traceId)
+  expect(store.fileChanges.snapshot(traceId, change.id)).toMatchObject({ before: source, after })
+  expect(outputs[3].result).toMatchObject({ diff: expect.stringContaining('token: token') })
+})
+
+it('explains why files are blocked without disclosing values or misreporting a permission failure', async () => {
+  const literal = 'hidden-test-value'
+  writeFileSync(join(root, 'inline.ts'), 'const token = "' + literal + '"')
+  writeFileSync(join(root, 'binary'), Buffer.from([0, 8]))
+  writeFileSync(join(root, 'large'), Buffer.alloc(512 * 1024 + 1))
+  const { outputs, events, traceId } = await run([
+    ['read_file', { path: 'inline.ts' }],
+    ['read_file', { path: 'missing.ts' }],
+    ['read_file', { path: '.env' }],
+    ['read_file', { path: 'large' }],
+    ['read_file', { path: 'binary' }],
+    ['apply_patch', { ...edit, newText: 'token = "private-example"' }],
+    ['apply_patch', { ...edit, version: digest('outdated') }]
+  ], 'auto')
+  const codes = ['FILE_SENSITIVE', 'FILE_NOT_FOUND', 'FILE_FORBIDDEN', 'FILE_TOO_LARGE',
+    'FILE_BINARY', 'FILE_SENSITIVE', 'VERSION_CONFLICT']
+  expect(outputs.map(m => m.result)).toMatchObject(codes.map(code => ({ code, hint: expect.any(String) })))
+  expect(events.flatMap(e => e.type === 'tool.end' ? [e.errorCode] : [])).toEqual(codes)
+  expect(JSON.stringify(outputs)).not.toContain(literal)
+  expect(JSON.stringify(events)).not.toContain(literal)
+  expect(readFileSync(join(root, path), 'utf8')).toBe(initial)
+  expect(store.fileChanges.list(traceId)).toEqual([])
+})

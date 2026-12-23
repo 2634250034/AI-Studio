@@ -1,6 +1,6 @@
 export { createProvider } from './providers'
 export { createRuntime } from './runtime'
-export { createRedactor } from './guardrails/redactor'
+export { createRedactor, redactAssignments } from './guardrails/redactor'
 export { generate, type ModelDependencies } from './agent/generate'
 export { createSkillRegistry, meetingVersion } from './skills'
 export { connectTools } from './tools'
