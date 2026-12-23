@@ -24,7 +24,7 @@
     padding: 6px 8px;
     border-radius: 16px;
     text-align: left;
-    &:hover { background: var(--hover); color: var(--ink) }
+    &:hover { color: var(--ink) }
   }
   p, .retry { font-size: 12px; padding: 8px; color: var(--faint) }
   .retry { color: var(--blue) }
@@ -63,9 +63,7 @@
   .item {
     padding-inline: 12px;
     border-radius: 99px;
-    background: color-mix(in srgb, var(--tile) 44%, transparent);
     margin-block: 3px;
-    &:hover { background: var(--tile) }
   }
 }
 @media (pointer: coarse) {

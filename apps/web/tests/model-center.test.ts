@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
-import type { ModelCenter } from '@studio/shared'
+import { modelBrand, type ModelCenter } from '@studio/shared'
 import { Account } from '../src/account'
 import { Workspace } from '../src/App'
 import { CatalogView } from '../src/features/models'
@@ -54,8 +54,23 @@ it('starts provider creation with four presets, custom API and a separate person
   expect(html).not.toContain('type="password"')
   for (const preset of ['openai', 'claude', 'gemini', 'deepseek'] as const) {
     const form = renderToStaticMarkup(h(AccountForm, { data, initial: preset, error: '', pending: false, save: () => {} }))
+    expect(form).toContain('/brands/' + preset + '.svg')
     expect(form).toContain('获取可用模型')
     expect(form).toContain('type="password"')
     expect(form).not.toContain('type="url"')
   }
+})
+
+it.each([
+  ['gpt-4o', 'openai'], ['o3-mini', 'openai'], ['anthropic/claude-sonnet-4-6', 'claude'],
+  ['models/Gemini-Flash', 'gemini'], ['deepseek-ai/DeepSeek-V3', 'deepseek'],
+  ['personal/account/gpt-test', 'openai'], ['custom-model', undefined], ['not-gpt-4', undefined]
+])('recognizes the model family without assuming the gateway protocol for %s', (model, brand) => {
+  expect(modelBrand(model)).toBe(brand)
+})
+
+it('preserves the actual preset icon for an account and model using custom names', () => {
+  const catalog: ModelCenter = { ...data, providers: [{ ...data.providers[0], preset: 'claude' }] }
+  const html = renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(CatalogView, { data: catalog })))
+  expect(html.match(/src="\/brands\/claude.svg"/g)).toHaveLength(2)
 })

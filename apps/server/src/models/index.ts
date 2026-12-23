@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { createProvider, createRedactor } from '@studio/ai-core'
 import { parseConfig, type RuntimeConfig } from '@studio/config'
-import { AccountInfo, Catalog, StudioError, type Bot, type ModelCenter, type ModelEntry, type Provider, type User } from '@studio/shared'
+import { AccountInfo, Catalog, modelBrand, StudioError, type Bot, type ModelCenter, type ModelEntry, type Provider, type User } from '@studio/shared'
 import { createConnections, type PersonalModel } from '../connections'
 import { discover, discovery, endpoints } from './presets'
 import { modelNetwork } from './network'
@@ -74,10 +74,15 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
       : models.find(m => m.name === center.defaultModel) ?? models.find(m => !('source' in m))
     return {
       main: main?.name ?? '',
-      modelOptions: models.map(m => ({
-        ...('source' in m ? { source: m.source, displayName: m.displayName } : {}),
-        name: m.name, windowTokens: m.windowTokens, efforts: ['default' as const, ...m.efforts]
-      }))
+      modelOptions: models.map(m => {
+        const brand = 'source' in m ? (m.source === 'chatgpt' ? 'openai' as const : 'gemini' as const)
+          : center.providers.find(p => p.id === m.providerId)?.preset ?? modelBrand(m.modelId)
+        return {
+          ...('source' in m ? { source: m.source, displayName: m.displayName } : {}),
+          ...(brand && { brand }),
+          name: m.name, windowTokens: m.windowTokens, efforts: ['default' as const, ...m.efforts]
+        }
+      })
     }
   }
 

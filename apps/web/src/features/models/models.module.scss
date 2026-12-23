@@ -38,13 +38,12 @@
 .presetList button, .shortcuts button {
   display: flex; gap: 12px; align-items: center; text-align: left;
 }
+.signin h3, .page .accountName { display: flex; align-items: center; gap: 9px }
 .accountButton { width: 100%; padding-bottom: 18px; &:hover strong { color: var(--blue) } }
 .logo {
   width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 14px;
-  background: light-dark(#e4edff,#23395a); color: var(--blue); font-size: 18px; font-weight: 600;
-  &[data-brand=openai] { background: light-dark(#e0f6ee, #183e36); color: light-dark(#10775d, #84ebc7) }
-  &[data-brand=claude] { background: light-dark(#fff0e8, #482f27); color: light-dark(#b94f20,#ffb99c) }
-  &[data-brand=gemini] { background: light-dark(#eeebff, #372f5c); color: light-dark(#6956cb, #bdafff) }
+  background: var(--wash); color: var(--ink);
+  img { max-width: 64%; max-height: 64% }
 }
 .connectionActions {
   border-top: 1px solid var(--edge); padding-top: 12px; gap: 14px; flex-wrap: wrap;

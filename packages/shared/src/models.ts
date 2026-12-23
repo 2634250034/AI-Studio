@@ -4,6 +4,16 @@ import type { User } from './collaboration'
 const label = z.string().trim().min(1).max(256).refine(s => !/[\u0000-\u001f]/.test(s))
 export const ApiPreset = z.enum(['openai', 'claude', 'gemini', 'deepseek'])
 export type ApiPreset = z.infer<typeof ApiPreset>
+// OpenAI-compatible gateways can route other vendors. Match actual model IDs, never the wire protocol.
+export function modelBrand(name: string): ApiPreset | undefined {
+  const id = name.trim().toLowerCase().split('/').at(-1) ?? ''
+  if (/^(claude|anthropic)(?:[-_. :]|$)/.test(id)) return 'claude'
+  if (/^gemini(?:[-_. :]|$)/.test(id)) return 'gemini'
+  if (/^deepseek(?:[-_. :]|$)/.test(id)) return 'deepseek'
+  if (/^(openai|chatgpt|gpt|codex|o[1-9])(?:[-_. :]|$)/.test(id)) return 'openai'
+  return undefined
+}
+
 const providerId = z.union([z.uuid(), z.literal('system')])
 export const AccountInfo = z.strictObject({
   preset: ApiPreset.optional(), id: z.uuid(), name: label, protocol: z.enum(['openai', 'anthropic']), enabled: z.boolean()

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, KeyRound, Settings2 } from 'lucide-react'
 import type { ApiPreset } from '@studio/shared'
+import { ModelIcon } from '../../components/ModelIcon'
 import s from './models.module.scss'
 
 export const presets = {
@@ -20,7 +21,7 @@ export function Presets({ choose }: { choose(value: Choice): void }) {
     <input type="search" placeholder="搜索供应商" aria-label="搜索供应商" value={filter} onChange={e => setFilter(e.target.value)} />
     <a className={s.route} href="/connections"><KeyRound size={19} /><span>账号登录<small>ChatGPT 套餐 · Google 授权</small></span><ChevronRight size={16} /></a>
     <div className={s.presetList}>{list.map(key => <button type="button" key={key} onClick={() => choose(key)}>
-      <span className={s.logo} data-brand={key}>{presets[key].name[0]}</span>
+      <span className={s.logo}><ModelIcon brand={key} size={24} /></span>
       <span>{presets[key].name}<small>{presets[key].hint}</small></span>
     </button>)}</div>
     <button type="button" className={s.route} onClick={() => choose('custom')}><Settings2 size={19} />

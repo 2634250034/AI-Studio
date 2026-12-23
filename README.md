@@ -107,6 +107,8 @@ pnpm start
 
 Bot 动物头像来自 [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc)，使用 [MIT 许可证](apps/web/public/animals/LICENSE.txt)，本地提供 PNG 资源。
 
+模型和账号标志取自 [Lobe Icons](https://github.com/lobehub/lobe-icons) 的静态 SVG 包（1.107.0），[许可声明](apps/web/public/brands/LICENSE.txt)随应用分发。品牌标志仅用于标识对应的服务商和模型。
+
 ## HTTP 接口
 
 以下路径相对于本机服务。开发时通过同源代理访问。工作区 API 要求登录会话。浏览器写操作需来自同源页面，除文件上传外请求体为 JSON。

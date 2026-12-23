@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, Boxes, ChevronLeft, Folder, MessageCircle, Plus, Search, Sparkles } from 'lucide-react'
+import { ArrowUpRight, ChevronLeft, Folder, MessageCircle, Plus, Search, Sparkles } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
 import type { Bot, BotDirectory, Project, WorkspaceInfo } from '@studio/shared'
+import { ModelIcon } from '../../components/ModelIcon'
 import { api } from '../../api'
 import { useWorkspace } from '../../workspace'
 import { useProjects } from '../../components/Library'
@@ -21,7 +22,8 @@ function BotCard({ bot, projects, info }: { bot: Bot; projects: Project[]; info:
   const project = permitted.find(p => p.id === (choice || projectId)) ?? permitted[0]
   const available = bot.models.filter(name => models.includes(name))
   const model = available.includes(bot.defaultModel) ? bot.defaultModel : models.find(m => available.includes(m))
-  const display = info.modelOptions.find(m => m.name === model)?.displayName ?? model
+  const option = info.modelOptions.find(m => m.name === model)
+  const display = option?.displayName ?? model
   const reason = !bot.enabled ? '已停用' : !project ? '未分配项目' : !model ? '无授权模型' : ''
   function start() {
     if (!project || reason) return
@@ -35,7 +37,7 @@ function BotCard({ bot, projects, info }: { bot: Bot; projects: Project[]; info:
       <ArrowUpRight size={17} />
     </Link>
     <p className={s.duties} title={bot.duties}>{bot.duties}</p>
-    <div className={s.stats}><Boxes size={15} /><span title={display}>{display ?? '暂无模型'}</span>
+    <div className={s.stats}><ModelIcon brand={option?.brand} size={16} /><span title={display}>{display ?? '暂无模型'}</span>
       <Sparkles size={14} />{bot.skills.length} Skill</div>
     <div className={s.launch}>
       {project && <label><Folder size={14} /><select aria-label={bot.name + ' 的项目'}

@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { AccountInfo, ModelEntry, type ModelCenter } from '@studio/shared'
+import { ModelIcon } from '../../components/ModelIcon'
 import { api } from '../../api'
 import { Presets, presets, type Choice } from './Presets'
 import s from './models.module.scss'
@@ -70,7 +71,7 @@ export function AccountForm({ data, entry, save, pending, error, initial }: Form
     })
   }
   return <form onSubmit={submit} className={s.form} autoComplete="off">
-    <div className={s.toolbar}><strong>{vendor?.name ?? '自定义配置'}</strong>
+    <div className={s.toolbar}><strong className={s.identity}><ModelIcon brand={preset} size={21} />{vendor?.name ?? '自定义配置'}</strong>
       {!entry && <button type="button" disabled={fetching} onClick={() => {
         setModels([]); setModelId(''); setChoice(undefined); setInvalid('')
       }}>更换预设</button>}
@@ -155,7 +156,7 @@ export function ModelForm({ data, entry, providerId, save, pending, error }: For
     save(model.data)
   }
   return <form className={s.form} onSubmit={submit}>
-    <label>供应商<select name="providerId" value={account} disabled={fetching} onChange={event => {
+    <label><span className={s.identity}><ModelIcon brand={source?.preset} />供应商</span><select name="providerId" value={account} disabled={fetching} onChange={event => {
       setAccount(event.target.value)
       setAvailable([])
     }}>
