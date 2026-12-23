@@ -1,9 +1,10 @@
-import Fastify, { type FastifyRequest } from 'fastify'
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { registerInspector } from './workspace/inspector'
 import { workspaceNames } from './workspace'
+import { GenerationManager } from './tasks/manager'
 import { registerBots } from './bots'
 import { createModelCenter } from './models'
 import { registerAuth } from './auth'
@@ -17,7 +18,7 @@ import { connectTools, createProvider, createSkillRegistry } from '@studio/ai-co
 import type { RuntimeConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
 import { ChatInput, CreateConversation, ConversationPage, HistoryPage, IdParam, StudioError,
-  type AgentEvent, type Provider, type Tool, type Role, type WorkspaceInfo } from '@studio/shared'
+  type AgentEvent, type Provider, type Tool, type Role, type Store, type WorkspaceInfo } from '@studio/shared'
 import { registerProjects } from './projects'
 import { createQuotaReader } from './quota'
 import { z, ZodError } from 'zod'
@@ -66,12 +67,12 @@ export function createServer({ config, database, configRoot, provider, tools = [
   const store = openDatabase(database, { details: config.trace.enabled, sanitize })
   const dependencies = { config, store, provider: provider ?? createProvider(config), skills }
   const { scope, stop, close } = createScopes(dependencies, database, tools, sanitize, models, !preview)
-  const active = new Set<AbortController>()
+  const taskManager = new GenerationManager()
   const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
   const publicOrigin = config.auth?.publicOrigin
   app.addHook('preClose', async () => {
     stop()
-    for (const request of active) request.abort()
+    taskManager.close()
   })
   app.addHook('onClose', async () => {
     close()
@@ -117,7 +118,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
         UNAUTHORIZED: 401, FORBIDDEN: 403, INVALID_STAGE: 400, STAGE_CONFLICT: 409, OWNER_REQUIRED: 409,
         INVALID_GITHUB_URL: 400, PREVIEW_CLONE_DISABLED: 403, IMPORT_TIMEOUT: 504, GITHUB_CLONE_FAILED: 502,
         INVALID_UPLOAD: 400, UPLOAD_LIMIT: 413, IMPORT_FAILED: 500, GIT_HISTORY_FAILED: 502, IMPORT_BUSY: 429,
-        CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
+        CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, TASK_INTERRUPTED: 409, SERVER_RESTARTED: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
         INVALID_PROJECT_PATH: 400, PROJECT_EXISTS: 409, BINDING_LOCKED: 409, INVALID_BINDING: 400,
         PROJECT_REQUIRED: 409, INVALID_MODEL: 400, INVALID_EFFORT: 400, REVIEW_EXPIRED: 409,
         SKILL_FORBIDDEN: 403, AGENT_TIMEOUT: 504, CONTEXT_OVERFLOW: 413, AGENT_CANCELLED: 503
@@ -207,6 +208,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
       conversationId: id, role, ...store.getBinding(id), messages: rows.slice(0, limit),
       nextAfter: rows.length > limit ? rows[limit - 1].seq : null,
       traces: store.listTraces(id)
+      ,tasks: store.tasks.list(id)
     }
   })
   app.get('/api/traces/:id/files', async req => {
@@ -220,33 +222,21 @@ export function createServer({ config, database, configRoot, provider, tools = [
     if (!trace) throw new StudioError('NOT_FOUND')
     return sanitize(trace)
   })
-  app.post('/api/chat', async (req, reply) => {
-    const input = ChatInput.parse(req.body)
-    const { runtime } = scope(req)
-    const controller = new AbortController()
-    active.add(controller)
+  function taskStream(req: FastifyRequest, reply: FastifyReply, store: Store, taskId: string) {
     const raw = reply.raw
     const buffer = stream()
-    let traceId: string | undefined
     let ended = false
-    let seq = 0
     let requestId: string | undefined
+    let outSeq = 0
+    let unsubscribe = () => {}
     function write(event: AgentEvent) {
       if (raw.destroyed || raw.writableEnded || ended) return
-      const json = JSON.stringify({ ...sanitize(event), seq: ++seq, atMs: Date.now() })
+      const json = JSON.stringify({ ...sanitize(event), seq: ++outSeq, atMs: Date.now() })
       raw.write('event: ' + event.type + '\ndata: ' + json + '\n\n')
-      if (raw.writableLength > 1024 * 1024) controller.abort()
     }
-    function emit(event: AgentEvent) {
-      if (event.type === 'trace.start') {
-        traceId = event.traceId
-        reply.hijack()
-        raw.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'
-        })
-        app.log.info({ traceId, event: event.type })
-      }
+    function emit(event: AgentEvent | null, seq: number) {
+      if (!event) { buffer.close(); if (!raw.destroyed) raw.end(); unsubscribe(); return }
+      if (event.type === 'trace.start') requestId = event.traceId
       if (event.type === 'context.updated') requestId = event.requestId
       if (event.type === 'message.delta') {
         const text = buffer.push(event.text)
@@ -258,24 +248,33 @@ export function createServer({ config, database, configRoot, provider, tools = [
         const tail = buffer.finish(event.type === 'error')
         if (tail) write({ type: 'message.delta', traceId: event.traceId, requestId, text: tail })
       }
-      if (terminal) {
-        app.log.info({ traceId, event: event.type })
-      }
       write(event)
-      ended = event.type === 'trace.end' || event.type === 'error'
+      ended = terminal
+      if (terminal) { buffer.close(); if (!raw.destroyed) raw.end(); unsubscribe() }
     }
-
-    raw.once('close', () => { if (!raw.writableFinished) controller.abort() })
-    try {
-      await runtime.run({ ...input, signal: controller.signal, emit })
-    } catch (error) {
-      if (!traceId) throw error
-      if (!ended) emit({ type: 'error', traceId, code: 'INTERNAL_ERROR' })
-    } finally {
-      buffer.close()
-      active.delete(controller)
-      if (traceId && !raw.destroyed) raw.end()
-    }
+    reply.hijack()
+    raw.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
+    try { unsubscribe = taskManager.subscribe(store, taskId, emit) }
+    catch (error) { if (!raw.writableEnded) reply.raw.end(); throw error }
+    raw.once('close', () => { unsubscribe(); buffer.close() })
+  }
+  app.get('/api/tasks/:id', async req => {
+    const { id } = IdParam.parse(req.params)
+    const task = taskManager.get(scope(req).workspace, id)
+    if (!task) throw new StudioError('NOT_FOUND')
+    return task
+  })
+  app.get('/api/tasks/:id/events', async (req, reply) => {
+    const { id } = IdParam.parse(req.params)
+    return taskStream(req, reply, scope(req).workspace, id)
+  })
+  app.post('/api/chat', async (req, reply) => {
+    const input = ChatInput.parse(req.body)
+    const current = scope(req)
+    current.runtime.validate(input)
+    const task = taskManager.start(current.runtime, current.workspace, input)
+    reply.header('X-Task-Id', task.taskId)
+    return taskStream(req, reply, current.workspace, task.taskId)
   })
   return app
 }

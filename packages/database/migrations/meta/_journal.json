@@ -57,6 +57,13 @@
       "when": 1798011252506,
       "tag": "0007_file_undo",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798012316050,
+      "tag": "0008_generation_tasks",
+      "breakpoints": true
     }
   ]
 }

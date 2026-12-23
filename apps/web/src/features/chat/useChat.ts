@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import type { Role } from '@studio/shared'
+import type { GenerationTaskSummary, Role } from '@studio/shared'
 import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
 import { workspaceUrl } from '../workspace/routes'
@@ -36,10 +36,12 @@ interface LiveTurn extends Turn {
   botId?: string
   id?: string
   execution: Execution
+  taskId?: string
 }
 interface Job {
   id?: string
   controller: AbortController
+  taskId?: string
 }
 
 export function useChat() {
@@ -114,6 +116,36 @@ export function useChat() {
       }
     }
   }, [id, location.state, navigate, setSkill])
+
+  async function resumeTask(task: GenerationTaskSummary) {
+    if (!id || job.current || task.status !== 'running') return
+    const active: Job = { id, taskId: task.taskId, controller: new AbortController() }
+    job.current = active
+    const { signal } = active.controller
+    setLive({ id, question: task.text, answer: '', status: 'running', taskId: task.taskId, execution: { steps: [], startedAt: Date.now() } })
+    try {
+      const response = await fetch('/api/tasks/' + encodeURIComponent(task.taskId) + '/events', { headers: { Accept: 'text/event-stream' }, signal })
+      if (!response.ok || !response.body) throw new Error('TASK_STREAM_FAILED')
+      await readChatStream(response.body, event => {
+        if (job.current !== active || signal.aborted) return
+        if (event.type === 'message.delta') setLive(old => old && { ...old, answer: old.answer + event.text })
+        else if (event.type === 'trace.start') setLive(old => old && { ...old, traceId: event.traceId })
+        else if (event.type === 'file.changed') setLive(old => old && { ...old, changes: [...(old.changes ?? []), event.change] })
+        else if (event.type === 'error') setNotice(messages[event.code] ?? '生成失败，请查看本轮详情。')
+        else setLive(old => old && { ...old, execution: advance(old.execution, event) })
+      })
+      await client.invalidateQueries({ queryKey: ['chat', id] })
+    } catch {
+      if (!signal.aborted) setNotice('页面已重新连接，后台任务仍在继续。')
+    } finally {
+      if (job.current === active) { job.current = null; setLive(null) }
+    }
+  }
+
+  useEffect(() => {
+    const task = history.data?.tasks.find(item => item.status === 'running' || item.status === 'queued')
+    if (task) void resumeTask(task)
+  }, [history.data?.tasks.map(item => item.taskId + item.status).join('|'), id])
 
   function changeBot(botId: string) {
     if (!settings.project || (settings.botId ?? '') === botId) return
@@ -203,6 +235,8 @@ export function useChat() {
           effort: settings.effort, review: settings.review
         }), signal
       })
+      active.taskId = response.headers.get('X-Task-Id') ?? undefined
+      setLive(old => old && { ...old, taskId: active.taskId })
       if (response.status === 401) window.dispatchEvent(new Event('studio:unauthorized'))
       if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
         const info = await response.json().catch(() => null)

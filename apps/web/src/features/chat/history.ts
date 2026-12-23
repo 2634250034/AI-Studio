@@ -1,4 +1,4 @@
-import type { FileChange, Role, Row, Status } from '@studio/shared'
+import type { FileChange, GenerationTaskSummary, Role, Row, Status } from '@studio/shared'
 import { api } from '../../api'
 
 type TraceIndex = { changes?: FileChange[]; userSeq: number; traceId: string; status: Status }
@@ -11,6 +11,7 @@ interface Page {
   messages: Row[]
   traces: TraceIndex[]
   nextAfter: number | null
+  tasks?: GenerationTaskSummary[]
 }
 
 export interface Turn {
@@ -44,7 +45,7 @@ export async function loadHistory(id: string, signal: AbortSignal) {
   for (;;) {
     const page = await api<Page>('/api/conversations/' + encodeURIComponent(id) + '?limit=100&after=' + after, { signal })
     rows.push(...page.messages)
-    if (page.nextAfter === null) return { role: page.role, botId: page.botId, mode: page.mode, projectId: page.projectId, turns: groupTurns(rows, page.traces) }
+    if (page.nextAfter === null) return { role: page.role, botId: page.botId, mode: page.mode, projectId: page.projectId, tasks: page.tasks ?? [], turns: groupTurns(rows, page.traces) }
     if (page.nextAfter <= after) throw new Error('INVALID_HISTORY')
     after = page.nextAfter
   }

@@ -20,10 +20,37 @@ export function createRuntime(dependencies: ModelDependencies & {
   const calibration = createCalibration()
   const busy = new Set<string>()
 
+  function validate({ conversationId, model: requested, effort = 'default', review, skill, text, followUp }: Pick<RunInput, 'conversationId' | 'model' | 'effort' | 'review' | 'skill' | 'text' | 'followUp'>) {
+    const role = store.getRole(conversationId)
+    if (!role) throw new StudioError('NOT_FOUND')
+    const binding = store.getBinding(conversationId)
+    if (!binding || binding.mode === 'legacy' || (binding.mode === 'project' && !binding.projectId)) {
+      throw new StudioError('PROJECT_REQUIRED')
+    }
+    const bot = binding.botId && binding.projectId ? store.bots.require(binding.botId, binding.projectId) : undefined
+    const target = dependencies.resolve?.(requested, bot) ?? dependencies
+    const model = requested ?? (bot && !dependencies.resolve ? bot.defaultModel : target.config.models.main)
+    if (bot && !bot.models.includes(model)) throw new StudioError('INVALID_MODEL')
+    const option = target.config.modelOptions.find(item => item.name === model)
+    if (!option) throw new StudioError('INVALID_MODEL')
+    if (!option.efforts.includes(effort)) throw new StudioError('INVALID_EFFORT')
+    const finalReview = review ?? (binding.mode === 'project' && dependencies.projectTools
+      ? dependencies.config.projectReviewDefault : dependencies.config.reviewDefault)
+    if (finalReview !== 'manual' && finalReview !== 'auto' && finalReview !== 'readonly') throw new StudioError('INVALID_REVIEW')
+    if (followUp) {
+      const last = store.listTraces(conversationId)[0]
+      if (!last || last.traceId !== followUp.traceId || last.status === 'running') throw new StudioError('VERSION_CONFLICT')
+      const question = store.history(conversationId, last.userSeq - 1, 1)[0]?.message
+      if (question?.role !== 'user' || (followUp.action === 'regenerate' && text !== question.text)) throw new StudioError('INVALID_INPUT')
+    }
+    skills.route(text, role, skill, bot?.skills)
+  }
+
   async function run({
     conversationId, text, skill, followUp, signal: client, emit,
     model: requested, effort = 'default', review
   }: RunInput) {
+    validate({ conversationId, model: requested, effort, review, skill, text, followUp })
     const role = store.getRole(conversationId)
     if (!role) throw new StudioError('NOT_FOUND')
     const binding = store.getBinding(conversationId)
@@ -129,5 +156,5 @@ export function createRuntime(dependencies: ModelDependencies & {
       busy.delete(conversationId)
     }
   }
-  return { run, review: reviews.review }
+  return { run, review: reviews.review, validate }
 }

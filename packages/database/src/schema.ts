@@ -260,3 +260,20 @@ export const fileChanges = sqliteTable('workspace_file_changes', {
   check('file_change_state', sql`${t.status} IN ('pending','applied','failed')`),
   check('file_change_kind', sql`${t.kind} IN ('create','modify','delete')`),
 ])
+
+export const generationTasks = sqliteTable('generation_tasks', {
+  taskId: text('task_id').primaryKey().notNull(),
+  conversationId: text('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
+  traceId: text('trace_id'),
+  status: text('status', { enum: ['queued', 'running', 'succeeded', 'failed', 'cancelled'] }).notNull(),
+  text: text('text').notNull(),
+  model: text('model').notNull(),
+  events: text('events', { mode: 'json' }).$type<import('@studio/shared').AgentEvent[]>().notNull(),
+  errorCode: text('error_code'),
+  startedAtMs: integer('started_at').notNull(),
+  updatedAtMs: integer('updated_at').notNull(),
+  endedAtMs: integer('ended_at'),
+}, t => [
+  index('tasks_by_conversation').on(t.conversationId, t.updatedAtMs),
+  check('task_status', sql`${t.status} IN ('queued','running','succeeded','failed','cancelled')`),
+])

@@ -186,6 +186,7 @@ export interface Store {
   meetings: import('./meetings').MeetingRepository
   tracer: Tracer
   fileChanges: import('./fileChanges').FileJournal
+  tasks: import('./tasks').TaskRepository
   close(): void
   createConversation(role: Role, binding?: Binding): string
   getBinding(id: string): Binding | null
@@ -258,3 +259,21 @@ export * from './collaboration'
 export * from './models'
 export * from './bots'
 export * from './projectOptions'
+export * from './tasks'
+
+export type GenerationTaskStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+export interface GenerationTaskSummary {
+  taskId: string
+  conversationId: string
+  traceId: string | null
+  status: GenerationTaskStatus
+  text: string
+  model: string
+  startedAtMs: number
+  updatedAtMs: number
+  endedAtMs: number | null
+  errorCode?: string
+}
+export interface GenerationTaskRecord extends GenerationTaskSummary {
+  events: AgentEvent[]
+}
