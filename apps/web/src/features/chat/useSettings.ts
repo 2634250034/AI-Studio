@@ -30,7 +30,7 @@ export function resolveSettings(input: SettingsInput) {
   const model = selection ?? (modelName.startsWith('personal/') ? undefined
     : models.find(m => m.name === (bot ? bot.defaultModel : info?.main)) ?? (bot ? models[0] : undefined))
   const effort = model?.efforts.includes(depth) ? depth : 'default'
-  const review = reviewMode ?? info?.reviewDefault ?? 'manual'
+  const review = reviewMode ?? (mode === 'project' ? info?.projectReviewDefault : undefined) ?? info?.reviewDefault ?? 'manual'
   const skills = info?.skills.filter(s => s.roles.includes(role) && (!botId || bot?.skills.includes(s.name))) ?? []
   const blockedSkill = !!(info && skill && !skills.some(item => item.name === skill))
   return {

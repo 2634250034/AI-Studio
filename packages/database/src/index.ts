@@ -13,6 +13,7 @@ import { createBotRepository } from './bots'
 import { createProgressRepository } from './progress'
 import { projectStore } from './projects'
 import { createMeetingRepository } from './meetings'
+import { createFileJournal } from './fileChanges'
 import { createTracer, type TraceOptions } from './tracer'
 
 const roles = ['frontend', 'ui', 'backend'] as const satisfies readonly Role[]
@@ -59,9 +60,10 @@ function createStore(
   const { sanitize } = options
   const access = createAccess(db, identity, sanitize)
   const { admin, collaboration, chatFilter, requireChat } = access
+  const { journal, byConversation } = createFileJournal(db, access, sanitize)
   const bots = createBotRepository(db, sanitize, access)
   return {
-    collaboration, bots,
+    collaboration, bots, fileChanges: journal,
     forUser(user) {
       if (!admin) forbidden()
       return createStore(db, options, close, tracer, user)
@@ -157,10 +159,12 @@ function createStore(
     },
     listTraces(conversationId) {
       requireChat(conversationId)
+      const files = byConversation(conversationId)
       return db.select({
         traceId: traces.traceId, userSeq: sql<number>`${traces.userSeq}`, status: traces.status,
       }).from(traces).where(eq(traces.conversationId, conversationId))
         .orderBy(desc(traces.userSeq)).all()
+        .map(row => files.has(row.traceId) ? { ...row, changes: files.get(row.traceId) } : row)
     },
   }
 }

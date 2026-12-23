@@ -10,6 +10,7 @@
     "@studio/config": "workspace:*",
     "@studio/database": "workspace:*",
     "@studio/shared": "workspace:*",
+    "diff": "^9.0.0",
     "fastify": "^5.6.0",
     "ipaddr.js": "2.5.0",
     "jose": "6.3.1",

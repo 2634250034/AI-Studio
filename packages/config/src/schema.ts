@@ -90,6 +90,12 @@ const schema = z.strictObject({
     maxInputTokens: positive.optional(),
     efforts: z.array(z.enum(['default', 'low', 'medium', 'high'])).default([])
   })).default([]),
+  projectReviewDefault: z.enum(['manual', 'readonly', 'auto']).default('manual'),
+  checkCommands: z.array(z.strictObject({
+    projectId: z.uuid(), name, command: value.refine(path => isAbsolute(path) && !path.includes('\0')),
+    args: z.array(z.string().max(2048).refine(s => !s.includes('\0'))).max(48),
+    timeoutMs: positive.max(120000).default(30000)
+  })).max(64).default([]),
   reviewDefault: z.enum(['auto', 'manual']).default('auto'),
   quota: z.strictObject({
     monthlyTokens: positive.nullable().default(null),
@@ -141,6 +147,12 @@ const schema = z.strictObject({
   }
   if ((c.compressionThresholdTokens ?? 0) + c.outputReserveTokens >= c.windowTokens) {
     ctx.addIssue({ code: 'custom', path: ['context'], message: '窗口须留出提示词空间' })
+  }
+  const checks = new Set<string>()
+  for (const [i, item] of cfg.checkCommands.entries()) {
+    const key = item.projectId + ':' + item.name
+    if (checks.has(key)) ctx.addIssue({ code: 'custom', path: ['checkCommands', i], message: '检查名称重复' })
+    checks.add(key)
   }
   const commands = new Set<string>()
   for (const [index, entry] of cfg.previewCommands.entries()) {

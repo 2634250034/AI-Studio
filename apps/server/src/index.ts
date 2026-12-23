@@ -2,6 +2,7 @@ import Fastify, { type FastifyRequest } from 'fastify'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
+import { workspaceNames } from './workspace'
 import { registerBots } from './bots'
 import { createModelCenter } from './models'
 import { registerAuth } from './auth'
@@ -52,6 +53,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
   if (fixture && (web || preview || config.auth)) throw new Error('INVALID_FIXTURE')
   if (!fixture && !preview && !config.auth) throw new Error('AUTH_NOT_CONFIGURED')
   if (preview && database !== ':memory:') throw new Error('PREVIEW_REQUIRES_MEMORY')
+  if (!preview && tools.some(tool => workspaceNames.includes(tool.name))) throw new StudioError('DUPLICATE_TOOL')
   const app = Fastify({
     bodyLimit: 512 * 1024,
     logController: new Fastify.LogController({ disableRequestLogging: true }),
@@ -62,7 +64,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
   const skills = createSkillRegistry()
   const store = openDatabase(database, { details: config.trace.enabled, sanitize })
   const dependencies = { config, store, provider: provider ?? createProvider(config), skills }
-  const { scope, stop, close } = createScopes(dependencies, database, tools, sanitize, models)
+  const { scope, stop, close } = createScopes(dependencies, database, tools, sanitize, models, !preview)
   const active = new Set<AbortController>()
   const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
   const publicOrigin = config.auth?.publicOrigin
@@ -158,9 +160,11 @@ export function createServer({ config, database, configRoot, provider, tools = [
       catalog.set(entry.name, skill)
     }
   }
-  registerBots(app, scope, models, [...catalog.values()], tools, sanitize)
+  const builtins = preview ? [] : workspaceNames.filter(name => name !== 'run_check' || config.checkCommands.length)
+  registerBots(app, scope, models, [...catalog.values()], [...tools.map(t => t.name), ...builtins], sanitize)
   app.get('/api/workspace', async req => sanitize({
     ...models.workspace(req.user), reviewDefault: config.reviewDefault,
+    ...(!preview && req.user.admin && { projectReviewDefault: config.projectReviewDefault }),
     skills: [...catalog.values()],
     meetingSkills: [...skills.index('extract', null), ...skills.index('project', null)]
   }))
@@ -200,6 +204,10 @@ export function createServer({ config, database, configRoot, provider, tools = [
       nextAfter: rows.length > limit ? rows[limit - 1].seq : null,
       traces: store.listTraces(id)
     }
+  })
+  app.get('/api/traces/:id/files', async req => {
+    const { id } = IdParam.parse(req.params)
+    return scope(req).workspace.fileChanges.list(id)
   })
   app.get('/api/traces/:id', async req => {
     const { workspace, personal } = scope(req)

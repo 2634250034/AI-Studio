@@ -120,8 +120,11 @@ export function Composer({ chat, home, field }: Props) {
               { value: 'workflow', label: 'Workflow', hint: '无需项目，直接对话' }]}
             onChange={next => next !== mode && chat.changeScope(next, null)} />
           <Picker<ReviewMode> name="工具审核" value={settings.review} icon={<ShieldCheck size={15} />} disabled={locked}
-            choices={[{ value: 'auto', label: '自动审核', hint: '允许执行通过权限和参数校验的工具' },
-              { value: 'manual', label: '人工审核', hint: '每次调用工具前，等待你的确认' }]}
+            choices={[
+              { value: 'readonly', label: '只读', hint: '仅开放项目读取和搜索，关闭写入、检查及外部工具' },
+              { value: 'manual', label: '人工审核', hint: '读取无需确认，写入、检查及外部调用逐次确认' },
+              { value: 'auto', label: '自动审核', hint: '允许直接修改、删除项目文件并执行已授权工具' }
+            ]}
             className={styles.review} onChange={settings.setReview} />
           <ContextMeter model={model} context={context} reply={context ? reply : ''}
             draft={live && !live.execution.context ? live.question : draft} />

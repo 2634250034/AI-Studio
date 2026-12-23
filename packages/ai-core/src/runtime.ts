@@ -9,6 +9,7 @@ import { createSkillRegistry } from './skills'
 
 export function createRuntime(dependencies: ModelDependencies & {
   tools?: Tool[]
+  projectTools?: (projectId: string, conversationId: string) => Tool[]
   resolve?: (model?: string, bot?: Bot) => Pick<ModelDependencies, 'provider' | 'config'>
 }) {
   const { store } = dependencies
@@ -21,7 +22,7 @@ export function createRuntime(dependencies: ModelDependencies & {
 
   async function run({
     conversationId, text, skill, followUp, signal: client, emit,
-    model: requested, effort = 'default', review = dependencies.config.reviewDefault
+    model: requested, effort = 'default', review
   }: RunInput) {
     const role = store.getRole(conversationId)
     if (!role) throw new StudioError('NOT_FOUND')
@@ -37,7 +38,9 @@ export function createRuntime(dependencies: ModelDependencies & {
     const option = config.modelOptions.find(item => item.name === model)
     if (!option) throw new StudioError('INVALID_MODEL')
     if (!option.efforts.includes(effort)) throw new StudioError('INVALID_EFFORT')
-    if (review !== 'manual' && review !== 'auto') throw new StudioError('INVALID_REVIEW')
+    review ??= binding.mode === 'project' && dependencies.projectTools
+      ? dependencies.config.projectReviewDefault : dependencies.config.reviewDefault
+    if (review !== 'manual' && review !== 'auto' && review !== 'readonly') throw new StudioError('INVALID_REVIEW')
     if (busy.has(conversationId)) throw new StudioError('CONVERSATION_BUSY')
     if (followUp) {
       const last = store.listTraces(conversationId)[0]
@@ -47,7 +50,7 @@ export function createRuntime(dependencies: ModelDependencies & {
         throw new StudioError('INVALID_INPUT')
       }
       // Replaying a turn must never silently repeat a write.
-      review = 'manual'
+      if (review !== 'readonly') review = 'manual'
     }
     const selected = skills.route(text, role, skill, bot?.skills)
     function checkBot() {
@@ -55,15 +58,18 @@ export function createRuntime(dependencies: ModelDependencies & {
         throw new StudioError('BOT_UNAVAILABLE')
       }
     }
-    const permitted = bot ? registered.filter(tool => bot.tools.includes(tool.name)).map(tool => ({
-      ...tool, execute: (input: unknown, signal: AbortSignal) => {
+    const project = binding.projectId && binding.mode === 'project' && dependencies.projectTools
+      ? dependencies.projectTools(binding.projectId, conversationId) : []
+    const scoped = [...registered, ...project].filter(tool => review !== 'readonly' || tool.access === 'read')
+    const permitted = bot ? scoped.filter(tool => bot.tools.includes(tool.name)).map(tool => ({
+      ...tool, execute: (...args: Parameters<Tool['execute']>) => {
         checkBot()
-        return tool.execute(input, signal)
+        return tool.execute(...args)
       }
-    })) : registered
+    })) : scoped
     const tools = selected
       ? createToolset(permitted.filter(tool => selected.boundTools.includes(tool.name)))
-      : bot ? createToolset(permitted) : allTools
+      : bot || project.length || review === 'readonly' ? createToolset(permitted) : allTools
     const available = { tools: tools.index, skills: skills.index('chat', role).filter(s => !bot || bot.skills.includes(s.name)) }
     const context = bot && {
       ...BotIdentity.strip().parse(bot), id: bot.id, revision: bot.revision, memory: bot.projects[0].memory

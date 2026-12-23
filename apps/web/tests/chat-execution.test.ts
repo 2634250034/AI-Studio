@@ -128,3 +128,15 @@ it('shows waiting and streaming states driven by actual deltas without a fabrica
   expect(render(streaming)).not.toContain('推理摘要')
   expect(streaming.firstWaitMs).toBeGreaterThanOrEqual(1500)
 })
+
+it('shows the exact target and literal old/new text before approving a project edit', () => {
+  const pending = advance({ steps: [] }, {
+    ...request, source: 'builtin', name: 'apply_patch',
+    arguments: { path: 'src/Main.tsx', oldText: '<h1>before</h1>', newText: '<h1>after</h1>' }
+  })
+  const html = render(pending)
+  expect(html).toContain('src/Main.tsx')
+  expect(html).toContain('原文')
+  expect(html).toContain('&lt;h1&gt;after')
+  expect(html).not.toContain('<h1>')
+})

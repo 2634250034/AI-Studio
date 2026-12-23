@@ -5,6 +5,7 @@ import type { Bot } from '@studio/shared'
 import { Avatar } from '../bots/Avatar'
 import { pages, workspaceUrl, type Page } from '../workspace/routes'
 import { WorkspacePage } from '../workspace/WorkspacePage'
+import { ChangedFiles } from './ChangedFiles'
 import { ExecutionSteps } from './ExecutionSteps'
 import type { Execution } from './execution'
 import { Composer } from './Composer'
@@ -51,6 +52,7 @@ const Exchange = memo(function Exchange({ turn, execution, bot, latest, followUp
         {status === 'failed' && <p className={styles.note}>本轮未完成</p>}
         {status === 'cancelled' && <p className={styles.note}>已停止生成</p>}
       </div>
+      {turn.changes?.length ? <ChangedFiles changes={turn.changes} /> : null}
       <div className={styles.actions}>
         {answer && status !== 'running' && <CopyAnswer answer={answer} />}
         {followUp && traceId && status !== 'running' && <>

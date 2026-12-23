@@ -232,3 +232,28 @@ export const projectStages = sqliteTable('project_stages', {
   check('stage_completion', sql`(${t.completedAt} IS NULL) = (${t.completedBy} IS NULL)
     AND (${t.completedAt} IS NULL) = (${t.completedUserId} IS NULL)`),
 ])
+
+export const fileChanges = sqliteTable('workspace_file_changes', {
+  id: text('id').primaryKey().notNull(),
+  projectId: text('project_id').notNull().references(() => projects.id),
+  conversationId: text('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
+  traceId: text('trace_id').notNull(),
+  spanId: text('span_id').notNull(),
+  path: text('path').notNull(),
+  kind: text('kind', { enum: ['create', 'modify', 'delete'] }).notNull(),
+  before: text('before_text'),
+  after: text('after_text'),
+  beforeVersion: text('before_version'),
+  afterVersion: text('after_version'),
+  added: integer('added').notNull(),
+  removed: integer('removed').notNull(),
+  status: text('status', { enum: ['pending', 'applied', 'failed'] }).notNull(),
+  createdAt: integer('created_at').notNull(),
+}, t => [
+  foreignKey({ columns: [t.traceId, t.spanId], foreignColumns: [spans.traceId, spans.spanId] }).onDelete('cascade'),
+  unique().on(t.spanId),
+  index('file_changes_by_trace').on(t.traceId, t.createdAt),
+  index('file_changes_by_chat').on(t.conversationId, t.createdAt),
+  check('file_change_state', sql`${t.status} IN ('pending','applied','failed')`),
+  check('file_change_kind', sql`${t.kind} IN ('create','modify','delete')`),
+])

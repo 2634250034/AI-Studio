@@ -47,3 +47,10 @@ it('does not silently switch to a billed platform key after a selected personal 
   const input = { ...defaults, projectId: 'p', modelName: 'personal/unavailable/account' }
   expect(resolveSettings(input)).toMatchObject({ ready: false, model: undefined })
 })
+
+it('selects the project review policy separately from the workflow default', () => {
+  const info: WorkspaceInfo = { ...workspace, reviewDefault: 'auto', projectReviewDefault: 'manual' }
+  expect(resolveSettings({ ...defaults, info, projectId: 'p' }).review).toBe('manual')
+  expect(resolveSettings({ ...defaults, info, projectId: 'p', reviewMode: 'readonly' }).review).toBe('readonly')
+  expect(resolveSettings({ ...defaults, info, mode: 'workflow' }).review).toBe('auto')
+})

@@ -21,6 +21,28 @@ export function useTraceSteps(traceId?: string, enabled = true) {
   })
 }
 
+function ReviewArguments({ request }: { request: PendingReview }) {
+  const args = request.arguments
+  if (request.source === 'builtin' && args && typeof args === 'object' && !Array.isArray(args) &&
+      typeof args.path === 'string') {
+    const path = <bdi dir="ltr">{args.path}</bdi>
+    if (request.name === 'apply_patch' && typeof args.oldText === 'string' && typeof args.newText === 'string') {
+      return <>
+        <p>替换文件内容 · {path}</p>
+        <small>原文</small><pre>{args.oldText}</pre>
+        <small>替换为</small><pre>{args.newText || '（删除这段内容）'}</pre>
+      </>
+    }
+    if (request.name === 'create_file' && typeof args.text === 'string') {
+      return <><p>新建文件 · {path}</p><pre>{args.text || '（空文件）'}</pre></>
+    }
+    if (request.name === 'delete_file') {
+      return <p role="alert">将从项目中删除 {path}。确认后立即生效。</p>
+    }
+  }
+  return <pre>{JSON.stringify(request.arguments, null, 2)}</pre>
+}
+
 export function Review({ request }: { request: PendingReview }) {
   const [state, setState] = useState<'ready' | 'sending' | 'error'>('ready')
   async function decide(approved: boolean) {
@@ -38,7 +60,7 @@ export function Review({ request }: { request: PendingReview }) {
   return <section className={s.review} aria-label="审核工具调用">
     <strong><ShieldCheck size={16} />等待人工审核</strong>
     <p>{toolNames[request.source]} · {request.name}</p>
-    <pre>{JSON.stringify(request.arguments, null, 2)}</pre>
+    <ReviewArguments request={request} />
     {state === 'error' && <p role="alert">请求已过期或提交失败，请查看本轮详情。</p>}
     <div>
       <button disabled={state === 'sending'} onClick={() => decide(false)}><X size={14} />拒绝</button>

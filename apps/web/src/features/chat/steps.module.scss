@@ -94,3 +94,26 @@
 }
 @keyframes pulse { to { opacity: .4; } }
 .stats { font-size: 12px; margin: 0 0 10px; }
+
+.changes {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--wash);
+  color: var(--sub);
+  font-size: 13px;
+  strong, bdi { color: var(--ink); }
+  ul { list-style: none; padding: 0; margin: 6px 0 0; }
+  li {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    font-variant-numeric: tabular-nums;
+    bdi { overflow-wrap: anywhere; }
+    span:nth-last-child(2) { color: var(--blue); }
+    span:last-child { color: var(--danger); }
+  }
+}

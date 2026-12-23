@@ -1,0 +1,175 @@
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { createRedactor, createRuntime } from '@studio/ai-core'
+import { parseConfig } from '@studio/config'
+import { openDatabase } from '@studio/database'
+import type { AgentEvent, Provider, ReviewMode, Store, ToolCall } from '@studio/shared'
+import { createWorkspaceTools } from '../src/workspace'
+import { digest } from '../src/workspace/edits'
+import { createServer } from '../src'
+
+const config = parseConfig({
+  protocol: 'openai', API_KEY: 'fixture-credential', API_URL: 'https://mock.invalid', models: { main: 'test' },
+  trace: { enabled: true, logLevel: 'silent' }
+})
+const { sanitize } = createRedactor(config)
+const options = { details: false, sanitize }
+let folder: string
+let root: string
+let store: Store
+let projectId: string
+let conversationId: string
+const path = 'src/example.ts'
+const initial = '// local work\nconst n = 1\n'
+const version = digest(initial)
+const edit = { path, oldText: 'n = 1', newText: 'n = 2', version }
+
+beforeEach(() => {
+  folder = realpathSync(mkdtempSync(join(tmpdir(), 'studio-edit-test-')))
+  root = join(folder, 'project')
+  mkdirSync(join(root, 'src'), { recursive: true })
+  writeFileSync(join(root, path), initial)
+  store = openDatabase(join(folder, 'test.sqlite'), options)
+  projectId = store.addProject('demo', root).id
+  conversationId = store.createConversation('frontend', { mode: 'project', projectId })
+})
+afterEach(() => {
+  store.close()
+  rmSync(folder, { recursive: true, force: true })
+})
+
+function model(calls: ToolCall[], inspect?: (input: Parameters<Provider>[0]) => void): Provider {
+  let first = true
+  return async input => {
+    inspect?.(input)
+    await input.onRequest('{}')
+    const next = first ? calls : []
+    first = false
+    if (!next.length) input.onDelta('done')
+    return { text: next.length ? '' : 'done', calls: next, generation: {
+      ttftMs: 10, reasoningSummary: null, rawOutput: 'test',
+      usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: null, cacheHit: null, estimatedCostUsd: null }
+    } }
+  }
+}
+
+async function run(calls: [string, ToolCall['arguments']][], review?: ReviewMode, decide = () => true) {
+  const events: AgentEvent[] = []
+  const provider = model(calls.map(([name, args], i) => ({ name, arguments: args, callId: String(i) })))
+  const runtime = createRuntime({ store, config, provider, projectTools: (projectId, conversationId) =>
+    createWorkspaceTools({ store, projectId, conversationId, sanitize, checks: [
+      { projectId, name: 'check', command: process.execPath, args: ['--version'], timeoutMs: 5000 }
+    ] }) })
+  await runtime.run({
+    conversationId, review, text: 'edit', signal: AbortSignal.timeout(10000),
+    emit(event) {
+      events.push(event)
+      if (event.type === 'review.requested') runtime.review(event.traceId, event.requestId, decide())
+    }
+  })
+  const traceId = events[0].traceId
+  const outputs = store.history(conversationId).flatMap(row => row.message.role === 'tool' ? [row.message] : [])
+  return { events, traceId, outputs: outputs.slice(-calls.length) }
+}
+
+it('approves only writes, persists versioned per-operation snapshots and isolates pre-existing edits', async () => {
+  const { events, traceId, outputs } = await run([
+    ['list_files', {}], ['search_code', { query: 'const n' }], ['read_file', { path }],
+    ['apply_patch', edit], ['get_diff', {}], ['create_file', { path: 'notes.txt', text: 'new\n' }],
+    ['delete_file', { path: 'notes.txt', version: digest('new\n') }]
+  ])
+  expect(outputs.map(m => m.isError)).toEqual(Array(7).fill(false))
+  expect(outputs[0].result).toMatchObject({ entries: [{ name: 'src', kind: 'directory' }] })
+  expect(outputs[1].result).toMatchObject({ matches: [{ path, line: 2 }] })
+  expect(outputs[2].result).toMatchObject({ version, text: initial })
+  expect(outputs[4].result).toMatchObject({ diff: expect.stringContaining('-const n = 1\n+const n = 2') })
+  expect(events.filter(e => e.type === 'review.requested')).toHaveLength(3)
+  expect(events.filter(e => e.type === 'file.changed')).toHaveLength(3)
+  const after = readFileSync(join(root, path), 'utf8')
+  expect(after).toBe(initial.replace('1', '2'))
+  store.close()
+  store = openDatabase(join(folder, 'test.sqlite'), options)
+  const changes = store.fileChanges.list(traceId)
+  expect(changes.map(c => c.kind)).toEqual(['modify', 'create', 'delete'])
+  expect(changes[0]).toMatchObject({ added: 1, removed: 1, beforeVersion: version, afterVersion: digest(after) })
+  expect(store.fileChanges.snapshot(traceId, changes[0].id)).toMatchObject({ before: initial, after, projectId, conversationId })
+  expect(store.listTraces(conversationId)[0].changes).toEqual(changes)
+  expect(JSON.stringify(changes)).not.toContain('local work')
+  expect(() => store.fileChanges.list(crypto.randomUUID())).toThrow()
+})
+
+it('checks versions after approval, rejects duplicates and never records declined changes', async () => {
+  const refused = await run([['apply_patch', edit]], 'manual', () => false)
+  expect(refused.outputs[0].result).toMatchObject({ code: 'TOOL_REJECTED' })
+  const conflict = await run([['apply_patch', edit]], 'manual', () => {
+    writeFileSync(join(root, path), 'external edit')
+    return true
+  })
+  expect(conflict.outputs[0].result).toMatchObject({ code: 'VERSION_CONFLICT' })
+  expect(readFileSync(join(root, path), 'utf8')).toBe('external edit')
+  const unchanged = await run([
+    ['apply_patch', { ...edit, oldText: 'e', version: digest('external edit') }],
+    ['create_file', { path, text: 'overwrite' }], ['delete_file', { path, version }]
+  ], 'auto')
+  expect(unchanged.outputs.every(m => m.isError)).toBe(true)
+  for (const { traceId } of [refused, conflict, unchanged]) expect(store.fileChanges.list(traceId)).toEqual([])
+})
+
+it('refuses paths outside the project, links, binaries, credentials and sensitive writes', async () => {
+  const outside = join(folder, 'outside')
+  writeFileSync(outside, 'private')
+  symlinkSync(folder, join(root, 'redirect'))
+  linkSync(outside, join(root, 'hard'))
+  writeFileSync(join(root, 'config.json'), 'private')
+  writeFileSync(join(root, 'sensitive.ts'), config.API_KEY)
+  writeFileSync(join(root, 'binary'), Buffer.from([0, 4]))
+  const forbidden = ['redirect/outside', 'hard', '../outside', outside, '.env', 'config.json', 'sensitive.ts', 'binary']
+  const { outputs, traceId } = await run([
+    ...forbidden.map(file => ['read_file', { path: file }] as [string, { path: string }]),
+    ['create_file', { path: 'redirect/escape', text: 'bad' }],
+    ['create_file', { path: 'public.ts', text: config.API_KEY }],
+    ['apply_patch', { ...edit, path: 'hard', version: digest('private'), oldText: 'private' }],
+    ['delete_file', { path: 'redirect/outside', version: digest('private') }]
+  ], 'auto')
+  expect(outputs).toHaveLength(forbidden.length + 4)
+  expect(outputs.every(m => m.isError)).toBe(true)
+  expect(store.fileChanges.list(traceId)).toEqual([])
+  expect(readFileSync(outside, 'utf8')).toBe('private')
+  expect(JSON.stringify(outputs)).not.toContain(folder)
+})
+
+it('enforces read-only on fabricated calls and runs only explicitly configured checks', async () => {
+  const denied = await run([['apply_patch', edit], ['run_check', { name: 'check' }], ['read_file', { path }]], 'readonly')
+  expect(denied.outputs.map(m => m.isError)).toEqual([true, true, false])
+  const allowed = await run([['run_check', { name: 'other' }], ['run_check', { name: 'check', args: ['extra'] }],
+    ['run_check', { name: 'check' }]], 'auto')
+  expect(allowed.outputs.map(m => m.isError)).toEqual([true, true, false])
+  expect(allowed.outputs[2].result).toEqual({ passed: true, exitCode: 0 })
+})
+
+it('returns only applied file summaries in SSE and history from an authorized project chat', async () => {
+  const names: string[][] = []
+  const provider = model([{ name: 'apply_patch', arguments: edit, callId: '1' }], input =>
+    names.push(input.layers[1].tools.map(t => t.name)))
+  const app = createServer({ config, database: ':memory:', fixture: true, provider })
+  try {
+    const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload })
+    const project = (await post('/api/projects', { path: root, name: 'test' })).json()
+    const created = (await post('/api/conversations', { mode: 'project', role: 'ui', projectId: project.id })).json()
+    const result = await post('/api/chat', { conversationId: created.conversationId, text: 'edit', review: 'auto' })
+    expect(result.body).toContain('file.changed')
+    expect(result.body).not.toContain(root)
+    const history = (await app.inject('/api/conversations/' + created.conversationId)).json()
+    const trace = history.traces[0]
+    const changes = (await app.inject('/api/traces/' + trace.traceId + '/files')).json()
+    expect(changes).toEqual(trace.changes)
+    expect(changes).toMatchObject([{ kind: 'modify', path, added: 1, removed: 1 }])
+    expect(names[0]).toContain('apply_patch')
+    expect(names[0]).not.toContain('run_check')
+    const plain = (await post('/api/conversations', { mode: 'workflow', role: 'ui' })).json()
+    await post('/api/chat', { conversationId: plain.conversationId, text: 'hello' })
+    expect(names.at(-1)).toEqual([])
+  } finally { await app.close() }
+})

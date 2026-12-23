@@ -1,4 +1,4 @@
-import { BotInput, IdParam, StudioError, type Bot, type BotDirectory, type Role, type Tool } from '@studio/shared'
+import { BotInput, IdParam, StudioError, type Bot, type BotDirectory, type Role } from '@studio/shared'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { Scope } from './scopes'
@@ -7,8 +7,7 @@ import type { ModelRegistry } from './models'
 const edit = z.strictObject({ revision: z.int().positive(), bot: BotInput })
 
 export function registerBots(app: FastifyInstance, scope: Scope, models: ModelRegistry,
-  skills: { name: string; roles: Role[] }[], tools: Tool[], sanitize: <T>(value: T) => T) {
-  const toolNames = tools.map(tool => tool.name)
+  skills: { name: string; roles: Role[] }[], toolNames: string[], sanitize: <T>(value: T) => T) {
   function permitted(names: string[], bot: Bot) {
     const available = names.filter(name => bot.models.includes(name))
     return { ...bot, models: available,

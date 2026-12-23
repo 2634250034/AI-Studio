@@ -24,7 +24,7 @@ export function containsCredential(text: string): boolean {
   return /-----BEGIN [\w ]*PRIVATE KEY-----|gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{30,}|sk-[a-z0-9_-]{30,}|(?:api[_-]?key|client[_-]?secret|password|access[_-]?token)["']?\s*[:=]\s*["']?[^\s"'<,;]{8,}/i.test(text)
 }
 
-async function locate(root: string, relative: string) {
+export async function locate(root: string, relative: string) {
   if (relative && !isAllowedPath(relative)) throw new StudioError('NOT_FOUND')
   const target = join(root, relative)
   if (await realpath(root) !== root || await realpath(target) !== target) throw new StudioError('NOT_FOUND')
@@ -56,7 +56,7 @@ interface Options {
   sanitize<T>(value: T): T
 }
 
-async function list(root: string, path: string, offset: number, sanitize: Options['sanitize']) {
+export async function list(root: string, path: string, offset: number, sanitize: Options['sanitize']) {
   const { target, stat } = await locate(root, path)
   if (!stat.isDirectory()) throw new StudioError('NOT_FOUND')
   const children = (await readdir(target, { withFileTypes: true }))
@@ -76,7 +76,7 @@ async function list(root: string, path: string, offset: number, sanitize: Option
   }
 }
 
-async function content(root: string, path: string, sanitize: Options['sanitize']) {
+export async function content(root: string, path: string, sanitize: Options['sanitize']) {
   const { stat, target } = await locate(root, path)
   if (!stat.isFile()) throw new StudioError('NOT_FOUND')
   if (stat.size > previewLimit) return { kind: 'large', size: stat.size }
@@ -87,7 +87,7 @@ async function content(root: string, path: string, sanitize: Options['sanitize']
       throw new StudioError('NOT_FOUND')
     }
     // Keep the bound even if the file grows between stat and read.
-    const bytes = Buffer.alloc(previewLimit + 1)
+    const bytes = Buffer.alloc(stat.size + 1)
     let size = 0
     while (size < bytes.length) {
       const { bytesRead } = await handle.read(bytes, size, bytes.length - size)
@@ -96,10 +96,12 @@ async function content(root: string, path: string, sanitize: Options['sanitize']
     }
     const current = await locate(root, path)
     if (opened.ino !== current.stat.ino || opened.dev !== current.stat.dev) throw new StudioError('NOT_FOUND')
-    if (size > previewLimit) return { kind: 'large', size: current.stat.size }
+    if (size !== stat.size || current.stat.size !== size || current.stat.mtimeMs !== opened.mtimeMs) {
+      throw new StudioError('VERSION_CONFLICT')
+    }
     let text: string
     try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size))
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, size))
     } catch {
       return { kind: 'binary', size }
     }

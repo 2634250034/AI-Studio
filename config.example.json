@@ -16,6 +16,8 @@
     "judge": "<JUDGE_MODEL>"
   },
   "previewCommands": [],
+  "checkCommands": [],
+  "projectReviewDefault": "manual",
   "modelOptions": [],
   "modelCenter": null,
   "modelAuth": {},

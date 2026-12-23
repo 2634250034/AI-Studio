@@ -4,13 +4,14 @@ import type { FastifyRequest } from 'fastify'
 import { StudioError, type Store, type Tool, type User } from '@studio/shared'
 import { openDatabase } from '@studio/database'
 import { createRuntime, type ModelDependencies } from '@studio/ai-core'
+import { createWorkspaceTools } from './workspace'
 import { createMeetingService } from './meetings/service'
 import type { ModelRegistry } from './models'
 
 type Base = ModelDependencies & { skills: NonNullable<ModelDependencies['skills']> }
 export const administrator: User = { id: 'admin', name: '管理员', provider: 'admin', admin: true }
 
-export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T, models: ModelRegistry) {
+export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T, models: ModelRegistry, enableWorkspace: boolean) {
   const shutdown = new AbortController()
   const members = new Map<string, ReturnType<typeof create>>()
 
@@ -39,7 +40,12 @@ export function createScopes(base: Base, database: string, tools: Tool[], saniti
     const chat = { ...workspace, getProfile: personal.getProfile }
     return {
       workspace, personal,
-      runtime: createRuntime({ ...base, store: chat, resolve: (name, bot) => models.resolve(user, name, bot), tools: user.admin ? tools : [] }),
+      runtime: createRuntime({
+        ...base, store: chat, resolve: (name, bot) => models.resolve(user, name, bot), tools: user.admin ? tools : [],
+        projectTools: enableWorkspace && user.admin ? (projectId, conversationId) => createWorkspaceTools({
+          store: chat, projectId, conversationId, sanitize, checks: base.config.checkCommands
+        }) : undefined
+      }),
       meetings: createMeetingService({ ...base, store: personal }, shutdown.signal)
     }
   }

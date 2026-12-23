@@ -12,7 +12,7 @@ export const ChatInput = z.strictObject({
   followUp: z.strictObject({ traceId: z.uuid(), action: z.enum(['regenerate', 'continue']) }).optional(),
   model: z.string().trim().min(1).max(256).optional(),
   effort: z.enum(['default', 'low', 'medium', 'high']).optional(),
-  review: z.enum(['auto', 'manual']).optional(),
+  review: z.enum(['auto', 'manual', 'readonly']).optional(),
   conversationId: z.uuid(),
   skill: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional(),
   text: z.string().trim().min(1).max(100_000)

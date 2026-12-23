@@ -1,7 +1,7 @@
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type Role = 'frontend' | 'ui' | 'backend'
 export type ModelUse = 'main' | 'light' | 'compressor' | 'judge'
-export type ReviewMode = 'auto' | 'manual'
+export type ReviewMode = 'auto' | 'manual' | 'readonly'
 export type Effort = 'default' | 'low' | 'medium' | 'high'
 export type ToolSource = 'builtin' | 'http' | 'mcp'
 export type Binding = { botId?: string; mode: 'project' | 'workflow' | 'legacy'; projectId: string | null }
@@ -31,6 +31,7 @@ export interface WorkspaceInfo {
   skills: { name: string; when: string; roles: Role[] }[]
   meetingSkills?: { name: string; when: string }[]
   reviewDefault: ReviewMode
+  projectReviewDefault?: ReviewMode
 }
 export interface Quota {
   provider: { status: 'available' | 'unconfigured' | 'unavailable'; remaining: number | null; unit: string }
@@ -184,6 +185,7 @@ export interface Store {
   progress: import('./progress').ProgressRepository
   meetings: import('./meetings').MeetingRepository
   tracer: Tracer
+  fileChanges: import('./fileChanges').FileJournal
   close(): void
   createConversation(role: Role, binding?: Binding): string
   getBinding(id: string): Binding | null
@@ -198,7 +200,7 @@ export interface Store {
   history(id: string, after?: number, limit?: number): Row[]
   getSnapshot(id: string, revision: number): { throughSeq: number; slots: Snapshot } | null
   saveSnapshot(id: string, revision: number, throughSeq: number, slots: Snapshot): void
-  listTraces(id: string): { traceId: string; userSeq: number; status: Status }[]
+  listTraces(id: string): { traceId: string; userSeq: number; status: Status; changes?: import('./fileChanges').FileChange[] }[]
 }
 export type Provider = (input: {
   layers: Layers
@@ -225,6 +227,7 @@ export type AgentEvent = { traceId: string } & (
   | { type: 'review.resolved'; requestId: string; approved: boolean }
   | { type: 'reasoning.summary'; text: string }
   | { type: 'usage.updated'; requestId: string; usage: Usage; ttftMs: number | null; durationMs: number }
+  | { type: 'file.changed'; change: import('./fileChanges').FileChange }
   | { type: 'error'; code: string }
 )
 export interface RunInput {
@@ -239,13 +242,15 @@ export interface RunInput {
   emit: (event: AgentEvent) => void
 }
 export interface Tool {
+  access?: 'read' | 'write' | 'check'
   source?: ToolSource
   name: string
   description: string
   input: import('zod').ZodType
   output: import('zod').ZodType
-  execute(input: unknown, signal: AbortSignal): Promise<unknown>
+  execute(input: unknown, signal: AbortSignal, span?: SpanRef): Promise<unknown>
 }
+export * from './fileChanges'
 export * from './http'
 export * from './meetings'
 export * from './progress'

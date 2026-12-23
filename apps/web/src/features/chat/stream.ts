@@ -1,3 +1,4 @@
+import { FileChange } from '@studio/shared'
 import { z } from 'zod'
 
 const ms = z.int().nonnegative()
@@ -25,6 +26,7 @@ const chatEvent = z.discriminatedUnion('type', [
     durationMs: ms.optional(), ttftMs: ms.nullable().optional(),
     usage: z.object({ inputTokens: ms.nullable(), outputTokens: ms.nullable().optional() }).optional()
   }),
+  z.object({ ...envelope, type: z.literal('file.changed'), change: FileChange }),
   z.object({ ...envelope, type: z.literal('error'), code: z.string() })
 ])
 export type ChatEvent = z.infer<typeof chatEvent>

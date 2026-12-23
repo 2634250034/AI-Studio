@@ -227,6 +227,12 @@ export function useChat() {
           queue.flush()
           received = false
           setLive(old => old && { ...old, replyOffset: old.answer.length, execution: advance(old.execution, event) })
+        } else if (event.type === 'file.changed') {
+          setLive(old => old && { ...old, changes: [...(old.changes ?? []), event.change] })
+          for (const key of ['files', 'git']) {
+            void client.invalidateQueries({ queryKey: [key, settings.project?.id] })
+          }
+          void client.invalidateQueries({ queryKey: ['git-diff'] })
         } else if (event.type === 'error') {
           failure = messages[event.code] ?? '生成失败，请查看本轮详情。'
         } else {

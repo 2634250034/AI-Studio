@@ -20,7 +20,7 @@ function freeze<T>(value: T): T {
 
 const fields = new Set([
   'personalOnly', 'modelAuth', 'google', 'projectId', 'modelCenter', 'providers', 'defaultModel', 'members', 'modelId', 'providerId',
-  'previewCommands', 'command', 'args', 'auth', 'publicOrigin', 'admin', 'username', 'passwordHash', 'wecom', 'dingtalk', 'feishu', 'corpId', 'agentId', 'secret', 'clientId', 'clientSecret',
+  'projectReviewDefault', 'checkCommands', 'previewCommands', 'command', 'args', 'auth', 'publicOrigin', 'admin', 'username', 'passwordHash', 'wecom', 'dingtalk', 'feishu', 'corpId', 'agentId', 'secret', 'clientId', 'clientSecret',
   'protocol', 'API_URL', 'API_KEY', 'models', 'main', 'light', 'judge', 'compressor',
   'agent', 'maxSteps', 'timeoutMs', 'trace', 'enabled', 'logLevel', 'context',
   'compressionThresholdTokens', 'compressionThresholdRatio', 'maxInputTokens', 'windowTokens', 'outputReserveTokens',

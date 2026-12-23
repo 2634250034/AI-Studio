@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { StudioError, type Message, type RunInput, type SpanData, type SpanRef,
+import { FileChange, StudioError, type Message, type RunInput, type SpanData, type SpanRef,
   type Tool, type ToolCall, type Tracer } from '@studio/shared'
 import type { RequestReview } from './reviews'
 import { failure, interruptible } from './control'
@@ -20,8 +20,9 @@ export function createToolset(tools: Tool[]) {
     const tool = available.get(name)
     const source = tool?.source ?? 'builtin'
     const event = { callId, name, traceId: parent.traceId, source }
+    const review = tool?.access === 'read' ? undefined : requestReview
     const data: SpanData['ToolCall'] = {
-      ...call, source, review: requestReview ? 'manual' : 'auto', rawResult: null, isError: false
+      ...call, source, review: review ? 'manual' : 'auto', rawResult: null, isError: false
     }
     const started = Date.now()
     const span = await tracer.startSpan(parent, 'ToolCall', step, data)
@@ -34,16 +35,16 @@ export function createToolset(tools: Tool[]) {
         paths = input.error.issues.map(issue => issue.path.join('.'))
         throw new StudioError('INVALID_TOOL_INPUT')
       }
-      if (requestReview) {
+      if (review) {
         const args = z.json().safeParse(input.data)
         if (!args.success) throw new StudioError('INVALID_TOOL_INPUT')
-        const approved = await requestReview(parent.traceId, { ...call, arguments: args.data }, source, signal, emit)
+        const approved = await review(parent.traceId, { ...call, arguments: args.data }, source, signal, emit)
         data.decision = approved ? 'approved' : 'rejected'
         if (!approved) throw new StudioError('TOOL_REJECTED')
       }
       signal.throwIfAborted()
       emit({ ...event, type: 'tool.start' })
-      const result = await interruptible(signal, () => tool.execute(input.data, signal))
+      const result = await interruptible(signal, () => tool.execute(input.data, signal, { traceId: parent.traceId, spanId: span.spanId }))
       const json = z.json().safeParse(result)
       if (!json.success) throw new StudioError('INVALID_TOOL_OUTPUT')
       data.rawResult = json.data
@@ -52,6 +53,9 @@ export function createToolset(tools: Tool[]) {
       const value = z.json().safeParse(output.data)
       if (!value.success) throw new StudioError('INVALID_TOOL_OUTPUT')
       await span.finish({ status: 'succeeded' }, data)
+      if (tool.access === 'write') {
+        emit({ type: 'file.changed', traceId: parent.traceId, change: FileChange.parse(value.data) })
+      }
       return { ...message, result: value.data, isError: false }
     } catch (error) {
       const outcome = failure(error instanceof StudioError ? error : new StudioError('TOOL_ERROR'), signal)

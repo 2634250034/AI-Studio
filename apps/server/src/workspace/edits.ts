@@ -1,0 +1,142 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readSync, realpathSync,
+  renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { FileChange, StudioError, type FileSnapshot, type SpanRef, type Store } from '@studio/shared'
+import { structuredPatch, formatPatch } from 'diff'
+import { z } from 'zod'
+import { containsCredential, isAllowedPath } from '../repositories/files'
+
+export const filePath = z.string().min(1).max(4096)
+const version = z.string().regex(/^[0-9a-f]{64}$/)
+export const create = z.strictObject({ path: filePath, text: z.string().max(100000) })
+export const patch = z.strictObject({
+  path: filePath, version, oldText: z.string().min(1).max(100000), newText: z.string().max(100000)
+})
+export const remove = z.strictObject({ path: filePath, version })
+type Edit = z.infer<typeof create> | z.infer<typeof patch> | z.infer<typeof remove>
+
+export const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+
+export interface Workspace {
+  store: Store
+  projectId: string
+  conversationId: string
+  root: string
+  sanitize<T>(value: T): T
+  verify(): void
+}
+
+export function verifyPath(workspace: Workspace, path: string) {
+  if (!isAllowedPath(path) || workspace.sanitize(path) !== path || containsCredential(path)) {
+    throw new StudioError('FILE_FORBIDDEN')
+  }
+}
+
+function checkText({ sanitize }: Workspace, text: string) {
+  if (Buffer.from(text).toString('utf8') !== text || /[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(text) ||
+      Buffer.byteLength(text) > 512 * 1024 || containsCredential(text) ||
+      sanitize(text) !== text || sanitize('source ' + text) !== 'source ' + text) {
+    throw new StudioError('FILE_FORBIDDEN')
+  }
+}
+
+export function difference({ path, before, after }: Pick<FileSnapshot, 'path' | 'before' | 'after'>) {
+  const diff = structuredPatch(before === null ? '/dev/null' : 'a/' + path, after === null ? '/dev/null' : 'b/' + path,
+    before ?? '', after ?? '', '', '', { timeout: 200, context: 3 })
+  if (!diff) throw new StudioError('DIFF_TOO_LARGE')
+  let added = 0
+  let removed = 0
+  for (const hunk of diff.hunks) {
+    for (const line of hunk.lines) {
+      if (line.startsWith('+')) added++
+      if (line.startsWith('-')) removed++
+    }
+  }
+  return { added, removed, diff: formatPatch(diff) }
+}
+
+function readCurrent(target: string) {
+  const stat = lstatSync(target, { throwIfNoEntry: false })
+  if (!stat) return null
+  if (realpathSync(target) !== target || !stat.isFile() || stat.nlink !== 1 || stat.size > 512 * 1024) {
+    throw new StudioError('FILE_FORBIDDEN')
+  }
+  const fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const opened = fstatSync(fd)
+    if (!opened.isFile() || opened.nlink !== 1 || opened.ino !== stat.ino ||
+        opened.dev !== stat.dev || opened.size !== stat.size) throw new StudioError('VERSION_CONFLICT')
+    const buffer = Buffer.alloc(stat.size + 1)
+    let size = 0
+    while (size < buffer.length) {
+      const n = readSync(fd, buffer, size, buffer.length - size, null)
+      if (!n) break
+      size += n
+    }
+    if (size !== stat.size) throw new StudioError('VERSION_CONFLICT')
+    const bytes = buffer.subarray(0, size)
+    const text = bytes.toString('utf8')
+    if (!Buffer.from(text).equals(bytes)) throw new StudioError('FILE_FORBIDDEN')
+    return { stat, text }
+  } finally { closeSync(fd) }
+}
+
+function replaceOnce(text: string, oldText: string, newText: string) {
+  const index = text.indexOf(oldText)
+  if (index === -1 || index !== text.lastIndexOf(oldText)) throw new StudioError('PATCH_NOT_UNIQUE')
+  if (oldText === newText) throw new StudioError('PATCH_UNCHANGED')
+  return text.slice(0, index) + newText + text.slice(index + oldText.length)
+}
+
+// Keep the final version check and publication synchronous to serialize competing local runs.
+export function applyEdit(workspace: Workspace, input: Edit, span: SpanRef, signal: AbortSignal): FileChange {
+  const { projectId, conversationId, root, store } = workspace
+  const { path } = input
+  verifyPath(workspace, path)
+  const target = join(root, path)
+  const parent = dirname(target)
+  if (realpathSync(root) !== root || realpathSync(parent) !== parent) throw new StudioError('FILE_FORBIDDEN')
+  const original = readCurrent(target)
+  const before = original?.text ?? null
+  if (before !== null) checkText(workspace, before)
+  const beforeVersion = before === null ? null : digest(before)
+  if ('version' in input ? beforeVersion !== input.version : original !== null) throw new StudioError('VERSION_CONFLICT')
+  const after = 'text' in input ? input.text : 'oldText' in input ? replaceOnce(before!, input.oldText, input.newText) : null
+  if (after !== null) checkText(workspace, after)
+  const { added, removed } = difference({ path, before, after })
+  const change = FileChange.parse({
+    id: randomUUID(), path, kind: before === null ? 'create' : after === null ? 'delete' : 'modify',
+    added, removed, beforeVersion, afterVersion: after === null ? null : digest(after), createdAt: Date.now()
+  })
+  signal.throwIfAborted()
+  workspace.verify()
+  const finish = store.fileChanges.prepare({ ...change, projectId, conversationId, ...span, before, after })
+  const temp = join(parent, '.studio-' + randomUUID())
+  let staged = false
+  let applied = false
+  try {
+    if (after !== null) {
+      const fd = openSync(temp, 'wx', 0o600)
+      staged = true
+      try {
+        writeFileSync(fd, after)
+        if (original) fchmodSync(fd, original.stat.mode & 0o777)
+      } finally { closeSync(fd) }
+    }
+    if (realpathSync(parent) !== parent) throw new StudioError('FILE_FORBIDDEN')
+    const current = readCurrent(target)
+    if (current?.stat.ino !== original?.stat.ino || current?.stat.dev !== original?.stat.dev ||
+        current?.text !== original?.text || current?.stat.mode !== original?.stat.mode) throw new StudioError('VERSION_CONFLICT')
+    if (after === null) unlinkSync(target)
+    else if (!original) linkSync(temp, target)
+    else {
+      renameSync(temp, target)
+      staged = false
+    }
+    applied = true
+    return change
+  } finally {
+    try { if (staged) unlinkSync(temp) } finally { finish(applied) }
+  }
+}

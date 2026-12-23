@@ -98,3 +98,12 @@ it('scales compression with the selected input budget, respecting output reserve
   }
   expect(() => parseConfig({ ...valid, modelOptions: [{ name: 'mock', windowTokens: 9000, maxInputTokens: 9001 }] })).toThrow()
 })
+
+it('defaults to reviewed project edits and accepts only uniquely named project check commands', () => {
+  expect(parseConfig(valid).projectReviewDefault).toBe('manual')
+  const command = { projectId: crypto.randomUUID(), name: 'typecheck', command: process.execPath, args: ['--version'] }
+  expect(parseConfig({ ...valid, checkCommands: [command] }).checkCommands[0].timeoutMs).toBe(30000)
+  for (const checks of [[command, command], [{ ...command, command: 'node' }], [{ ...command, args: ['bad\0arg'] }]]) {
+    expect(() => parseConfig({ ...valid, checkCommands: checks })).toThrow('CONFIG_INVALID')
+  }
+})
