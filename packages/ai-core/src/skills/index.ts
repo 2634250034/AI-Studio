@@ -20,7 +20,8 @@ const body = z.strictObject({
 })
 type Entry = z.infer<typeof manifest>
 type Task = Entry['task']
-const rootDirectory = fileURLToPath(new URL('../../../../skills/', import.meta.url))
+export const skillRoot = fileURLToPath(new URL('../../../../skills/', import.meta.url))
+const rootDirectory = skillRoot
 
 function read<T>(path: string, schema: z.ZodType<T>): T {
   try {
@@ -85,7 +86,16 @@ export function createSkillRegistry(root = rootDirectory) {
     return { name, ...loaded.get(name)!, boundTools }
   }
 
-  return { index, route, load }
+  function catalog(task: Task = 'chat', role: Role | null = null) {
+    return [...entries.values()].filter(entry => allowed(entry, task, role)).map(entry => ({
+      name: entry.name, when: entry.when, roles: entry.roles ?? null,
+      instructions: load(entry.name, task, role, []).instructions,
+      outputFormat: load(entry.name, task, role, []).outputFormat,
+      boundTools: entry.boundTools
+    }))
+  }
+
+  return { index, route, load, catalog }
 }
 export type SkillRegistry = ReturnType<typeof createSkillRegistry>
 

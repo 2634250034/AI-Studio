@@ -10,6 +10,7 @@ import { useTraceSteps } from './ExecutionSteps'
 import type { Effort, ReviewMode } from '@studio/shared'
 import { animalImage } from '../bots/Avatar'
 import type { useChat } from './useChat'
+import { SkillBar } from './SkillBar'
 import styles from './chat.module.scss'
 
 interface Props {
@@ -56,6 +57,8 @@ export function Composer({ chat, home, field }: Props) {
   }, [home, field])
 
   return (
+    <>
+    <SkillBar chat={chat} />
     <Glass className={styles.composer} material="regular">
       <form onSubmit={event => {
         event.preventDefault()
@@ -155,5 +158,6 @@ export function Composer({ chat, home, field }: Props) {
         </div>}
       </form>
     </Glass>
+    </>
   )
 }

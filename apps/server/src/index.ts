@@ -1,5 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { cp, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { registerInspector } from './workspace/inspector'
@@ -14,7 +15,7 @@ import { registerRunners } from './runners'
 import { seedWorkspace } from './demoProject'
 import { registerRepositories } from './repositories'
 import { administrator, createScopes } from './scopes'
-import { connectTools, createProvider, createSkillRegistry } from '@studio/ai-core'
+import { connectTools, createProvider, createSkillRegistry, skillRoot } from '@studio/ai-core'
 import type { RuntimeConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
 import { ChatInput, CreateConversation, ConversationPage, HistoryPage, IdParam, StudioError,
@@ -173,6 +174,32 @@ export function createServer({ config, database, configRoot, provider, tools = [
     skills: [...catalog.values()],
     meetingSkills: [...skills.index('extract', null), ...skills.index('project', null)]
   }))
+  app.get('/api/skills/catalog', async req => {
+    const role = z.object({ role: z.enum(['frontend', 'ui', 'backend']).optional() }).parse(req.query).role ?? null
+    const catalog = [...skills.catalog('chat', role), ...skills.catalog('extract', null), ...skills.catalog('project', null)]
+    return sanitize([...new Map(catalog.map(item => [item.name, item])).values()])
+  })
+  app.post('/api/skills/install', async req => {
+    if (!req.user.admin) throw new StudioError('FORBIDDEN')
+    const input = z.strictObject({
+      name: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+      target: z.enum(['project', 'agent']), projectId: z.uuid().optional(), agentId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).default('default')
+    }).parse(req.body)
+    const entry = [...skills.catalog('chat', null), ...skills.catalog('extract', null), ...skills.catalog('project', null)]
+      .find(skill => skill.name === input.name)
+    if (!entry) throw new StudioError('NOT_FOUND')
+    const source = join(skillRoot, input.name)
+    const projectRoot = input.projectId && store.listProjects().find(project => project.id === input.projectId)?.path
+    if (input.target === 'project' && !projectRoot) throw new StudioError('NOT_FOUND')
+    const destination = input.target === 'project'
+      ? join(projectRoot!, '.ai-studio', 'skills', input.name)
+      : join(configRoot ?? dirname(database), 'data', 'agent-skills', input.agentId, input.name)
+    if (input.target === 'project' && !input.projectId) throw new StudioError('PROJECT_REQUIRED')
+    if (!destination || destination.startsWith('..')) throw new StudioError('NOT_FOUND')
+    await mkdir(dirname(destination), { recursive: true, mode: 0o700 })
+    await cp(source, destination, { recursive: true, force: true, errorOnExist: false })
+    return { ok: true, name: input.name, target: input.target, location: input.target === 'project' ? '.ai-studio/skills/' + input.name : 'data/agent-skills/' + input.agentId + '/' + input.name }
+  })
   app.post('/api/traces/:traceId/reviews/:requestId', async req => {
     const { traceId, requestId } = z.object({ traceId: z.uuid(), requestId: z.uuid() }).parse(req.params)
     const { approved } = z.strictObject({ approved: z.boolean() }).parse(req.body)
