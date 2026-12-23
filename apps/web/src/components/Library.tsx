@@ -48,7 +48,7 @@ export function Resources({ dismiss }: { dismiss(): void }) {
       <Sparkles /><span data-dock-label>Skills</span>
       <span>{info ? info.skills.length + (info.meetingSkills?.length ?? 0) : '—'}</span></button>
     <button data-dock aria-current={pathname === '/projects' ? 'page' : undefined}
-      onClick={() => { dismiss(); navigate('/projects') }}>
+      onClick={() => { dismiss(); if (pathname !== '/projects') navigate('/projects') }}>
       <Folder /><span data-dock-label>本地项目</span><span>{projects?.length ?? '—'}</span>
     </button>
     {admin && <button className={s.credit} aria-pressed={library === 'quota'} onClick={() => { dismiss(); show('quota') }}>

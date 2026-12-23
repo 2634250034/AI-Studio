@@ -15,14 +15,6 @@
   padding: 12px clamp(18px, 5cqi, 48px) max(24px, env(safe-area-inset-bottom));
   overflow-wrap: anywhere;
 
-  h1 {
-    flex: 1;
-    font-size: clamp(23px, 4cqi, 29px);
-    font-weight: 620;
-    line-height: 1.4;
-    letter-spacing: -.025em;
-  }
-
   h2 { font-size: 15px; font-weight: 600 }
 
   button, a {

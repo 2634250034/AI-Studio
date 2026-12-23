@@ -10,7 +10,6 @@
   padding: 16px clamp(16px, 5cqi, 48px) max(30px, env(safe-area-inset-bottom));
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
-  h1 { font-size: clamp(23px, 4cqi, 30px); letter-spacing: -.035em; font-weight: 630 }
   h2 { font-size: 16px; font-weight: 600 }
   ul, dl, dd { margin: 0; padding: 0; list-style: none }
   button, a {
@@ -65,7 +64,6 @@
   gap: 10px;
 }
 .heading span, .meta { color: var(--sub); font-size: 13px; line-height: 1.7 }
-.heading + .meta { margin-top: 5px }
 .summary, .detail {
   padding: clamp(18px, 4cqi, 30px);
   background:
@@ -181,7 +179,7 @@
   gap: 12px;
   padding: 38px 0;
 }
-.empty { min-height: 50dvh; h1 { color: var(--ink) } svg { color: var(--blue) } }
+.empty { min-height: 50dvh; h2 { color: var(--ink) } svg { color: var(--blue) } }
 .notice button { color: var(--blue) }
 
 @container (min-width: 610px) {

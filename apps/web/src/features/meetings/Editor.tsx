@@ -51,7 +51,6 @@ export function Editor({ meeting, cancel, reload }: Props) {
   }
 
   return <form className={s.editor} onSubmit={submit}>
-    <h1>{meeting ? '编辑会议' : '录入会议'}</h1>
     <label>会议标题
       <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例如，项目上线周会"
         required maxLength={256} disabled={save.isPending} />
