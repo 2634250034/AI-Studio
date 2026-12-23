@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Glass } from 'open-glass-ui'
 import { ArrowUpRight, ChevronLeft, Folder, FolderPlus } from 'lucide-react'
 import type { ProjectProgress } from '@studio/shared'
@@ -64,7 +64,8 @@ function Overview({ projects }: { projects: ProjectProgress[] }) {
 export function Cockpit() {
   const { id } = useParams()
   const { key } = useLocation()
-  const { setTitle, setTrace, showProjects } = useWorkspace()
+  const navigate = useNavigate()
+  const { setTitle, setTrace } = useWorkspace()
   const query = useQuery({
     queryKey: ['projects', 'overview'], refetchOnWindowFocus: true, refetchInterval: 30_000,
     queryFn: ({ signal }) => api<ProjectProgress[]>('/api/projects/overview', { signal })
@@ -87,7 +88,7 @@ export function Cockpit() {
           <FolderPlus size={32} />
           <h1>项目驾驶舱</h1>
           <p>添加本地项目，记录任务和项目状态。</p>
-          <button className={s.primary} onClick={showProjects}>添加本地项目</button>
+          <button className={s.primary} onClick={() => navigate('/projects')}>添加本地项目</button>
         </div>}
     </div>
   </div>

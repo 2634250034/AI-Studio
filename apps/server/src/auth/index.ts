@@ -79,6 +79,10 @@ export function registerAuth(
     return null
   }
 
+  function isCurrentSession(req: FastifyRequest) {
+    return current(req)?.user.id === req.user?.id && !!req.user
+  }
+
   function invalidate(req: FastifyRequest) {
     sessions.delete(cookie(req, prefix))
     attempts.delete(cookie(req, pendingCookie))
@@ -136,7 +140,7 @@ export function registerAuth(
         : { id: 'demo-member', name: '演示成员', provider: 'feishu', admin: false })
       return { user }
     })
-    return
+    return isCurrentSession
   }
   if (!config) throw new Error('AUTH_NOT_CONFIGURED')
 
@@ -189,4 +193,5 @@ export function registerAuth(
       return reply.redirect('/login?error=authorization_failed')
     }
   })
+  return isCurrentSession
 }

@@ -1,7 +1,8 @@
 import { lazy, memo, Suspense, useLayoutEffect, useRef } from 'react'
 import { Activity, CalendarDays, ChevronRight, ListChecks } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import { useWorkspace } from '../../workspace'
+import { Link, useParams, useNavigate, Navigate } from 'react-router-dom'
+import { pages, workspaceUrl, type Page } from '../workspace/routes'
+import { WorkspacePage } from '../workspace/WorkspacePage'
 import { ExecutionSteps } from './ExecutionSteps'
 import type { Execution } from './execution'
 import { Composer } from './Composer'
@@ -12,7 +13,8 @@ import styles from './chat.module.scss'
 const Answer = lazy(() => import('./MarkdownAnswer'))
 
 const Exchange = memo(function Exchange({ turn, execution }: { turn: Turn; execution?: Execution }) {
-  const openDebug = useWorkspace(s => s.openDebug)
+  const navigate = useNavigate()
+  const { id } = useParams()
   const { traceId, status, answer } = turn
   return (
     <article className={styles.turn}>
@@ -31,7 +33,7 @@ const Exchange = memo(function Exchange({ turn, execution }: { turn: Turn; execu
         {status === 'failed' && <p className={styles.note}>本轮未完成</p>}
         {status === 'cancelled' && <p className={styles.note}>已停止生成</p>}
       </div>
-      {traceId && <button className={styles.debug} onClick={() => openDebug(traceId)}>
+      {traceId && <button className={styles.debug} onClick={() => navigate(workspaceUrl('model', id, null, traceId))}>
         <Activity size={15} />本轮详情<ChevronRight size={14} />
       </button>}
     </article>
@@ -40,6 +42,7 @@ const Exchange = memo(function Exchange({ turn, execution }: { turn: Turn; execu
 
 export function Chat() {
   const chat = useChat()
+  const { tab = 'chat' } = useParams()
   const { id, turns, live, history, loading } = chat
   const home = !id && !live
   const scroll = useRef<HTMLDivElement>(null)
@@ -49,7 +52,7 @@ export function Chat() {
   useLayoutEffect(() => {
     const list = scroll.current
     if (list && following.current) list.scrollTop = list.scrollHeight
-  }, [turns.length, live, chat.notice])
+  }, [turns.length, live, chat.notice, tab])
 
   if (loading) return <p className={styles.info} role="status">正在读取对话…</p>
   if (id && history.isError && !history.data && !live) {
@@ -58,6 +61,11 @@ export function Chat() {
       <Link to="/">新对话</Link>
     </div>
   }
+
+  if (!pages.includes(tab as Page)) return <Navigate replace to="/" />
+  if (tab !== 'chat') return <Suspense fallback={<p className={styles.info}>正在加载页面…</p>}>
+    <WorkspacePage page={tab as Page} chat={chat} />
+  </Suspense>
 
   return (
     <div className={home ? styles.welcome : styles.thread}>

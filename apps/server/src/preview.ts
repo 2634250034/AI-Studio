@@ -3,7 +3,6 @@ import Fastify from 'fastify'
 import { parseConfig } from '@studio/config'
 import type { Fact, ProjectStatus, Role, Summary } from '@studio/shared'
 import { createConfiguredServer } from './index'
-import { fileURLToPath } from 'node:url'
 
 const roles: Role[] = ['frontend', 'ui', 'backend']
 const sample = '项目周五上线。前端周四接入登录页。设计师周三前把图标交给前端。后端单独整理慢查询清单。'
@@ -108,7 +107,7 @@ const config = parseConfig({
   mcpServers: [{ name: 'demo', transport: 'http', enabled: true, url: endpoint + '/mcp', timeoutMs: 5000 }],
   trace: { enabled: true, logLevel: 'silent' }
 })
-const app = await createConfiguredServer({ config, database: ':memory:', web: true, preview: true })
+const app = await createConfiguredServer({ config, database: ':memory:', web: true, preview: true, playground: true })
 app.addHook('onClose', async () => mock.close())
 try {
   const headers = { host: '127.0.0.1:4173', origin: 'http://127.0.0.1:4173', cookie: '' }
@@ -125,22 +124,23 @@ try {
     return response
   }
   await post('meetings', { title: '项目上线周会', rawMinutes: sample })
-  async function project(name: string, directory: string, status: ProjectStatus, titles: string[], done: number) {
-    const { id } = (await post('projects', {
-      name, path: fileURLToPath(new URL(directory, import.meta.url))
-    })).json()
-    await post('projects/' + id, { status }, 'PATCH')
-    const tasks = 'projects/' + id + '/tasks'
-    for (const [index, title] of titles.entries()) {
-      const task = (await post(tasks, { title })).json()
-      if (index < done) await post(tasks + '/' + task.id, { done: true }, 'PATCH')
-    }
-    return id
+  const projects = (await app.inject({ method: 'GET', url: '/api/projects', headers })).json()
+  const projectId = projects.find((item: { name: string }) => item.name === '预览实验室').id as string
+  for (const item of projects) {
+    if (item.id === projectId) continue
+    const design = item.name === '设计系统'
+    await post('projects/' + item.id, { status: design ? 'completed' : 'blocked' }, 'PATCH')
+    const path = 'projects/' + item.id + '/tasks'
+    const task = (await post(path, { title: design ? '确定配色' : '确认接口权限' })).json()
+    if (design) await post(path + '/' + task.id, { done: true }, 'PATCH')
   }
-  await project('会议服务', '../', 'blocked', ['提取会议事实', '确认接口权限', '核对返回格式'], 1)
-  await project('设计系统', '../../web/', 'completed', ['定义浅色和深色主题', '验收移动端布局'], 2)
-  const projectId = await project('AI Studio', '../../../', 'active',
-    ['项目归档', '模型切换', '工具审核', '完善工作台', '回归测试'], 3)
+  const status: ProjectStatus = 'active'
+  await post('projects/' + projectId, { status }, 'PATCH')
+  const tasks = 'projects/' + projectId + '/tasks'
+  for (const [index, title] of ['完成原型设计', '确认交互细节', '检查响应式布局'].entries()) {
+    const task = (await post(tasks, { title })).json()
+    if (index === 0) await post(tasks + '/' + task.id, { done: true }, 'PATCH')
+  }
   await post('projects/' + projectId + '/members', { userId: 'demo-member', enabled: true }, 'PUT')
   await post('projects/' + projectId + '/stages/0/complete', {})
   for (const role of [...roles].reverse()) {

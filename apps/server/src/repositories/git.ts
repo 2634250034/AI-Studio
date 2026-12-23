@@ -16,12 +16,13 @@ export function githubUrl(input: string) {
   return 'https://github.com/' + owner + '/' + name + '.git'
 }
 
-async function git(cwd: string, args: string[], signal: AbortSignal) {
+export async function git(cwd: string, args: string[], signal: AbortSignal) {
   // Do not inherit shell credentials, local credential helpers, URL rewrites, Git hooks or askpass.
   const { stdout } = await run('git', [
-    '--no-pager', '--no-replace-objects',
+    '--no-pager', '--no-replace-objects', '--literal-pathspecs',
     '-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null',
-    '-c', 'core.fsmonitor=false', '-c', 'core.symlinks=false',
+    '-c', 'core.fsmonitor=false', '-c', 'core.symlinks=false', '-c', 'core.quotePath=false',
+    '-c', 'commit.gpgSign=false', '-c', 'submodule.recurse=false', '-c', 'gc.auto=0',
     '-c', 'fetch.fsckObjects=true', '-c', 'core.protectHFS=true', '-c', 'core.protectNTFS=true',
     '-c', 'http.followRedirects=false', '-c', 'protocol.allow=never',
     '-c', 'protocol.https.allow=always', ...args
@@ -30,7 +31,7 @@ async function git(cwd: string, args: string[], signal: AbortSignal) {
     env: {
       PATH: '/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin', HOME: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C'
+      GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C'
     }
   })
   return stdout

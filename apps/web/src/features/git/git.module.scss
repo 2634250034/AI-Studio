@@ -1,0 +1,88 @@
+.scroll {
+  flex: 1; min-height: 0; overflow: auto; container-type: inline-size;
+  color: var(--ink); font-size: 14px; overflow-wrap: anywhere;
+  --green: light-dark(#086641, #85e6b7);
+}
+.page {
+  max-width: 1180px; margin: 0 auto; padding: 12px clamp(14px,4cqi,42px) 36px;
+  > header, header > div, .branch, .branch > div, nav, .confirm > div, .diffTitle {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  }
+  > header { justify-content: space-between; margin-bottom: 18px }
+  > header h2 { font-size: 25px; font-weight: 620; letter-spacing: -.04em }
+  button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    min-height: 34px; padding: 6px 12px; font-size: 13px; border-radius: 99px;
+    &:hover:not(:disabled) { background: var(--hover) }
+  }
+  .branch {
+    padding: 14px 17px; border-radius: 18px; color: var(--ink);
+    div { min-width: 0 }
+    span, code { color: var(--sub); font-size: 12px }
+    button { margin-left: auto; color: var(--blue); background: var(--tile) }
+  }
+  nav {
+    margin: 17px 0 12px; gap: 5px;
+    button { color: var(--sub) }
+    [aria-pressed=true] { color: var(--ink); background: var(--sel); font-weight: 550 }
+  }
+  .primary, .primary:hover:not(:disabled) { background: var(--cta); color: var(--on) }
+  [role=alert], [role=status], .hint { font-size: 13px; margin-block: 6px; color: var(--sub) }
+  [role=alert] { color: var(--danger) }
+}
+.confirm {
+  display: grid; gap: 9px; border-radius: 18px; padding: 16px; margin-block: 10px; color: var(--ink);
+  ul { margin: 0; padding-left: 18px; max-height: 150px; overflow: auto; font-size: 13px }
+  > div { justify-content: end }
+}
+.work { display: grid; gap: 22px; margin-top: 20px }
+.files {
+  min-width: 0;
+  section + section { margin-top: 15px }
+  h3 { font-size: 13px; margin-bottom: 5px; font-weight: 550 }
+  h3 span { color: var(--faint); margin-left: 8px; font-size: 12px }
+}
+.file {
+  display: flex; align-items: center; border-radius: 10px;
+  &[data-selected=true] { background: color-mix(in srgb, var(--blue) 10%, transparent) }
+  .pick { min-width: 0; flex: 1; padding: 7px; justify-content: start; text-align: left; border-radius: 10px }
+  b { font-size: 11px; color: var(--blue); font-weight: 550; flex: none }
+  [data-status='D'] { color: var(--danger) }
+  [data-status='?'], [data-status='A'] { color: var(--green) }
+  span { overflow-wrap: anywhere; white-space: pre-wrap; min-width: 0 }
+  .toggle { flex-shrink: 0; padding: 8px }
+}
+.commit {
+  display: grid; gap: 9px; padding-top: 15px;
+  textarea {
+    min-width: 0; width: 100%; resize: vertical; background: var(--tile); padding: 10px;
+    border: 1px solid var(--edge); border-radius: 12px; font-size: 14px;
+  }
+}
+.empty {
+  display: flex; gap: 10px; align-items: center; justify-content: center;
+  min-height: 125px; font-size: 13px; color: var(--sub);
+}
+.diff { min-width: 0 }
+.diffTitle { font-size: 13px; strong { white-space: pre-wrap; font-weight: 550 } }
+.patch {
+  white-space: pre; overflow: auto; background: var(--paper); border-radius: 14px;
+  max-height: 58dvh; border: 1px solid var(--edge); padding-block: 10px;
+  font: 12px/1.85 ui-monospace, Menlo, monospace; tab-size: 2;
+}
+.codeLine {
+  display: flex; min-width: 100%; width: max-content;
+  code { padding-inline: 10px; font: inherit }
+  i { font-style: normal; text-align: right; color: var(--faint); width: 42px; padding-inline: 5px; user-select: none }
+  &[data-kind='add'] { color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent) }
+  &[data-kind='remove'] { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent) }
+  &[data-kind='meta'] { color: var(--sub); background: var(--hover) }
+}
+@container (min-width: 740px) {
+  .work { grid-template-columns: minmax(224px, 30%) minmax(0,1fr) }
+  .files { padding-right: 20px; border-right: 1px solid var(--edge) }
+}
+@media (pointer: coarse) {
+  .page button { min-height: 44px }
+  .commit textarea { font-size: 16px }
+}

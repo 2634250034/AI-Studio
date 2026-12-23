@@ -15,6 +15,7 @@
     "compressor": "<COMPRESSOR_MODEL>",
     "judge": "<JUDGE_MODEL>"
   },
+  "previewCommands": [],
   "modelOptions": [],
   "reviewDefault": "auto",
   "quota": { "monthlyTokens": null, "provider": null },

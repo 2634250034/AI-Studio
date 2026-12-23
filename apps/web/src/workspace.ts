@@ -7,8 +7,7 @@ interface Workspace {
   selectScope(mode: 'project' | 'workflow', projectId: string | null): void
   skill: string | null
   setSkill(skill: string | null): void
-  library: 'projects' | 'skills' | 'quota' | null
-  showProjects(): void
+  library: 'skills' | 'quota' | null
   setLibrary(panel: Workspace['library']): void
   modelName: string
   depth: Effort
@@ -30,7 +29,6 @@ export const useWorkspace = create<Workspace>(set => ({
   mode: 'project', projectId: null, skill: null, library: null,
   selectScope: (mode, projectId) => set({ mode, projectId: mode === 'project' ? projectId : null }),
   setSkill: skill => set({ skill }),
-  showProjects: () => set({ library: 'projects' }),
   setLibrary: library => set({ library }),
   modelName: '', depth: 'default',
   setModel: modelName => set({ modelName, depth: 'default' }),

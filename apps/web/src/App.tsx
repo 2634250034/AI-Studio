@@ -9,11 +9,14 @@ import { AuthGate } from './features/auth'
 import { ProjectHistory } from './components/ProjectHistory'
 import { api } from './api'
 import { useWorkspace } from './workspace'
+import { WorkspaceTabs } from './features/workspace/Tabs'
+import { workspaceRoute } from './features/workspace/routes'
 import { Chat } from './features/chat'
 import { Library, Resources } from './components/Library'
 import { ProfileDialog } from './components/ProfileDialog'
 import styles from './App.module.scss'
 
+const ProjectsPage = lazy(() => import('./components/ProjectsPage').then(m => ({ default: m.ProjectsPage })))
 const Cockpit = lazy(() => import('./features/cockpit').then(m => ({ default: m.Cockpit })))
 const Meetings = lazy(() => import('./features/meetings').then(m => ({ default: m.Meetings })))
 const DebugPanel = lazy(() => import('./features/debug').then(m => ({ default: m.DebugPanel })))
@@ -64,7 +67,7 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
       onClick={() => go(path)}><Icon size={18} />{!folded && label}</button>)}
     {folded ? <>
       <button title="Skills" aria-label="Skills" onClick={() => show('skills')}><Sparkles size={18} /></button>
-      <button title="本地项目" aria-label="本地项目" onClick={() => show('projects')}><Folder size={18} /></button>
+      <button title="本地项目" aria-label="本地项目" onClick={() => go('/projects')}><Folder size={18} /></button>
       {user.admin && <button title="剩余额度" aria-label="剩余额度" onClick={() => show('quota')}><Gauge size={18} /></button>}
       <button title="展开项目对话" aria-label="展开项目对话" onClick={collapse}><MessagesSquare size={18} /></button>
     </> : <>
@@ -107,6 +110,8 @@ export function App() {
 
 function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): void }) {
   const { pathname } = useLocation()
+  const workspace = workspaceRoute(pathname)
+  const isMeeting = pathname.startsWith('/meetings')
   const narrow = useMedia('(max-width: 760px)')
   const compact = useMedia('(max-width: 1060px)')
   const [folded, setFolded] = useState(false)
@@ -120,8 +125,8 @@ function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): 
     if (!narrow) setNavOpen(false)
   }, [narrow])
   useEffect(() => {
-    if (pathname === '/' || pathname === '/meetings' || pathname === '/meetings/new' || pathname.startsWith('/cockpit')) closeDebug()
-  }, [pathname, closeDebug])
+    if (!isMeeting || pathname === '/meetings' || pathname === '/meetings/new') closeDebug()
+  }, [pathname, closeDebug, isMeeting])
   const iconOnly = !narrow && (folded || (compact && debugOpen))
   const client = useQueryClient()
   const health = useQuery({ queryKey: ['health'], queryFn: () => api<{ preview: boolean }>('/api/health') })
@@ -156,11 +161,12 @@ function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): 
             setNavOpen(true)
             closeDebug()
           }}><PanelLeft size={18} /></button>}
+          {workspace && <WorkspaceTabs />}
           <Glass className={styles.title} material="regular"><h1 title={title}>{title}</h1></Glass>
           {health.data?.preview && <span className={styles.preview}>离线演示</span>}
           <ThemePicker theme={theme} setTheme={setTheme} />
-          <button className={styles.debug} ref={debug} aria-pressed={debugOpen}
-            onClick={toggleDebug} aria-label="Debug 运行详情"><PanelRight size={17} /><span>Debug</span></button>
+          {isMeeting && <button className={styles.debug} ref={debug} aria-pressed={debugOpen}
+            onClick={toggleDebug} aria-label="Debug 运行详情"><PanelRight size={17} /><span>Debug</span></button>}
         </header>
         {health.isError && <div className={styles.offline} role="alert">本地服务未连接
           <button onClick={async () => {
@@ -171,7 +177,9 @@ function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): 
           <Suspense fallback={<div className={styles.loading}>加载中…</div>}>
             <Routes>
               <Route path="/" element={<Chat />} />
-              <Route path="/chat/:id" element={<Chat />} />
+              <Route path="/chat/:id/:tab?" element={<Chat />} />
+              <Route path="/workspace/:tab" element={<Chat />} />
+              <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/cockpit" element={<Cockpit />} />
               <Route path="/cockpit/:id" element={<Cockpit />} />
               <Route path="/meetings" element={<Meetings />} />
