@@ -4,18 +4,13 @@ import { ChevronLeft, ChevronRight, FileCode2, FileText, Folder, FolderOpen, Loc
 import { Glass } from 'open-glass-ui'
 import { z } from 'zod'
 import { api } from '../../api'
+import { content, fileUrl } from './source'
 import s from './files.module.scss'
 
 const directory = z.object({
   entries: z.array(z.object({ name: z.string().min(1), kind: z.enum(['directory', 'file']) })),
   nextOffset: z.int().positive().nullable()
 })
-const content = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('text'), text: z.string(), size: z.int().nonnegative() }),
-  z.object({ kind: z.enum(['large', 'binary']), size: z.int().nonnegative() }),
-  z.object({ kind: z.literal('protected') })
-])
-
 interface TreeProps {
   projectId: string
   path: string
@@ -23,13 +18,6 @@ interface TreeProps {
   select(path: string): void
 }
 
-function fileUrl(projectId: string, path: string, offset?: number) {
-  const endpoint = '/api/projects/' + encodeURIComponent(projectId) + '/files'
-  const query = new URLSearchParams({ path })
-  if (offset === undefined) return endpoint + '/content?' + query
-  query.set('offset', String(offset))
-  return endpoint + '?' + query
-}
 
 function FolderItem({ name, ...tree }: TreeProps & { name: string }) {
   const [expanded, setExpanded] = useState(false)

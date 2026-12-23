@@ -5,6 +5,7 @@ import type { Bot } from '@studio/shared'
 import { Avatar } from '../bots/Avatar'
 import { pages, workspaceUrl, type Page } from '../workspace/routes'
 import { WorkspacePage } from '../workspace/WorkspacePage'
+import { InspectorLayout } from '../inspector/InspectorLayout'
 import { ChangedFiles } from './ChangedFiles'
 import { ExecutionSteps } from './ExecutionSteps'
 import type { Execution } from './execution'
@@ -29,8 +30,8 @@ function CopyAnswer({ answer }: { answer: string }) {
   </button>
 }
 
-const Exchange = memo(function Exchange({ turn, execution, bot, latest, followUp }: {
-  turn: Turn; execution?: Execution; bot?: Bot; latest?: boolean; followUp?: FollowUp
+const Exchange = memo(function Exchange({ turn, execution, bot, latest, followUp, busy }: {
+  turn: Turn; busy?: boolean; execution?: Execution; bot?: Bot; latest?: boolean; followUp?: FollowUp
 }) {
   const navigate = useNavigate()
   const { id } = useParams()
@@ -52,7 +53,7 @@ const Exchange = memo(function Exchange({ turn, execution, bot, latest, followUp
         {status === 'failed' && <p className={styles.note}>本轮未完成</p>}
         {status === 'cancelled' && <p className={styles.note}>已停止生成</p>}
       </div>
-      {turn.changes?.length ? <ChangedFiles changes={turn.changes} /> : null}
+      {turn.changes?.length ? <ChangedFiles traceId={traceId} changes={turn.changes} busy={busy || status === 'running'} /> : null}
       <div className={styles.actions}>
         {answer && status !== 'running' && <CopyAnswer answer={answer} />}
         {followUp && traceId && status !== 'running' && <>
@@ -97,6 +98,7 @@ export function Chat() {
   </Suspense>
 
   return (
+    <InspectorLayout key={id} projectId={chat.settings.project?.id}>
     <div className={home ? styles.welcome : styles.thread}>
       {home ? <>
         {chat.settings.bot ? <div className={styles.hero}><Avatar kind={chat.settings.bot.avatar} /></div>
@@ -110,7 +112,7 @@ export function Chat() {
           {turns.map((turn, i) => {
             if (live?.traceId && live.traceId === turn.traceId) return null
             const latest = !live && i === turns.length - 1
-            return <Exchange key={turn.traceId ?? i} turn={turn} bot={chat.settings.bot} latest={latest}
+            return <Exchange key={turn.traceId ?? i} turn={turn} bot={chat.settings.bot} latest={latest} busy={!!live}
               followUp={latest && chat.settings.ready && !chat.binding ? chat.send : undefined} />
           })}
           {live && <Exchange turn={live} bot={chat.settings.bot} execution={live.execution} />}
@@ -127,5 +129,6 @@ export function Chat() {
         }}><ListChecks size={15} />梳理我的待办</button>
       </div>}
     </div>
+    </InspectorLayout>
   )
 }

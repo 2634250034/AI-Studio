@@ -31,3 +31,18 @@ it('shows persisted changes even if generation later failed, and counts distinct
   expect(html).toContain('+2')
   expect(html).toContain('−1')
 })
+
+it('opens one tab per change, keeps selected tab and locates each diff hunk', async () => {
+  const { closeTab, lineFor, openTabs } = await import('../src/features/inspector/tabs')
+  const a: FileChange = { id: crypto.randomUUID(), path: 'src/a.ts', kind: 'modify', added: 2, removed: 1,
+    beforeVersion: 'a', afterVersion: 'b', createdAt: 1 }
+  const b: FileChange = { ...a, id: crypto.randomUUID(), path: 'src/b.ts' }
+  let state = openTabs({ items: [] }, 'trace', [a, b])
+  expect(state.items.map(x => x.change.path)).toEqual(['src/a.ts', 'src/b.ts'])
+  state = openTabs(state, 'trace', [a])
+  expect(state.items).toHaveLength(2)
+  expect(state.selected).toBe(a.id)
+  expect(lineFor('before', 0, [{ before: 7, after: 9 }])).toBe(7)
+  expect(lineFor('after', 0, [{ before: 7, after: 9 }])).toBe(9)
+  expect(closeTab(state, a.id).selected).toBe(b.id)
+})

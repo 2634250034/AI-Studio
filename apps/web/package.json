@@ -14,6 +14,7 @@
     "@tanstack/react-query": "^5.90.0",
     "gsap": "^3.13.0",
     "lucide-react": "^0.577.0",
+    "monaco-editor": "^0.58.0",
     "open-glass-ui": "^0.5.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

@@ -39,7 +39,7 @@ export function rejectContent(kind: string): never {
   throw new StudioError('FILE_BINARY')
 }
 
-function checkText({ sanitize }: Workspace, text: string) {
+export function checkText({ sanitize }: Workspace, text: string) {
   const issue = textIssue(text, sanitize)
   if (issue) rejectContent(issue)
 }
@@ -56,10 +56,24 @@ export function difference({ path, before, after }: Pick<FileSnapshot, 'path' | 
       if (line.startsWith('-')) removed++
     }
   }
-  return { added, removed, diff: formatPatch(diff) }
+  const lines = diff.hunks.flatMap(hunk => {
+    let before = hunk.oldStart
+    let after = hunk.newStart
+    let changed = false
+    const starts: { before: number; after: number }[] = []
+    for (const line of hunk.lines) {
+      const edit = line.startsWith('+') || line.startsWith('-')
+      if (edit && !changed) starts.push({ before: Math.max(before, 1), after: Math.max(after, 1) })
+      changed = edit
+      if (line.startsWith(' ') || line.startsWith('-')) before++
+      if (line.startsWith(' ') || line.startsWith('+')) after++
+    }
+    return starts
+  })
+  return { added, removed, lines, diff: formatPatch(diff) }
 }
 
-function readCurrent(target: string) {
+export function readCurrent(target: string) {
   const stat = lstatSync(target, { throwIfNoEntry: false })
   if (!stat) return null
   if (stat.size > previewLimit) rejectContent('large')
@@ -118,17 +132,29 @@ export function applyEdit(workspace: Workspace, input: Edit, span: SpanRef, sign
   })
   signal.throwIfAborted()
   workspace.verify()
-  const finish = store.fileChanges.prepare({ ...change, projectId, conversationId, ...span, before, after })
+  const beforeMode = original ? original.stat.mode & 0o777 : null
+  const afterMode = after === null ? null : beforeMode ?? 0o600
+  const finish = store.fileChanges.prepare({ ...change, projectId, conversationId, ...span, before, after, beforeMode, afterMode })
+  let applied = false
+  try {
+    publish(target, original, after, afterMode)
+    applied = true
+    return change
+  } finally { finish(applied) }
+}
+
+export function publish(target: string, original: ReturnType<typeof readCurrent>, after: string | null, mode: number | null) {
+  const parent = dirname(target)
+  if (realpathSync(parent) !== parent) throw new StudioError('FILE_FORBIDDEN')
   const temp = join(parent, '.studio-' + randomUUID())
   let staged = false
-  let applied = false
   try {
     if (after !== null) {
       const fd = openSync(temp, 'wx', 0o600)
       staged = true
       try {
         writeFileSync(fd, after)
-        if (original) fchmodSync(fd, original.stat.mode & 0o777)
+        if (mode !== null) fchmodSync(fd, mode & 0o777)
       } finally { closeSync(fd) }
     }
     if (realpathSync(parent) !== parent) throw new StudioError('FILE_FORBIDDEN')
@@ -141,9 +167,7 @@ export function applyEdit(workspace: Workspace, input: Edit, span: SpanRef, sign
       renameSync(temp, target)
       staged = false
     }
-    applied = true
-    return change
   } finally {
-    try { if (staged) unlinkSync(temp) } finally { finish(applied) }
+    if (staged) unlinkSync(temp)
   }
 }

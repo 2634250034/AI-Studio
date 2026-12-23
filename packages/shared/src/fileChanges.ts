@@ -8,11 +8,21 @@ export const FileChange = z.strictObject({
   removed: z.int().nonnegative(),
   beforeVersion: z.string().nullable(),
   afterVersion: z.string().nullable(),
+  revertedAt: z.int().nonnegative().nullable().optional(),
   createdAt: z.int().nonnegative()
 })
 export type FileChange = z.infer<typeof FileChange>
 
+export const ChangeDetail = FileChange.extend({
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  lines: z.array(z.strictObject({ before: z.int().positive(), after: z.int().positive() }))
+})
+export type ChangeDetail = z.infer<typeof ChangeDetail>
+
 export interface FileSnapshot extends FileChange {
+  beforeMode?: number | null
+  afterMode?: number | null
   projectId: string
   conversationId: string
   traceId: string
@@ -24,6 +34,7 @@ export interface FileSnapshot extends FileChange {
 export interface FileJournal {
   prepare(snapshot: FileSnapshot): (applied: boolean) => void
   list(traceId: string): FileChange[]
+  revert(traceId: string, ids: string[], apply: () => void): number
   snapshot(traceId: string, id: string): FileSnapshot
 }
 

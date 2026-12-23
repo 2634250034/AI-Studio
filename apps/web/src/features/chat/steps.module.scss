@@ -106,7 +106,16 @@
   font-size: 13px;
   strong, bdi { color: var(--ink); }
   ul { list-style: none; padding: 0; margin: 6px 0 0; }
-  li {
+  header {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    strong { margin-right: auto; }
+    button { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; color: var(--blue); }
+    button:hover:not(:disabled) { text-decoration: underline; }
+  }
+  li > button {
+    width: 100%; text-align: left; border-radius: 7px; min-height: 36px;
+    &:enabled:hover { background: var(--sel); }
+    &:disabled { opacity: 1; }
     display: grid;
     grid-template-columns: auto auto minmax(0, 1fr) auto auto;
     align-items: center;
@@ -114,7 +123,7 @@
     padding: 6px 0;
     font-variant-numeric: tabular-nums;
     bdi { overflow-wrap: anywhere; }
-    span:nth-last-child(2) { color: var(--blue); }
+    span:nth-last-child(2) { color: light-dark(#187345, #74dda5); }
     span:last-child { color: var(--danger); }
   }
 }

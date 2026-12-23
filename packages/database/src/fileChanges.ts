@@ -5,7 +5,7 @@ import { conversations, fileChanges as files, spans, traces } from './schema'
 import { forbidden, type createAccess } from './collaboration'
 
 const summary = {
-  id: files.id, path: files.path, kind: files.kind, added: files.added, removed: files.removed,
+  id: files.id, revertedAt: files.revertedAt, path: files.path, kind: files.kind, added: files.added, removed: files.removed,
   beforeVersion: files.beforeVersion, afterVersion: files.afterVersion, createdAt: files.createdAt
 }
 
@@ -40,11 +40,32 @@ export function createFileJournal(
     list(traceId) {
       return sanitize(db.select(summary).from(files).where(allowed(traceId)).orderBy(files.createdAt, sql`rowid`).all())
     },
+    revert(traceId, ids, apply) {
+      const where = allowed(traceId)
+      return db.transaction(tx => {
+        const entries = tx.select(summary).from(files).where(where).orderBy(files.createdAt, sql`rowid`).all()
+        if (!entries.length || ids.length !== entries.length || entries.some((e, i) => e.id !== ids[i] || e.revertedAt != null)) {
+          throw new StudioError('VERSION_CONFLICT')
+        }
+        const { projectId } = tx.select({ projectId: files.projectId }).from(files).where(where).get()!
+        const running = tx.select({ id: traces.traceId }).from(traces)
+          .innerJoin(conversations, eq(traces.conversationId, conversations.id))
+          .where(and(eq(conversations.projectId, projectId), eq(traces.status, 'running'))).get()
+        if (running) throw new StudioError('CONVERSATION_BUSY')
+        const pending = tx.select({ id: files.id }).from(files)
+          .where(and(eq(files.traceId, traceId), eq(files.status, 'pending'))).get()
+        if (pending) throw new StudioError('VERSION_CONFLICT')
+        const revertedAt = Date.now()
+        tx.update(files).set({ revertedAt }).where(where).run()
+        apply()
+        return revertedAt
+      }, { behavior: 'immediate' })
+    },
     snapshot(traceId, id) {
       const row = db.select().from(files).where(and(allowed(traceId), eq(files.id, id))).get()
       if (!row) throw new StudioError('NOT_FOUND')
       const { status: _, ...entry } = row
-      if (sanitize(entry.before) !== entry.before || sanitize(entry.after) !== entry.after) forbidden()
+      if (sanitize(entry.path) !== entry.path || sanitize(entry.before) !== entry.before || sanitize(entry.after) !== entry.after) forbidden()
       return sanitize(entry)
     }
   }

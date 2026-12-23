@@ -222,3 +222,41 @@ it('explains why files are blocked without disclosing values or misreporting a p
   expect(readFileSync(join(root, path), 'utf8')).toBe(initial)
   expect(store.fileChanges.list(traceId)).toEqual([])
 })
+
+it('reverts a completed turn only when all file versions still match', async () => {
+  const { traceId } = await run([
+    ['apply_patch', edit], ['create_file', { path: 'new.ts', text: 'export const x = 1\n' }]
+  ], 'auto')
+  const changes = store.fileChanges.list(traceId)
+  expect(changes).toHaveLength(2)
+  const { revertTurn } = await import('../src/workspace/inspector')
+  const result = revertTurn(store, traceId, changes.map(c => c.id), sanitize)
+  expect(result.files).toBe(2)
+  expect(readFileSync(join(root, path), 'utf8')).toBe(initial)
+  expect(() => readFileSync(join(root, 'new.ts'), 'utf8')).toThrow()
+  expect(store.fileChanges.list(traceId).every(c => c.revertedAt === result.revertedAt)).toBe(true)
+  expect(store.fileChanges.snapshot(traceId, changes[0].id).revertedAt).toBe(result.revertedAt)
+  expect(() => revertTurn(store, traceId, changes.map(c => c.id), sanitize)).toThrow('VERSION_CONFLICT')
+})
+
+it('refuses undo after a later edit changed any affected file', async () => {
+  const first = await run([['apply_patch', edit]], 'auto')
+  writeFileSync(join(root, path), 'later user edit')
+  const { revertTurn } = await import('../src/workspace/inspector')
+  expect(() => revertTurn(store, first.traceId, store.fileChanges.list(first.traceId).map(c => c.id), sanitize))
+    .toThrow('VERSION_CONFLICT')
+  expect(readFileSync(join(root, path), 'utf8')).toBe('later user edit')
+})
+
+it('does not publish an undo when one of multiple files has changed later', async () => {
+  const { traceId } = await run([
+    ['apply_patch', edit], ['create_file', { path: 'second.ts', text: 'one\n' }]
+  ], 'auto')
+  writeFileSync(join(root, 'second.ts'), 'later\n')
+  const changes = store.fileChanges.list(traceId)
+  const { revertTurn } = await import('../src/workspace/inspector')
+  expect(() => revertTurn(store, traceId, changes.map(c => c.id), sanitize)).toThrow('VERSION_CONFLICT')
+  expect(readFileSync(join(root, path), 'utf8')).toBe(initial.replace('1', '2'))
+  expect(readFileSync(join(root, 'second.ts'), 'utf8')).toBe('later\n')
+  expect(store.fileChanges.list(traceId).every(c => c.revertedAt == null)).toBe(true)
+})

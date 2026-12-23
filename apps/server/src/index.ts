@@ -2,6 +2,7 @@ import Fastify, { type FastifyRequest } from 'fastify'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
+import { registerInspector } from './workspace/inspector'
 import { workspaceNames } from './workspace'
 import { registerBots } from './bots'
 import { createModelCenter } from './models'
@@ -101,6 +102,8 @@ export function createServer({ config, database, configRoot, provider, tools = [
     if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })
     if (err instanceof StudioError) {
       const statuses: Record<string, number> = {
+        FILE_ACCESS_DENIED: 403, FILE_SENSITIVE: 403, FILE_FORBIDDEN: 403, FILE_NOT_FOUND: 404, FILE_EXISTS: 409, FILE_TOO_LARGE: 413, FILE_BINARY: 415,
+        ROLLBACK_INCOMPLETE: 500, DIFF_TOO_LARGE: 413,
         ACCOUNT_EXPIRED: 403, LOGIN_NOT_CONFIGURED: 400, ACCOUNT_LIMIT: 429, ACCOUNT_STORE_FAILED: 500,
         SYSTEM_MODEL_REQUIRED: 400, MODEL_LIST_FAILED: 502,
         INVALID_BRANCH: 400, GIT_INIT_FAILED: 500,
@@ -133,6 +136,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
   const workspace = (req: FastifyRequest) => scope(req).workspace
   registerProjects(app, workspace, !!demo, sanitize)
   registerFiles(app, { scope: workspace, sanitize })
+  if (!preview) registerInspector(app, workspace, sanitize)
   registerChanges(app, { scope: workspace, sanitize, canWrite: path => !preview || path === demo?.path })
   registerRunners(app, {
     scope: workspace, sanitize, isCurrentSession,
