@@ -6,8 +6,11 @@ import { generate, type ModelDependencies } from './agent/generate'
 import { createToolset } from './agent/tools'
 import { createSkillRegistry } from './skills'
 
-export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[] }) {
-  const { config, store } = dependencies
+export function createRuntime(dependencies: ModelDependencies & {
+  tools?: Tool[]
+  resolve?: (model?: string) => Pick<ModelDependencies, 'provider' | 'config'>
+}) {
+  const { store } = dependencies
   const skills = dependencies.skills ?? createSkillRegistry()
   const registered = dependencies.tools ?? []
   const allTools = createToolset(registered)
@@ -16,7 +19,7 @@ export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[]
 
   async function run({
     conversationId, text, skill, signal: client, emit,
-    model = config.models.main, effort = 'default', review = config.reviewDefault
+    model: requested, effort = 'default', review = dependencies.config.reviewDefault
   }: RunInput) {
     const role = store.getRole(conversationId)
     if (!role) throw new StudioError('NOT_FOUND')
@@ -24,6 +27,9 @@ export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[]
     if (!binding || binding.mode === 'legacy' || (binding.mode === 'project' && !binding.projectId)) {
       throw new StudioError('PROJECT_REQUIRED')
     }
+    const target = dependencies.resolve?.(requested) ?? dependencies
+    const { config } = target
+    const model = requested ?? config.models.main
     const option = config.modelOptions.find(item => item.name === model)
     if (!option) throw new StudioError('INVALID_MODEL')
     if (!option.efforts.includes(effort)) throw new StudioError('INVALID_EFFORT')
@@ -52,7 +58,7 @@ export function createRuntime(dependencies: ModelDependencies & { tools?: Tool[]
         for (let step = 1; ; step++) {
           signal.throwIfAborted()
           if (step > config.agent.maxSteps) throw new StudioError('MAX_STEPS')
-          const answer = await generate({ ...dependencies, skills }, {
+          const answer = await generate({ ...target, store, skills }, {
             parent: root, step, signal, task: 'chat', purpose: 'main', conversationId, role,
             available, selectedSkills: selected ? [selected.name] : [], incoming: []
           }, emit, { model, effort })

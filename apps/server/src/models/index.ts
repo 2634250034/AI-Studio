@@ -1,0 +1,186 @@
+import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { z } from 'zod'
+import { createProvider, createRedactor } from '@studio/ai-core'
+import { parseConfig, type RuntimeConfig } from '@studio/config'
+import { AccountInfo, Catalog, StudioError, type ModelCenter, type ModelEntry, type Provider, type User } from '@studio/shared'
+import { modelNetwork } from './network'
+import { persistCenter } from './persist'
+
+type Center = NonNullable<RuntimeConfig['modelCenter']>
+const update = Catalog.extend({
+  revision: z.uuid(),
+  providers: z.array(AccountInfo.extend({ API_KEY: z.string().optional(), API_URL: z.string().optional() })).max(64)
+})
+
+function initial(config: RuntimeConfig): Center {
+  return config.modelCenter ?? {
+    defaultModel: config.models.main,
+    providers: [],
+    models: config.modelOptions.map(({ name, efforts, windowTokens }) => ({
+      providerId: 'system', name, modelId: name, enabled: true, members: null, windowTokens,
+      efforts: efforts.filter(e => e !== 'default'), price: config.pricingUsdPerMillion[name]
+    }))
+  }
+}
+
+interface Options {
+  config: RuntimeConfig
+  root?: string
+  preview: boolean
+  provider?: Provider
+}
+
+export function createModelCenter({ config, root, preview, provider }: Options) {
+  let center = initial(config)
+  let revision = randomUUID()
+  let saving = false
+  let redactor = createRedactor(config)
+  const active = new Set<{ scrub: typeof redactor.sanitize }>()
+  const network = modelNetwork()
+  // Keep old credentials masked while a stream started before a key rotation is still running.
+  function sanitize<T>(value: T): T {
+    let result = redactor.sanitize(value)
+    for (const item of active) if (item.scrub !== redactor.sanitize) result = item.scrub(result)
+    return result
+  }
+  function stream() {
+    const item = { scrub: redactor.sanitize }
+    active.add(item)
+    return { ...redactor.stream(), close: () => active.delete(item) }
+  }
+
+  function visible(user: User) {
+    return center.models.filter(m => m.enabled && (user.admin || m.members === null || m.members.includes(user.id))
+      && (m.providerId === 'system' || center.providers.some(p => p.id === m.providerId && p.enabled)))
+  }
+
+  function workspace(user: User, models = visible(user)) {
+    const main = models.find(m => m.name === center.defaultModel) ?? models[0]
+    return {
+      main: main?.name ?? '',
+      modelOptions: models.map(m => ({
+        name: m.name, windowTokens: m.windowTokens, efforts: ['default' as const, ...m.efforts]
+      }))
+    }
+  }
+
+  function connect(model: ModelEntry, test = false) {
+    const account = center.providers.find(p => p.id === model.providerId)
+    if (!account && model.providerId !== 'system') throw new StudioError('INVALID_MODEL')
+    const connection = account && !preview ? account : config
+    const settings = {
+      ...config, API_URL: connection.API_URL, API_KEY: connection.API_KEY, protocol: connection.protocol,
+      context: test ? { ...config.context, outputReserveTokens: 64 } : config.context,
+      pricingUsdPerMillion: model.price ? { [model.modelId]: model.price } : {}
+    }
+    return provider ?? createProvider(settings, account && !preview ? network.send : fetch)
+  }
+
+  function resolve(user: User, requested?: string) {
+    const available = visible(user)
+    const { main, modelOptions } = workspace(user, available)
+    const name = requested ?? main
+    const model = available.find(m => m.name === name)
+    if (!model) throw new StudioError('INVALID_MODEL')
+    const run = connect(model)
+    const account = center.providers.find(p => p.id === model.providerId)
+    const selected = revision
+    // Preserve the legacy system compressor. Managed connections keep all history on the selected account.
+    const compressor = account ? name : config.models.compressor ?? config.models.main
+    const compress = provider ?? createProvider(config)
+    const dispatch: Provider = input => {
+      if (revision !== selected) {
+        const current = visible(user).find(m => m.name === name)
+        const connection = center.providers.find(p => p.id === model.providerId)
+        if (!isDeepStrictEqual(model, current) || !isDeepStrictEqual(account, connection)) {
+          throw new StudioError('INVALID_MODEL')
+        }
+      }
+      return input.model === name ? run({ ...input, model: model.modelId }) : compress(input)
+    }
+    const runtime = { ...config, modelOptions, models: { ...config.models, main: name, compressor } }
+    return { config: runtime, provider: dispatch }
+  }
+
+  function register(app: FastifyInstance, users: () => User[]) {
+    app.addHook('onClose', async () => network.close())
+    const admin = (req: FastifyRequest) => {
+      if (!req.user.admin) throw new StudioError('FORBIDDEN')
+    }
+    function summary(): ModelCenter {
+      return sanitize({
+        revision, preview, reserve: config.context.outputReserveTokens, systemProtocol: config.protocol,
+        members: users().filter(user => !user.admin), defaultModel: center.defaultModel, models: center.models,
+        providers: center.providers.map(({ id, protocol, name, enabled }) => ({ id, protocol, name, enabled }))
+      })
+    }
+
+    app.get('/api/admin/models', async req => {
+      admin(req)
+      return summary()
+    })
+    app.put('/api/admin/models', async req => {
+      admin(req)
+      const body = update.parse(req.body)
+      if (saving || body.revision !== revision) throw new StudioError('VERSION_CONFLICT')
+      const known = new Set(users().map(user => user.id))
+      if (body.models.some(m => m.members?.some(id => !known.has(id)))) throw new StudioError('INVALID_MEMBER')
+      const providers = body.providers.map(p => {
+        const prev = center.providers.find(item => item.id === p.id)
+        if (preview) {
+          if (p.API_KEY || p.API_URL) throw new StudioError('INVALID_INPUT')
+          return { ...p, API_KEY: 'demo-placeholder', API_URL: 'https://demo.invalid' }
+        }
+        if (p.API_URL !== undefined && !p.API_KEY) throw new StudioError('KEY_REQUIRED')
+        if (!prev && (!p.API_KEY || !p.API_URL)) throw new StudioError('KEY_REQUIRED')
+        return { ...p, API_KEY: p.API_KEY ?? prev?.API_KEY, API_URL: p.API_URL ?? prev?.API_URL }
+      })
+      let next: RuntimeConfig
+      try {
+        next = parseConfig({ ...config, modelCenter: { providers, models: body.models, defaultModel: body.defaultModel } })
+      } catch { throw new StudioError('INVALID_CATALOG') }
+      const nextRedactor = createRedactor(next)
+      const labels = [...providers.map(p => p.name), ...body.models.flatMap(m => [m.name, m.modelId])]
+      if (labels.some(s => nextRedactor.sanitize(s) !== s || sanitize(s) !== s)) throw new StudioError('INVALID_CATALOG')
+      saving = true
+      try {
+        if (!preview) {
+          if (!root) throw new StudioError('CONFIG_WRITE_FAILED')
+          await persistCenter(root, config, next)
+        }
+        config = next
+        redactor = nextRedactor
+        center = initial(next)
+        revision = randomUUID()
+        return summary()
+      } finally { saving = false }
+    })
+
+    let testing = false
+    app.post('/api/admin/models/test', async req => {
+      admin(req)
+      const body = z.strictObject({ revision: z.uuid(), name: z.string().max(256) }).parse(req.body)
+      if (body.revision !== revision) throw new StudioError('VERSION_CONFLICT')
+      if (testing) throw new StudioError('TEST_BUSY')
+      const model = center.models.find(m => m.name === body.name)
+      if (!model) throw new StudioError('INVALID_MODEL')
+      const run = connect(model, true)
+      testing = true
+      const started = Date.now()
+      try {
+        const result = await run({
+          signal: AbortSignal.timeout(15000), model: model.modelId, onRequest: async () => {}, onDelta: () => {},
+          layers: ['Reply only OK.', { tools: [], skills: [] }, { profile: null, skills: [] },
+            { messages: [{ id: 'probe', role: 'user', text: 'OK' }], snapshot: null, roleAnchor: null }]
+        })
+        if (!result.text.trim() || result.calls.length) throw new StudioError('MODEL_TEST_FAILED')
+        return { elapsedMs: Date.now() - started, preview }
+      } catch { throw new StudioError('MODEL_TEST_FAILED') }
+      finally { testing = false }
+    })
+  }
+  return { register, resolve, workspace, sanitize, stream }
+}
+export type ModelRegistry = ReturnType<typeof createModelCenter>

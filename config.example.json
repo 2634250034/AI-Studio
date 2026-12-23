@@ -17,6 +17,7 @@
   },
   "previewCommands": [],
   "modelOptions": [],
+  "modelCenter": null,
   "reviewDefault": "auto",
   "quota": { "monthlyTokens": null, "provider": null },
   "context": {

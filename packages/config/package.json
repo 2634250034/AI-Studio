@@ -4,6 +4,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@studio/shared": "workspace:*",
     "zod": "^4.2.1"
   }
 }

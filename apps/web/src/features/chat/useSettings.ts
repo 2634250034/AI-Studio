@@ -37,7 +37,7 @@ export function useSettings(role: Role, binding?: Binding) {
   const { mode, projectId, skill, setSkill, selectScope,
     modelName, depth, reviewMode, setModel, setDepth, setReview } = useWorkspace()
   const info = useQuery({
-    queryKey: ['workspace'], queryFn: ({ signal }) => api<WorkspaceInfo>('/api/workspace', { signal })
+    queryKey: ['workspace'], refetchInterval: 30_000, queryFn: ({ signal }) => api<WorkspaceInfo>('/api/workspace', { signal })
   })
   const projects = useQuery({
     queryKey: ['projects'], refetchInterval: 30_000, refetchOnWindowFocus: true, queryFn: ({ signal }) => api<Project[]>('/api/projects', { signal })
@@ -53,7 +53,7 @@ export function useSettings(role: Role, binding?: Binding) {
   return {
     ...settings, showProjects: () => navigate('/projects'), selectScope, setDepth, setReview, setSkill,
     setModel,
-    failure: info.isError || (projects.isError && settings.mode !== 'workflow'),
+    loaded: info.isSuccess, failure: info.isError || (projects.isError && settings.mode !== 'workflow'),
     retry: () => { void info.refetch(); void projects.refetch() }
   }
 }

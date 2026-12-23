@@ -1,4 +1,6 @@
 import { isAbsolute } from 'node:path'
+import { isIP } from 'node:net'
+import { AccountInfo, Catalog } from '@studio/shared'
 import { z } from 'zod'
 
 const value = z.string().trim().min(1).refine(v => !/^<.*>$/.test(v))
@@ -41,6 +43,16 @@ const price = z.strictObject({
 })
 
 const oauthApp = z.strictObject({ clientId: value, clientSecret: value })
+const managedAccount = AccountInfo.extend({
+  API_KEY: value.min(8).max(4096).regex(/^[!-~]+$/),
+  API_URL: endpoint.max(1024).refine(raw => {
+    if (!URL.canParse(raw)) return false
+    const url = new URL(raw)
+    return url.protocol === 'https:' && !isIP(url.hostname) && !url.hostname.includes(':')
+      && url.hostname.includes('.') && !url.hostname.endsWith('.localhost') && !url.hostname.endsWith('.local')
+  })
+})
+const center = Catalog.extend({ providers: z.array(managedAccount).max(64) })
 const auth = z.strictObject({
   publicOrigin: endpoint.refine(raw => URL.canParse(raw) && new URL(raw).pathname === '/').transform(raw => new URL(raw).origin),
   admin: z.strictObject({ username: value.max(128), passwordHash: z.string().regex(/^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/) }),
@@ -50,6 +62,7 @@ const auth = z.strictObject({
 })
 
 export const ConfigSchema = z.strictObject({
+  modelCenter: center.nullable().default(null),
   auth: auth.optional(),
   previewCommands: z.array(z.strictObject({
     projectId: z.uuid(),
@@ -97,6 +110,17 @@ export const ConfigSchema = z.strictObject({
   tools: z.array(httpTool).default([])
 }).superRefine((cfg, ctx) => {
   const c = cfg.context
+  if (cfg.modelCenter) {
+    const { providers, models, defaultModel } = cfg.modelCenter
+    const ids = new Set(providers.map(p => p.id))
+    const unique = (names: string[]) => names.length === new Set(names).size
+    if (ids.size !== providers.length || !unique(providers.map(p => p.name)) || !unique(models.map(m => m.name))
+      || models.some(m => m.windowTokens <= c.outputReserveTokens || (m.providerId !== 'system' && !ids.has(m.providerId)))
+      || (defaultModel && !models.some(m => m.name === defaultModel && m.enabled &&
+        (m.providerId === 'system' || providers.some(p => p.id === m.providerId && p.enabled))))) {
+      ctx.addIssue({ code: 'custom', path: ['modelCenter'], message: '模型目录无效' })
+    }
+  }
   if (c.compressionThresholdTokens + c.outputReserveTokens >= c.windowTokens) {
     ctx.addIssue({ code: 'custom', path: ['context'], message: '窗口须留出提示词空间' })
   }

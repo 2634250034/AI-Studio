@@ -172,6 +172,7 @@ export function useChat() {
       if (response.status === 401) window.dispatchEvent(new Event('studio:unauthorized'))
       if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
         const info = await response.json().catch(() => null)
+        if (info?.code === 'INVALID_MODEL') void client.invalidateQueries({ queryKey: ['workspace'] })
         failure = messages[info?.code] ?? '请求未能开始，请检查本地服务。'
         return
       }

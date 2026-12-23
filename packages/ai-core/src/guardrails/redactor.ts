@@ -6,6 +6,7 @@ const assignment = /((?:api[-_]?(?:key|url)|authorization|cookie|password(?:hash
 
 export function createRedactor(config: RuntimeConfig) {
   const secrets = [config.API_KEY, config.API_URL]
+  for (const account of config.modelCenter?.providers ?? []) secrets.push(account.API_KEY, account.API_URL)
   if (config.auth) {
     const { admin, wecom, dingtalk, feishu } = config.auth
     secrets.push(admin.passwordHash, wecom?.secret ?? '', dingtalk?.clientSecret ?? '', feishu?.clientSecret ?? '')

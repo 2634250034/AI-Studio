@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "tsx watch apps/server/src/main.ts",
+    "setup:studio": "tsx apps/server/src/setup.ts",
     "start": "tsx apps/server/src/main.ts",
     "demo": "tsx apps/server/src/demo.ts",
     "typecheck": "tsc --noEmit",
