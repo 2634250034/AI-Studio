@@ -13,6 +13,7 @@ let app: ReturnType<typeof Fastify>
 let root: string
 let allowed: boolean
 let writable: boolean
+let protect: boolean
 const id = randomUUID()
 const base = '/api/projects/' + id + '/git/'
 
@@ -39,13 +40,14 @@ beforeEach(() => {
   run('init', '--template=', '-b', 'main')
   allowed = true
   writable = true
+  protect = true
   const instance = Fastify()
   app = instance
   instance.addHook('onRequest', async req => {
     req.user = { id: 'tester', name: '测试成员', provider: 'wecom', admin: false }
   })
   instance.setErrorHandler((e, _, reply) => reply.code(400).send({ code: e instanceof StudioError ? e.code : 'INVALID' }))
-  const scope = () => ({ listProjects: () => allowed ? [{ id, path: root }] : [] }) as Store
+  const scope = () => ({ listProjects: () => allowed ? [{ id, path: root, protectLargeFiles: protect }] : [] }) as Store
   registerChanges(app, { scope, canWrite: () => writable, sanitize: v => v })
 })
 afterEach(async () => {
@@ -152,3 +154,39 @@ it('permits a fast-forward only after a clean check, and refuses divergence', as
   expect(await change('pull', { confirmed: true })).toEqual({ code: 'GIT_DIVERGED' })
   expect(run('rev-parse', 'HEAD')).toBe(local)
 }, 15000)
+
+const limit = 10 * 1024 * 1024
+it('filters staged blobs by exact size, escapes local excludes and preserves a different working copy', async () => {
+  const file = '视频 [1].bin'
+  writeFileSync(join(root, file), Buffer.alloc(limit + 1))
+  writeFileSync(join(root, 'boundary.bin'), Buffer.alloc(limit))
+  run('add', '--', file, 'boundary.bin')
+  save(file, 'smaller version')
+  expect((await status()).large).toEqual([file])
+  expect(await change('commit', { confirmed: true, message: 'boundary' }))
+    .toEqual({ ok: true, skipped: [file], committed: true })
+  expect(run('ls-tree', '--name-only', 'HEAD')).toBe('boundary.bin')
+  expect(run('-c', 'core.quotePath=false', 'check-ignore', '--', file)).toBe(file)
+  expect(readFileSync(join(root, file), 'utf8')).toBe('smaller version')
+  save('视频 1.bin', 'other')
+  expect((await status()).entries.map((e: {file: string}) => e.file)).toContain('视频 1.bin')
+})
+
+it('does not create an empty commit or delete a tracked file when the only change is above 10 MiB', async () => {
+  save('tracked.bin', 'original')
+  run('add', '--', 'tracked.bin')
+  run('commit', '-qm', 'base')
+  const head = run('rev-parse', 'HEAD')
+  writeFileSync(join(root, 'tracked.bin'), Buffer.alloc(limit + 1))
+  run('add', '--', 'tracked.bin')
+  expect(await change('commit', { confirmed: true, message: 'large' }))
+    .toEqual({ ok: true, committed: false, skipped: ['tracked.bin'] })
+  expect(run('rev-parse', 'HEAD')).toBe(head)
+  expect(run('diff', '--cached', '--name-only')).toBe('')
+  expect(run('show', ':tracked.bin')).toBe('original')
+  expect(readFileSync(join(root, 'tracked.bin'))).toHaveLength(limit + 1)
+  protect = false
+  expect(await change('stage', { file: 'tracked.bin' })).toEqual({ ok: true })
+  expect(await change('commit', { confirmed: true, message: 'allow' })).toEqual({ ok: true })
+  expect(Number(run('cat-file', '-s', 'HEAD:tracked.bin'))).toBe(limit + 1)
+})

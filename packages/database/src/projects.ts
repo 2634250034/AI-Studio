@@ -3,7 +3,7 @@ import { stageNames, StudioError, type Store } from '@studio/shared'
 import { and, count, desc, eq, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { forbidden, type Access } from './collaboration'
-import { conversationOwners, conversations, messages, projectMembers, projects, projectStages } from './schema'
+import { botProjects, bots as botTable, conversationOwners, conversations, messages, projectMembers, projects, projectStages } from './schema'
 
 type ProjectStore = Pick<Store,
   'listProjects' | 'addProject' | 'createConversation' | 'getBinding' | 'bindProject'>
@@ -14,6 +14,7 @@ export function projectStore(db: BetterSQLite3Database, sanitize: <T>(value: T) 
     listProjects() {
       return db.select({
         id: projects.id, name: projects.name, path: projects.path, createdAt: projects.createdAt,
+        defaultBotId: projects.defaultBotId, baselineBranch: projects.baselineBranch, protectLargeFiles: projects.protectLargeFiles,
         conversationCount: count(messages.id),
       }).from(projects)
         .leftJoin(conversations, and(eq(conversations.projectId, projects.id), chatFilter))
@@ -21,18 +22,29 @@ export function projectStore(db: BetterSQLite3Database, sanitize: <T>(value: T) 
         .where(projectFilter).groupBy(projects.id).orderBy(desc(projects.createdAt), desc(projects.id)).all()
         .map(row => ({ ...row, name: sanitize(row.name), path: sanitize(row.path) }))
     },
-    addProject(name, path) {
+    addProject(name, path, options) {
+      if (options?.baselineBranch && sanitize(options.baselineBranch) !== options.baselineBranch) throw new StudioError('INVALID_BRANCH')
       if (sanitize(path) !== path) throw new StudioError('INVALID_PROJECT_PATH')
       return db.transaction(tx => {
-        const row = tx.insert(projects).values({ id: randomUUID(), name: sanitize(name), path, createdAt: Date.now() })
+        const defaultBotId = options?.defaultBotId ?? null
+        if (defaultBotId && !bots.assignable().some(bot => bot.id === defaultBotId)) throw new StudioError('BOT_UNAVAILABLE')
+        const row = tx.insert(projects).values({
+          id: randomUUID(), name: sanitize(name), path, createdAt: Date.now(), defaultBotId,
+          baselineBranch: options?.baselineBranch ?? null, protectLargeFiles: options?.protectLargeFiles ?? true
+        })
           .onConflictDoNothing({ target: projects.path }).returning().get()
         if (!row) throw new StudioError('PROJECT_EXISTS')
+        if (defaultBotId) {
+          tx.insert(botProjects).values({ projectId: row.id, botId: defaultBotId, memory: '' }).run()
+          tx.update(botTable).set({ revision: sql`${botTable.revision} + 1` }).where(eq(botTable.id, defaultBotId)).run()
+        }
         tx.insert(projectMembers).values({ projectId: row.id, userId, owner: true }).run()
         tx.insert(projectStages).values(stageNames.map((_, index) => {
           const day = sql`date(${row.createdAt} / 1000, 'unixepoch', 'localtime', ${'+' + index + ' days'})`
           return { projectId: row.id, index, start: day, end: day }
         })).run()
-        return { id: row.id, name: row.name, path: row.path, createdAt: row.createdAt, conversationCount: 0 }
+        return { id: row.id, name: row.name, path: row.path, createdAt: row.createdAt, conversationCount: 0,
+          defaultBotId, baselineBranch: row.baselineBranch, protectLargeFiles: row.protectLargeFiles }
       })
     },
     createConversation(role, binding = { mode: 'workflow', projectId: null }) {

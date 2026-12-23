@@ -1,13 +1,18 @@
-import { Bot, ClipboardCheck, CodeXml, FilePenLine, Layers3, ListChecks, MessagesSquare, Palette, Rocket, Server, ShieldCheck } from 'lucide-react'
 import type { BotIdentity } from '@studio/shared'
 import s from './bots.module.scss'
 
-const icons = {
-  manager: ListChecks, product: FilePenLine, design: Palette, frontend: CodeXml, backend: Server,
-  architect: Layers3, qa: ClipboardCheck, review: ShieldCheck, ops: Rocket, meeting: MessagesSquare, custom: Bot
+// Preserve existing avatar IDs so saved Bots use the new artwork without a migration.
+const animals = {
+  manager: 'lion', product: 'fox', design: 'cat', frontend: 'raccoon', backend: 'bear',
+  architect: 'owl', qa: 'rabbit', review: 'wolf', ops: 'tiger', meeting: 'koala', custom: 'panda'
+}
+
+export function animalImage(kind: BotIdentity['avatar']) {
+  return '/animals/' + animals[kind] + '.png'
 }
 
 export function Avatar({ kind }: { kind: BotIdentity['avatar'] }) {
-  const Icon = icons[kind]
-  return <span className={s.avatar} data-kind={kind} aria-hidden><Icon size={24} /></span>
+  return <span className={s.avatar} data-kind={kind} aria-hidden>
+    <img src={animalImage(kind)} alt="" width={40} height={40} />
+  </span>
 }

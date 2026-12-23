@@ -11,6 +11,9 @@ export interface Project {
   path: string
   createdAt: number
   conversationCount: number
+  defaultBotId?: string | null
+  baselineBranch?: string | null
+  protectLargeFiles?: boolean
 }
 export interface WorkspaceInfo {
   main: string
@@ -176,7 +179,7 @@ export interface Store {
   getBinding(id: string): Binding | null
   bindProject(id: string, projectId: string): void
   listProjects(): Project[]
-  addProject(name: string, path: string): Project
+  addProject(name: string, path: string, options?: import('./projectOptions').ProjectOptions): Project
   tokenUsage(fromMs: number, toMs: number): { used: number; unknown: number }
   listConversations(offset: number, limit: number, filter?: { projectId?: string; mode?: 'workflow' | 'legacy' }): import('./http').ConversationListItem[]
   getRole(id: string): Role | null
@@ -238,3 +241,4 @@ export * from './progress'
 export * from './collaboration'
 export * from './models'
 export * from './bots'
+export * from './projectOptions'

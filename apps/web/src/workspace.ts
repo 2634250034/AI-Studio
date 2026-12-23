@@ -27,7 +27,10 @@ interface Workspace {
 
 export const useWorkspace = create<Workspace>(set => ({
   mode: 'project', projectId: null, skill: null, library: null,
-  selectScope: (mode, projectId) => set({ mode, projectId: mode === 'project' ? projectId : null }),
+  selectScope: (mode, projectId) => set(state => ({
+    mode, projectId: mode === 'project' ? projectId : null,
+    ...(state.projectId !== projectId || state.mode !== mode ? { modelName: '', depth: 'default' as const } : {})
+  })),
   setSkill: skill => set({ skill }),
   setLibrary: library => set({ library }),
   modelName: '', depth: 'default',

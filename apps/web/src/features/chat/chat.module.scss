@@ -39,7 +39,7 @@
 }
 
 .hero {
-  > span { width: 100%; height: auto; aspect-ratio: 1; border-radius: 32%; svg { width: 50%; height: 50% } }
+  > span { width: 100%; height: auto; aspect-ratio: 1; border-radius: 32% }
   flex: none;
   width: clamp(76px, 12dvh, 98px);
   height: auto;
@@ -95,7 +95,7 @@
   > span { overflow: hidden; text-overflow: ellipsis }
   &:hover:not(:disabled), &[data-state=open] { background: var(--hover); color: var(--ink) }
 }
-.role { flex: none }
+.bot { max-width: 29%; color: var(--ink); img { flex: none } }
 .skill { max-width: 26%; svg:first-child { color: light-dark(#745acd,#afa2f6) } }
 .model { margin-left: auto; color: var(--ink); font-weight: 550; max-width: 33%; svg:first-child { color: var(--blue) } }
 .depth { flex: none }
@@ -126,16 +126,6 @@
     &:hover:not(:disabled), &[data-state=open] { background: var(--sel) }
   }
 }
-@container (max-width: 570px) {
-  .scope:has(.bot) {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
-    .project { grid-column: span 2 }
-    .project, .bot { max-width: 100%; justify-content: center }
-    .bot { max-width: 34cqi }
-    .review { justify-self: start }
-  }
-}
-.bot { max-width: 35%; color: var(--blue) }
 .project { max-width: 36%; color: var(--ink); svg:first-child { color: var(--blue) } }
 .mode, .review { flex: none }
 .meter {
@@ -232,7 +222,7 @@
   line-height: 1.7;
 }
 .assistant {
-  > span { width: 26px; height: 26px; border-radius: 9px; svg { width: 15px; height: 15px } }
+  > span { width: 26px; height: 26px; border-radius: 9px }
   gap: 8px;
   margin: 26px 0 10px;
   font-size: 15px;
@@ -292,8 +282,8 @@
   .meter span { display: none }
 }
 @container (max-width: 455px) {
-  .controls .role, .controls .skill { padding: 0; width: 32px; justify-content: center; flex: none }
-  .role span, .role svg:last-child, .skill span, .skill svg:last-child { display: none }
+  .controls .bot, .controls .skill { padding: 0; width: 32px; justify-content: center; flex: none }
+  .bot span, .bot svg:last-child, .skill span, .skill svg:last-child { display: none }
   .model { max-width: 45% }
   .depth svg:first-child { display: none }
   .scope .option svg:last-child { display: none }
@@ -307,7 +297,7 @@
   .go { margin-left: 0; width: 34px; height: 34px }
 }
 @container (max-width: 302px) {
-  .controls .role, .controls .skill { width: 28px }
+  .controls .bot, .controls .skill { width: 28px }
   .model svg:first-child { display: none }
   .meter span { display: inline }
   .project { max-width: 52% }

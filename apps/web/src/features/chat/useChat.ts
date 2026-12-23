@@ -9,7 +9,6 @@ import { useSettings } from './useSettings'
 import { advance, type Execution } from './execution'
 import { loadHistory, type Turn } from './history'
 
-export const roleNames: Record<Role, string> = { frontend: '前端', ui: '设计', backend: '后端' }
 const messages: Record<string, string> = {
   BOT_UNAVAILABLE: 'Bot 已停用、授权已变化或不可用，请刷新后重试。',
   INVALID_MODEL: '该模型已不可用，请刷新后重新选择。',
@@ -59,7 +58,7 @@ export function useChat() {
   })
   const turns = history.data?.turns ?? []
   const role = history.data?.role ?? newRole
-  const requestedBot = id ? current?.botId : new URLSearchParams(location.search).get('bot') ?? undefined
+  const requestedBot = id ? current?.botId ?? 'none' : new URLSearchParams(location.search).get('bot') ?? undefined
   const settings = useSettings(role, history.data, requestedBot)
   const { setSkill, selectScope } = settings
   const traceId = (current ?? turns.at(-1))?.traceId ?? null
@@ -102,6 +101,7 @@ export function useChat() {
       setSkill(null)
       if (state?.reset) {
         setNewRole('frontend')
+        useWorkspace.getState().setModel('')
         navigate(location.pathname + location.search, { replace: true, state: null })
       }
     }
@@ -110,17 +110,10 @@ export function useChat() {
   function changeBot(botId: string) {
     if (!settings.project || (settings.botId ?? '') === botId) return
     setSkill(null)
-    navigate(workspaceUrl('chat', undefined, settings.project.id, undefined, false, botId), {
+    useWorkspace.getState().setModel('')
+    navigate(workspaceUrl('chat', undefined, settings.project.id, undefined, false, botId || 'none'), {
       replace: !id, state: { draft, role }
     })
-  }
-
-  function changeRole(next: Role) {
-    if (role === next) return
-    if (id || job.current) navigate(settings.botId
-      ? workspaceUrl('chat', undefined, settings.project?.id, undefined, false, settings.botId)
-      : '/', { state: { role: next, draft } })
-    else setNewRole(next)
   }
 
   function changeScope(mode: 'workflow' | 'project', projectId: string | null) {
@@ -166,7 +159,8 @@ export function useChat() {
       let conversationId = id
       if (!conversationId) {
         const created = await api<{ conversationId: string }>('/api/conversations', {
-          method: 'POST', body: { role, mode: settings.mode, botId: settings.botId, projectId: settings.project?.id ?? null }, signal
+          method: 'POST', body: { role, mode: settings.mode, projectId: settings.project?.id ?? null,
+            ...(settings.mode === 'project' && { botId: settings.botId ?? null }) }, signal
         })
         signal.throwIfAborted()
         conversationId = created.conversationId
@@ -238,7 +232,7 @@ export function useChat() {
   }
 
   return {
-    id, turns, live: current, draft, setDraft, role, changeRole, settings, changeBot, changeScope, bindLegacy, binding,
+    id, turns, live: current, draft, setDraft, role, settings, changeBot, changeScope, bindLegacy, binding,
     send, notice, stop: () => job.current?.controller.abort(),
     loading: !!id && history.isPending && !current, history
   }

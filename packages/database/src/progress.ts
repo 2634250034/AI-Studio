@@ -27,6 +27,7 @@ export function createProgressRepository(
     const lastActivityAt = sql<number>`max(${projects.createdAt}, ${projects.updatedAt}, coalesce(${chats.last}, 0))`
     const rows = db.select({
       id: projects.id, name: projects.name, path: projects.path, createdAt: projects.createdAt,
+      defaultBotId: projects.defaultBotId, baselineBranch: projects.baselineBranch, protectLargeFiles: projects.protectLargeFiles,
       status: projects.status, lastActivityAt,
       conversationCount: sql<number>`coalesce(${chats.n}, 0)`,
       total: sql<number>`coalesce(${tasks.total}, 0)`,

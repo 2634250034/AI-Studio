@@ -52,3 +52,17 @@ it('limits the composer to assigned models and skills, and never demotes a block
   expect(workspaceUrl('files', undefined, 'p', undefined, false, 'b')).toBe('/workspace/files?project=p&bot=b')
   expect(workspaceUrl('files', 'conversation', 'p', undefined, false, 'b')).toBe('/chat/conversation/files')
 })
+
+it('applies a project default only to new conversations and remembers an explicit opt-out', () => {
+  const input = {
+    info, projects: [{ ...projects[0], defaultBotId: bot.id }], role: 'frontend' as const,
+    mode: 'project' as const, projectId: 'p', modelName: '', depth: 'default' as const,
+    skill: null, bots: [bot]
+  }
+  expect(resolveSettings(input)).toMatchObject({ botId: 'b', model: { name: 'B' } })
+  expect(resolveSettings({ ...input, botId: 'none' })).toMatchObject({ botId: undefined, model: { name: 'A' } })
+  expect(resolveSettings({ ...input, binding: { mode: 'project', projectId: 'p' } })).toMatchObject({
+    botId: undefined, model: { name: 'A' }
+  })
+  expect(render(h(BotGrid, props))).toContain('/animals/fox.png')
+})

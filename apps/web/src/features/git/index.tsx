@@ -43,10 +43,15 @@ function RepositoryPage({ id }: {id: string}) {
     mutationFn: async ({ action, revision }: { action: Action; revision: string }) => {
       const body = 'file' in action ? { revision, file: action.file }
         : { revision, confirmed: true, message: action.type === 'commit' ? message.trim() : undefined }
-      await api(base + action.type, { method: 'POST', body })
+      return api<{ skipped?: string[]; committed?: boolean }>(base + action.type, { method: 'POST', body })
     },
-    onSuccess(_, { action }) {
-      if (action.type === 'commit') setMessage('')
+    onSuccess(result, { action }) {
+      if (action.type === 'commit' && result.committed !== false) setMessage('')
+      if (result.skipped?.length) {
+        const reason = action.type === 'stage' ? '未暂存' : result.committed ? '已提交其余文件' : '没有可提交的文件'
+        setFeedback(reason + ' · 已跳过 ' + result.skipped.length + ' 个超过 10 MiB 的文件，工作区内容保留。')
+        return
+      }
       setFeedback(({ commit: '已提交到本地分支', pull: '已与上游核对，当前分支无需进一步快进',
         stage: '已暂存', unstage: '已取消暂存，工作区内容保留' })[action.type])
     },
@@ -105,6 +110,7 @@ function RepositoryPage({ id }: {id: string}) {
               <Download size={15} />拉取
             </button>}
           </Glass>
+          <p className={s.hint}>基线分支 · {repo.baselineBranch ?? '未指定'}　 大文件保护 · {repo.protectLargeFiles === false ? '关闭' : '10 MiB'}</p>
           <nav>
             <button aria-pressed={!history} onClick={() => setHistory(false)}>文件更改 · {repo.entries.length}</button>
             <button aria-pressed={history} onClick={() => setHistory(true)}>提交记录</button>
@@ -117,8 +123,9 @@ function RepositoryPage({ id }: {id: string}) {
             <strong>{confirmation.type === 'commit' ? '确认本地提交' : '确认快进拉取'} · {project?.name} / {repo.branch}</strong>
             {confirmation.type === 'commit' ? <>
               <p>{message.trim()}</p>
-              <ul>{staged.map(entry => <li key={entry.file}>{entry.file}</li>)}</ul>
-              <p className={s.hint}>将提交上列全部暂存文件，包括其他成员暂存的内容。不会推送到远端。</p>
+              <ul>{staged.map(entry => <li key={entry.file}>{entry.file}
+                {repo.large?.includes(entry.file) && ' · 超过 10 MiB，将取消暂存'}</li>)}</ul>
+              <p className={s.hint}>提交符合条件的暂存文件，包括其他成员暂存的内容。不会推送到远端。</p>
             </> : <p>从 {repo.upstream} 拉取并更新共享工作区，仅允许快进。</p>}
             <div>
               <button disabled={blocked} onClick={() => setConfirm(undefined)}>取消</button>

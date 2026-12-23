@@ -155,7 +155,7 @@ try {
   ]) {
     const [, title, duties] = botTemplates.find(([key]) => key === avatar)!
     await post('bots', { name, avatar, title, department: '体验团队', duties, style: '先给出结论，再列出行动项。',
-      enabled: true, models: ['Demo Pro', 'Demo Lite'], defaultModel: 'Demo Pro',
+      enabled: true, allowNewProjects: true, models: ['Demo Pro', 'Demo Lite'], defaultModel: 'Demo Pro',
       skills: ['meeting-notes'], tools: [], projects: [{ projectId, memory }] })
   }
   for (const role of [...roles].reverse()) {

@@ -1,10 +1,11 @@
 import { access, constants, realpath, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { IdParam, ProjectStatusSchema, StudioError, TaskChanges, TaskInput, type Store } from '@studio/shared'
+import { IdParam, projectOptions, ProjectStatusSchema, StudioError, TaskChanges, TaskInput, type Store } from '@studio/shared'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { initializeRepository } from './repositories/setup'
 
-const project = z.strictObject({
+const project = projectOptions.extend({
   name: z.string().trim().min(1).max(120),
   path: z.string().trim().min(1).max(4096),
 })
@@ -30,7 +31,7 @@ const stageParam = IdParam.extend({ index: z.coerce.number().int().min(0).max(4)
 const schedule = z.strictObject({ start: z.iso.date(), end: z.iso.date() })
 const grant = z.strictObject({ userId: z.string().min(1), enabled: z.boolean() })
 
-export function registerProjects(app: FastifyInstance, scope: (req: FastifyRequest) => Store, restricted = false) {
+export function registerProjects(app: FastifyInstance, scope: (req: FastifyRequest) => Store, restricted = false, sanitize: <T>(v: T) => T = v => v) {
   app.get('/api/projects', async req => scope(req).listProjects()
     .map(project => req.user.admin ? project : { ...project, path: '' }))
   app.get('/api/projects/overview', async req => scope(req).progress.overview()
@@ -81,8 +82,16 @@ export function registerProjects(app: FastifyInstance, scope: (req: FastifyReque
   })
   app.post('/api/projects', async (req, reply) => {
     if (restricted || !req.user.admin) throw new StudioError('FORBIDDEN')
-    const { name, path } = project.parse(req.body)
-    return reply.code(201).send(scope(req).addProject(name, await localDirectory(path)))
+    const { name, path, ...options } = project.parse(req.body)
+    const directory = await localDirectory(path)
+    const store = scope(req)
+    if (store.listProjects().some(p => p.path === directory)) throw new StudioError('PROJECT_EXISTS')
+    if (sanitize(directory) !== directory) throw new StudioError('INVALID_PROJECT_PATH')
+    if (options.defaultBotId && !store.bots.assignable().some(b => b.id === options.defaultBotId)) {
+      throw new StudioError('BOT_UNAVAILABLE')
+    }
+    const prepared = await initializeRepository(directory, options, req.user.name, sanitize, AbortSignal.timeout(120_000))
+    return reply.code(201).send(store.addProject(name, directory, prepared))
   })
   app.put('/api/conversations/:id/project', async req => {
     const { id } = IdParam.parse(req.params)

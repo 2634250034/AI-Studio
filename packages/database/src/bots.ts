@@ -19,6 +19,11 @@ export function createBotRepository(
 
   return {
     require,
+    assignable() {
+      return db.select().from(bots).orderBy(desc(bots.updatedAt)).all()
+        .filter(({ settings }) => settings.enabled && (scope.admin || settings.allowNewProjects))
+        .map(({ id, settings: { name, title, avatar, models } }) => sanitize({ id, name, title, avatar, models }))
+    },
     list() {
       const grants = db.select({ botId: botProjects.botId, projectId: botProjects.projectId, memory: botProjects.memory })
         .from(botProjects).innerJoin(projects, eq(projects.id, botProjects.projectId))
@@ -45,6 +50,13 @@ export function createBotRepository(
           const result = tx.update(bots).set(values)
             .where(and(eq(bots.id, id), eq(bots.revision, update.revision))).run()
           if (!result.changes) throw new StudioError('VERSION_CONFLICT')
+          const retained = new Set(grants.map(grant => grant.projectId))
+          const defaults = tx.select({ id: projects.id }).from(projects).where(eq(projects.defaultBotId, id)).all()
+          for (const project of defaults) {
+            if (!settings.enabled || !retained.has(project.id)) {
+              tx.update(projects).set({ defaultBotId: null }).where(eq(projects.id, project.id)).run()
+            }
+          }
           tx.delete(botProjects).where(eq(botProjects.botId, id)).run()
         } else tx.insert(bots).values({ id, ...values }).run()
         if (grants.length) tx.insert(botProjects).values(grants.map(g => ({ botId: id, ...g }))).run()

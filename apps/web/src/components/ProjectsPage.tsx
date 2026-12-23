@@ -33,6 +33,7 @@ export function ProjectsPage() {
   function created(project: Project) {
     client.setQueryData<Project[]>(['projects'], old => [project, ...(old ?? []).filter(p => p.id !== project.id)])
     void client.invalidateQueries({ queryKey: ['projects'] })
+    void client.invalidateQueries({ queryKey: ['bots'] })
     choose(project.id)
   }
   if (isError) return <button className={s.empty} onClick={() => refetch()}>项目读取失败，点击重试</button>

@@ -58,7 +58,7 @@ export function BotEditor({ bot, directory, projects, info }: Options) {
     if (!draft.name.trim() || !draft.title.trim() || !draft.duties.trim()) return invalid('身份', '请填写名称、职位和工作职责。')
     if (!draft.models.length || (draft.enabled && missingModels.length)) return invalid('模型', '请至少选择一个可用模型，并取消不可用模型。')
     if (draft.enabled && (missingSkills.length || missingTools.length)) return invalid('技能与工具', '请取消已不可用的技能或工具。')
-    if (draft.enabled && !draft.projects.length) return invalid('项目与记忆', '启用 Bot 前请至少授权一个项目。')
+    if (draft.enabled && !draft.allowNewProjects && !draft.projects.length) return invalid('项目与记忆', '请至少授权一个项目，或允许成员在创建项目时选用。')
     const result = BotInput.safeParse(draft)
     if (!result.success) return setError('请检查各项设置后再保存。')
     const removed = bot?.projects.some(old => old.memory && !draft.projects.some(p => p.projectId === old.projectId))
@@ -70,6 +70,7 @@ export function BotEditor({ bot, directory, projects, info }: Options) {
         method: bot ? 'PUT' : 'POST', body: bot ? { revision, bot: result.data } : result.data
       })
       await client.invalidateQueries({ queryKey: ['bots'] })
+      void client.invalidateQueries({ queryKey: ['projects'] })
       navigate('/bots', { replace: true })
     } catch (cause) {
       setError(cause instanceof ApiError && cause.code === 'VERSION_CONFLICT'
@@ -142,6 +143,8 @@ export function BotEditor({ bot, directory, projects, info }: Options) {
         </>}
       </>}
       {tab === '项目与记忆' && <>
+        {admin && <div className={s.grant}><label><input type="checkbox" checked={!!draft.allowNewProjects}
+          onChange={e => change({ allowNewProjects: e.target.checked })} />允许成员创建项目时选用此 Bot</label></div>}
         <p>项目记忆由管理员明确填写，在该项目内跨会话共享。项目成员可见，内容会发送给所选模型，请勿填写凭据。</p>
         {!projects.length && <Link to="/projects">前往本地项目添加项目</Link>}
         {projects.map(project => {

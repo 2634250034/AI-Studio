@@ -21,7 +21,7 @@ export function resolveSettings(input: SettingsInput) {
   const { role, binding, info, projects, modelName, depth, skill, reviewMode } = input
   const { mode, projectId } = binding ?? input
   const project = projects.find(p => p.id === projectId)
-  const botId = binding ? binding.botId : input.botId
+  const botId = binding ? binding.botId : input.botId === 'none' ? undefined : input.botId ?? project?.defaultBotId ?? undefined
   const bots = input.bots?.filter(b => b.enabled && b.projects.some(p => p.projectId === projectId)) ?? []
   const bot = bots.find(b => b.id === botId)
   const unavailable = !!botId && !bot
@@ -39,7 +39,6 @@ export function resolveSettings(input: SettingsInput) {
 }
 
 export function useSettings(role: Role, binding?: Binding, requestedBot?: string) {
-  const botId = binding ? binding.botId : requestedBot
   const [choice, setChoice] = useState({ id: '', model: '' })
   const directory = useQuery({
     queryKey: ['bots'], refetchInterval: 30_000, queryFn: ({ signal }) => api<BotDirectory>('/api/bots', { signal })
@@ -58,20 +57,23 @@ export function useSettings(role: Role, binding?: Binding, requestedBot?: string
     if (binding) selectScope(binding.mode === 'workflow' ? 'workflow' : 'project', binding.projectId)
   }, [binding?.mode, binding?.projectId, selectScope])
 
+  const preferred = projects.data?.find(p => p.id === projectId)?.defaultBotId
+  const botId = binding ? binding.botId : requestedBot ?? preferred ?? undefined
+  const useBot = !!botId && botId !== 'none'
   const settings = resolveSettings({
     role, mode, projectId, binding, botId, bots: directory.data?.bots,
     info: info.data, projects: projects.data ?? [], depth, skill, reviewMode,
-    modelName: botId ? (choice.id === botId ? choice.model : '') : modelName
+    modelName: useBot ? (choice.id === botId ? choice.model : '') : modelName
   })
   return {
     ...settings, showProjects: () => navigate('/projects'), selectScope, setDepth, setReview, setSkill,
     setModel: (name: string) => {
-      if (!botId) return setModel(name)
+      if (!botId || !useBot) return setModel(name)
       setChoice({ id: botId, model: name })
       setDepth('default')
     },
     fetchingBots: directory.isPending,
-    loaded: info.isSuccess, failure: info.isError || (!!botId && directory.isError) || (projects.isError && settings.mode !== 'workflow'),
+    loaded: info.isSuccess, failure: info.isError || (useBot && directory.isError) || (projects.isError && settings.mode !== 'workflow'),
     retry: () => { void info.refetch(); void projects.refetch(); void directory.refetch() }
   }
 }
