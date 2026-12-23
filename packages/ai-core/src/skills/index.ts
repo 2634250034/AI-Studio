@@ -34,16 +34,21 @@ function read<T>(path: string, schema: z.ZodType<T>): T {
 export function createSkillRegistry(root = rootDirectory) {
   const entries = new Map<string, Entry>()
   const loaded = new Map<string, z.infer<typeof body>>()
-  const dirs = readdirSync(root, { withFileTypes: true }).filter(item => item.isDirectory())
-  for (const dir of dirs.map(item => item.name).sort()) {
-    const entry = read(join(root, dir, 'index.json'), manifest)
-    const task = dir === 'meeting-extract' ? 'extract' : dir === 'meeting-project' ? 'project' : 'chat'
-    if (entry.name !== dir || entry.task !== task ||
-        (task !== 'chat' && (entry.roles || entry.boundTools.length || entry.triggers.length))) {
-      throw new StudioError('INVALID_SKILL')
+  function reload() {
+    entries.clear()
+    loaded.clear()
+    const dirs = readdirSync(root, { withFileTypes: true }).filter(item => item.isDirectory())
+    for (const dir of dirs.map(item => item.name).sort()) {
+      const entry = read(join(root, dir, 'index.json'), manifest)
+      const task = dir === 'meeting-extract' ? 'extract' : dir === 'meeting-project' ? 'project' : 'chat'
+      if (entry.name !== dir || entry.task !== task ||
+          (task !== 'chat' && (entry.roles || entry.boundTools.length || entry.triggers.length))) {
+        throw new StudioError('INVALID_SKILL')
+      }
+      entries.set(entry.name, entry)
     }
-    entries.set(entry.name, entry)
   }
+  reload()
 
   function allowed(entry: Entry, task: Task, role: Role | null) {
     return entry.task === task && (!entry.roles || (role !== null && entry.roles.includes(role)))
@@ -95,7 +100,7 @@ export function createSkillRegistry(root = rootDirectory) {
     }))
   }
 
-  return { index, route, load, catalog }
+  return { index, route, load, catalog, reload }
 }
 export type SkillRegistry = ReturnType<typeof createSkillRegistry>
 

@@ -1,6 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { cp, mkdir } from 'node:fs/promises'
+import { cp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { registerInspector } from './workspace/inspector'
@@ -199,6 +199,30 @@ export function createServer({ config, database, configRoot, provider, tools = [
     await mkdir(dirname(destination), { recursive: true, mode: 0o700 })
     await cp(source, destination, { recursive: true, force: true, errorOnExist: false })
     return { ok: true, name: input.name, target: input.target, location: input.target === 'project' ? '.ai-studio/skills/' + input.name : 'data/agent-skills/' + input.agentId + '/' + input.name }
+  })
+  const saveSkill = async (input: { manifest: unknown; body: unknown }, admin: boolean) => {
+    if (!admin) throw new StudioError('FORBIDDEN')
+    const manifest = z.strictObject({ name: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), when: z.string().trim().min(1).max(256), task: z.enum(['chat', 'extract', 'project']), triggers: z.array(z.string().trim().min(1).max(256)), boundTools: z.array(z.string().trim().min(1).max(256)), roles: z.array(z.enum(['frontend', 'ui', 'backend'])).min(1).optional() }).parse(input.manifest)
+    const body = z.strictObject({ instructions: z.string().trim().min(1), outputFormat: z.string().trim().min(1) }).parse(input.body)
+    if (manifest.task !== 'chat' && (manifest.roles || manifest.triggers.length || manifest.boundTools.length)) throw new StudioError('INVALID_INPUT')
+    const dir = join(skillRoot, manifest.name)
+    try { await mkdir(dir, { recursive: false, mode: 0o755 }) } catch { throw new StudioError('PROJECT_EXISTS') }
+    try {
+      await writeFile(join(dir, 'index.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx', mode: 0o644 })
+      await writeFile(join(dir, 'body.json'), JSON.stringify(body, null, 2) + '\n', { flag: 'wx', mode: 0o644 })
+      skills.reload()
+      return { ok: true, name: manifest.name }
+    } catch (error) {
+      throw error instanceof StudioError ? error : new StudioError('INVALID_INPUT')
+    }
+  }
+  app.post('/api/skills/create', async req => {
+    const input = z.strictObject({ name: z.string(), when: z.string(), instructions: z.string(), outputFormat: z.string(), triggers: z.array(z.string()).default([]) }).parse(req.body)
+    return saveSkill({ manifest: { name: input.name, when: input.when, task: 'chat', triggers: input.triggers, boundTools: [] }, body: { instructions: input.instructions, outputFormat: input.outputFormat } }, req.user.admin)
+  })
+  app.post('/api/skills/import', async req => {
+    const input = z.strictObject({ manifest: z.record(z.string(), z.any()), body: z.record(z.string(), z.any()) }).parse(req.body)
+    return saveSkill(input, req.user.admin)
   })
   app.post('/api/traces/:traceId/reviews/:requestId', async req => {
     const { traceId, requestId } = z.object({ traceId: z.uuid(), requestId: z.uuid() }).parse(req.params)

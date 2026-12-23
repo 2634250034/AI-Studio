@@ -24,6 +24,7 @@ const ModelsPage = lazy(() => import('./features/models').then(m => ({ default: 
 const ProjectsPage = lazy(() => import('./components/ProjectsPage').then(m => ({ default: m.ProjectsPage })))
 const Cockpit = lazy(() => import('./features/cockpit').then(m => ({ default: m.Cockpit })))
 const Meetings = lazy(() => import('./features/meetings').then(m => ({ default: m.Meetings })))
+const SkillsPage = lazy(() => import('./features/skills').then(m => ({ default: m.SkillsPage })))
 const DebugPanel = lazy(() => import('./features/debug').then(m => ({ default: m.DebugPanel })))
 
 type Theme = 'light' | 'dark' | 'system'
@@ -62,7 +63,7 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
     navigate(path, { replace: samePage, state: path === '/' ? { reset: true } : null })
   }
   const actions = [
-    ['新对话', SquarePen, '/'], ['驾驶舱', LayoutDashboard, '/cockpit'], ['Bots', Bot, '/bots'], ['会议', CalendarDays, '/meetings']
+    ['新对话', SquarePen, '/'], ['驾驶舱', LayoutDashboard, '/cockpit'], ['Bots', Bot, '/bots'], ['Skills', Sparkles, '/skills'], ['会议', CalendarDays, '/meetings']
   ] as const
   return <Glass ref={rail} as="nav" material="regular" className={styles.rail} aria-label="工作区" data-folded={folded}>
     <header><img src="/orb.svg" alt="" width="30" height="30" />{!folded && 'AI Studio'}
@@ -75,7 +76,7 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
       aria-current={(path === '/' ? pathname === path || pathname.startsWith('/workspace/') : pathname.startsWith(path)) ? 'page' : undefined}
       onClick={() => go(path)}><Icon size={18} />{!folded && <span data-dock-label>{label}</span>}</button>)}
     {folded ? <>
-      <button data-dock aria-pressed={library === 'skills'} title="Skills" aria-label="Skills" onClick={() => show('skills')}><Sparkles size={18} /></button>
+      <button data-dock aria-current={pathname === '/skills' ? 'page' : undefined} title="Skills" aria-label="Skills" onClick={() => navigate('/skills')}><Sparkles size={18} /></button>
       <button data-dock aria-current={pathname === '/projects' ? 'page' : undefined} title="本地项目" aria-label="本地项目" onClick={() => go('/projects')}><Folder size={18} /></button>
       {user.admin && <button data-dock aria-pressed={library === 'quota'} title="剩余额度" aria-label="剩余额度" onClick={() => show('quota')}><Gauge size={18} /></button>}
       <button data-dock title="展开项目对话" aria-label="展开项目对话" onClick={collapse}><MessagesSquare size={18} /></button>
@@ -209,6 +210,7 @@ export function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: T
                 <Route path="/meetings" element={<Meetings />} />
                 <Route path="/meetings/new" element={<Meetings />} />
                 <Route path="/meetings/:id" element={<Meetings />} />
+                <Route path="/skills" element={<SkillsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>
