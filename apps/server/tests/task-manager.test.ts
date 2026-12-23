@@ -31,3 +31,20 @@ it('continues a generation after the first subscriber disconnects and replays ev
   expect(resumed).toEqual(['message.delta', 'trace.end'])
   expect(first).toContain('trace.start')
 })
+
+it('coalesces high-frequency text deltas before persisting while preserving final text', async () => {
+  const store = openDatabase(':memory:', { details: true, sanitize: value => value })
+  stores.push(store)
+  const conversationId = store.createConversation('frontend', { mode: 'workflow', projectId: null })
+  const manager = new GenerationManager()
+  const runtime = { async run(input: any) {
+    input.emit({ type: 'trace.start', traceId: 'trace-2' })
+    for (let i = 0; i < 100; i++) input.emit({ type: 'message.delta', traceId: 'trace-2', text: 'x' })
+    input.emit({ type: 'trace.end', traceId: 'trace-2' })
+  } }
+  const task = manager.start(runtime, store, { conversationId, text: 'question', model: 'demo' })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const record = store.tasks.get(task.taskId)!
+  expect(record.answer).toBe('x'.repeat(100))
+  expect(record.events.filter(event => event.type === 'message.delta')).toHaveLength(1)
+})

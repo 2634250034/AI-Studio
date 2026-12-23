@@ -197,6 +197,8 @@
   flex-direction: column;
   max-width: 740px;
   margin: auto;
+  content-visibility: auto;
+  contain-intrinsic-size: 520px;
   & + & { margin-top: 30px; }
 }
 .question {

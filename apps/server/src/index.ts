@@ -229,13 +229,16 @@ export function createServer({ config, database, configRoot, provider, tools = [
     let requestId: string | undefined
     let outSeq = after
     let unsubscribe = () => {}
+    const heartbeat = setInterval(() => {
+      if (!raw.destroyed && !raw.writableEnded) raw.write(': heartbeat\n\n')
+    }, 15000)
     function write(event: AgentEvent) {
       if (raw.destroyed || raw.writableEnded || ended) return
       const json = JSON.stringify({ ...sanitize(event), seq: ++outSeq, atMs: Date.now() })
       raw.write('event: ' + event.type + '\ndata: ' + json + '\n\n')
     }
     function emit(event: AgentEvent | null, seq: number) {
-      if (!event) { buffer.close(); if (!raw.destroyed) raw.end(); unsubscribe(); return }
+      if (!event) { clearInterval(heartbeat); buffer.close(); if (!raw.destroyed) raw.end(); unsubscribe(); return }
       if (event.type === 'trace.start') requestId = event.traceId
       if (event.type === 'context.updated') requestId = event.requestId
       if (event.type === 'message.delta') {
@@ -250,13 +253,13 @@ export function createServer({ config, database, configRoot, provider, tools = [
       }
       write(event)
       ended = terminal
-      if (terminal) { buffer.close(); if (!raw.destroyed) raw.end(); unsubscribe() }
+      if (terminal) { clearInterval(heartbeat); buffer.close(); if (!raw.destroyed) raw.end(); unsubscribe() }
     }
     reply.hijack()
     raw.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
     try { unsubscribe = taskManager.subscribe(store, taskId, emit, after) }
     catch (error) { if (!raw.writableEnded) reply.raw.end(); throw error }
-    raw.once('close', () => { unsubscribe(); buffer.close() })
+    raw.once('close', () => { clearInterval(heartbeat); unsubscribe(); buffer.close() })
   }
   app.get('/api/tasks/:id', async req => {
     const { id } = IdParam.parse(req.params)
