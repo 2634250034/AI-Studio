@@ -4,9 +4,10 @@ const mask = '[REDACTED]'
 const field = /^(?:x[-_])?(?:api[-_]?(?:key|url)|authorization|cookie|set-cookie|password(?:hash)?|client[-_]?secret|secret|(?:access|refresh)[-_]?token|token)$/i
 const assignment = /((?:api[-_]?(?:key|url)|authorization|cookie|password(?:hash)?|client[-_]?secret|secret|token)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|(?:Bearer\s+)?[^\s,}]+)/gi
 
-export function createRedactor(config: RuntimeConfig) {
-  const secrets = [config.API_KEY, config.API_URL]
+export function createRedactor(config: RuntimeConfig, privateTokens: string[] = []) {
+  const secrets = [config.API_KEY, config.API_URL, ...privateTokens]
   for (const account of config.modelCenter?.providers ?? []) secrets.push(account.API_KEY, account.API_URL)
+  if (config.modelAuth?.google) secrets.push(config.modelAuth.google.clientSecret)
   if (config.auth) {
     const { admin, wecom, dingtalk, feishu } = config.auth
     secrets.push(admin.passwordHash, wecom?.secret ?? '', dingtalk?.clientSecret ?? '', feishu?.clientSecret ?? '')

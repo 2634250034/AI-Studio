@@ -80,6 +80,18 @@ pnpm start
 
 ## 模型中心
 
+模型中心将平台供应商、个人授权和模型权限分开。平台管理员可以使用 OpenAI、Claude、Gemini、DeepSeek 预设或自定义连接。选择官方预设后填写密钥，可以请求服务商的模型清单并同时添加首个模型。点击供应商卡片进入该连接的模型管理。切换供应商会把其首个可用模型设为平台默认，星标可以指定具体模型。
+
+### 个人授权
+
+- 已配置服务可直接从「授权中心」登录。若尚未配置主模型，可在停止服务后运行 `pnpm setup:personal`，设置本地管理员，然后运行 `pnpm build` 和 `pnpm start`。该入口显式启用 `personalOnly`，已有的完整系统连接不用重新初始化。未配置系统连接时会议提取、角色总结不可用。
+- **ChatGPT** 使用本机正式服务的 HTTP 回环地址，`auth.publicOrigin` 的主机必须是 `127.0.0.1`，保持浏览器和服务端口一致。点击「Continue with ChatGPT」，在官方页面确认套餐授权，返回后选择模型并启用。实际可用性由应用、账号和工作区资格决定。参见 [OpenAI 本机应用授权](https://developers.openai.com/siwc/token-sharing-open-source) 及 [当前限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)。
+- **Gemini** 由管理员在 Google Cloud 启用 Generative Language API，创建 Web 应用 OAuth 客户端，将 `auth.publicOrigin` 加上路径 `/api/connections/google/callback` 注册为回调。将客户端 ID、密钥和项目 ID 分别填入 `config.json` 的 `modelAuth.google.clientId`、`clientSecret`、`projectId`，重启服务。授权会请求 Google Cloud 平台访问权限，调用使用该项目的配额和计费。参见 [Google 授权说明](https://ai.google.dev/gemini-api/docs/oauth)。
+- 个人模型只对发起授权的用户可用。授权中心可以刷新列表、调整个人默认模型、恢复平台默认或断开账号。个人账号凭据保存在服务端 `data/.model-accounts.json`，以文件权限限制访问，未额外加密。请保护本机账户、数据目录与备份，避免向预览脚本或工具开放。退出平台登录不会撤销供应商授权。断开后保留再次登录所需的注册标识，清除本机令牌。远端撤销未确认时请在服务商账号中检查。
+- `pnpm preview` 只提供内存中的模拟授权和模型调用，不会向真实账号发起授权。
+
+### 平台模型
+
 管理员可以从侧栏进入「模型中心」。首次打开时，对话模型沿用 `models.main` 和 `modelOptions`。首次保存后，`config.json` 的 `modelCenter` 保存独立的对话目录。界面保存实时生效，系统连接、会议提取及总结继续使用原有配置。请将配置文件只授权给运行服务的用户，密钥在文件中以明文保存。
 
 1. 添加供应商，选择 OpenAI 兼容或 Anthropic 协议并输入公网 HTTPS 基础地址和密钥。连接可按账号分别创建。更换地址需重新填写密钥。原系统连接保留在原配置中。

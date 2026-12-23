@@ -47,3 +47,15 @@ it.each([true, false])('exposes model administration only to administrators (adm
     vi.unstubAllGlobals()
   }
 })
+
+it('starts provider creation with four presets, custom API and a separate personal login route', () => {
+  const html = renderToStaticMarkup(h(AccountForm, { data, error: '', pending: false, save: () => {} }))
+  for (const label of ['OpenAI', 'Claude', 'Gemini', 'DeepSeek', '自定义配置', '账号登录']) expect(html).toContain(label)
+  expect(html).not.toContain('type="password"')
+  for (const preset of ['openai', 'claude', 'gemini', 'deepseek'] as const) {
+    const form = renderToStaticMarkup(h(AccountForm, { data, initial: preset, error: '', pending: false, save: () => {} }))
+    expect(form).toContain('获取可用模型')
+    expect(form).toContain('type="password"')
+    expect(form).not.toContain('type="url"')
+  }
+})

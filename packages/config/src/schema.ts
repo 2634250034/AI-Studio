@@ -61,7 +61,11 @@ const auth = z.strictObject({
   feishu: oauthApp.optional()
 })
 
-export const ConfigSchema = z.strictObject({
+const schema = z.strictObject({
+  personalOnly: z.boolean().optional(),
+  modelAuth: z.strictObject({
+    google: oauthApp.extend({ projectId: value.regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/) }).optional()
+  }).default({}),
   modelCenter: center.nullable().default(null),
   auth: auth.optional(),
   previewCommands: z.array(z.strictObject({
@@ -73,11 +77,11 @@ export const ConfigSchema = z.strictObject({
     startupTimeoutMs: positive.max(120000).default(20000),
     maxRuntimeMs: positive.max(86400000).default(3600000)
   })).default([]),
-  API_KEY: value,
-  API_URL: endpoint,
+  API_KEY: z.union([value, z.literal('')]),
+  API_URL: z.union([endpoint, z.literal('')]),
   protocol: z.enum(['openai', 'anthropic']),
   models: z.strictObject({
-    main: value, light: value.optional(),
+    main: z.union([value, z.literal('')]), light: value.optional(),
     compressor: value.optional(), judge: value.optional()
   }),
   modelOptions: z.array(z.strictObject({
@@ -110,12 +114,23 @@ export const ConfigSchema = z.strictObject({
   tools: z.array(httpTool).default([])
 }).superRefine((cfg, ctx) => {
   const c = cfg.context
+  if (cfg.personalOnly) {
+    if (!cfg.auth || cfg.models.main || cfg.modelOptions.length ||
+        cfg.modelCenter?.models.some(m => m.providerId === 'system')) {
+      ctx.addIssue({ code: 'custom', path: ['personalOnly'], message: '独立登录模式不使用系统连接' })
+    }
+  } else {
+    for (const field of ['API_KEY', 'API_URL'] as const) {
+      if (!cfg[field]) ctx.addIssue({ code: 'custom', path: [field], message: '必填' })
+    }
+    if (!cfg.models.main) ctx.addIssue({ code: 'custom', path: ['models', 'main'], message: '必填' })
+  }
   if (cfg.modelCenter) {
     const { providers, models, defaultModel } = cfg.modelCenter
     const ids = new Set(providers.map(p => p.id))
     const unique = (names: string[]) => names.length === new Set(names).size
     if (ids.size !== providers.length || !unique(providers.map(p => p.name)) || !unique(models.map(m => m.name))
-      || models.some(m => m.windowTokens <= c.outputReserveTokens || (m.providerId !== 'system' && !ids.has(m.providerId)))
+      || models.some(m => m.name.startsWith('personal/') || m.windowTokens <= c.outputReserveTokens || (m.providerId !== 'system' && !ids.has(m.providerId)))
       || (defaultModel && !models.some(m => m.name === defaultModel && m.enabled &&
         (m.providerId === 'system' || providers.some(p => p.id === m.providerId && p.enabled))))) {
       ctx.addIssue({ code: 'custom', path: ['modelCenter'], message: '模型目录无效' })
@@ -153,11 +168,16 @@ export const ConfigSchema = z.strictObject({
     name: option.name, windowTokens: option.windowTokens ?? cfg.context.windowTokens,
     efforts: [...new Set(['default' as const, ...option.efforts])]
   }))
-  if (!catalog.some(option => option.name === cfg.models.main)) {
+  if (!cfg.personalOnly && !catalog.some(option => option.name === cfg.models.main)) {
     catalog.unshift({ name: cfg.models.main, windowTokens: cfg.context.windowTokens, efforts: ['default'] })
   }
   return { ...cfg, modelOptions: catalog }
 })
+
+// Only the explicit local setup mode may start with no system provider.
+export const ConfigSchema = z.preprocess(raw =>
+  raw && typeof raw === 'object' && 'personalOnly' in raw && raw.personalOnly === true
+    ? { protocol: 'openai', API_URL: '', API_KEY: '', models: { main: '' }, ...raw } : raw, schema)
 
 export type RuntimeConfig = z.output<typeof ConfigSchema>
 export interface ConfigLoader {

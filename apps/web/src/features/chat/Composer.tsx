@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { Glass } from 'open-glass-ui'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { ArrowUp, Bot, Brain, Cpu, Folder, ShieldCheck, Sparkles, Square, Workflow } from 'lucide-react'
@@ -84,9 +85,9 @@ export function Composer({ chat, home, field }: Props) {
               value: item.name, label: item.name === 'meeting-notes' ? '会议整理' : item.name, hint: item.when
             }))]} className={styles.skill} onChange={name => settings.setSkill(name || null)} />
           <Picker name="模型" value={model?.name ?? ''} icon={<Cpu size={16} />}
-            disabled={locked || !model} fallback="模型"
+            disabled={locked || !settings.models.length} fallback="选择模型"
             choices={settings.models.map(item => ({
-              value: item.name, label: item.name, hint: item.windowTokens.toLocaleString() + ' tokens'
+              value: item.name, label: item.displayName ?? item.name, hint: item.windowTokens.toLocaleString() + ' tokens'
             }))} className={styles.model} onChange={settings.setModel} />
           <Picker<Effort> name="思考深度" value={settings.effort} icon={<Brain size={16} />}
             disabled={locked || !model || model.efforts.length < 2}
@@ -123,6 +124,10 @@ export function Composer({ chat, home, field }: Props) {
           <ContextMeter used={estimate} limit={model?.windowTokens ?? 0}
             source={context ? '最近请求加回复与当前草稿，按字符估算' : '仅估算草稿，发送后更新'} />
         </div>
+        {model?.source && <div className={styles.warning}>
+          {model.source === 'chatgpt' ? <>使用 ChatGPT 套餐<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">管理用量</a></> : '使用 Google Cloud 项目额度'}
+          <Link to="/connections">管理授权</Link>
+        </div>}
         {target && <div className={styles.warning}>
           <span>确认将此会话绑定至「{target.name}」？绑定后无法更换。</span>
           <button type="button" disabled={locked} onClick={() => choose('')}>取消</button>
@@ -138,7 +143,7 @@ export function Composer({ chat, home, field }: Props) {
           Bot 已停用或无权访问，请切换 Bot 或新开普通对话。
         </div>}
         {settings.loaded && !settings.unavailable && !model && <div className={styles.warning} role="status">
-          暂无授权模型，请联系管理员。<button type="button" onClick={settings.retry}>刷新</button>
+          {settings.models.length ? '请先选择要使用的模型。' : '暂无可用模型。'}<Link to="/connections">授权中心</Link><button type="button" onClick={settings.retry}>刷新</button>
         </div>}
         {settings.failure && <div className={styles.warning} role="alert">
           配置读取失败<button type="button" onClick={settings.retry}>重试</button>

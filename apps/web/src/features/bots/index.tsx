@@ -12,7 +12,8 @@ import { Avatar } from './Avatar'
 import { BotEditor } from './Editor'
 import s from './bots.module.scss'
 
-function BotCard({ bot, projects, models }: { bot: Bot; projects: Project[]; models: string[] }) {
+function BotCard({ bot, projects, info }: { bot: Bot; projects: Project[]; info: WorkspaceInfo }) {
+  const models = info.modelOptions.map(m => m.name)
   const navigate = useNavigate()
   const { projectId, selectScope } = useWorkspace()
   const permitted = projects.filter(p => bot.projects.some(link => link.projectId === p.id))
@@ -20,6 +21,7 @@ function BotCard({ bot, projects, models }: { bot: Bot; projects: Project[]; mod
   const project = permitted.find(p => p.id === (choice || projectId)) ?? permitted[0]
   const available = bot.models.filter(name => models.includes(name))
   const model = available.includes(bot.defaultModel) ? bot.defaultModel : models.find(m => available.includes(m))
+  const display = info.modelOptions.find(m => m.name === model)?.displayName ?? model
   const reason = !bot.enabled ? '已停用' : !project ? '未分配项目' : !model ? '无授权模型' : ''
   function start() {
     if (!project || reason) return
@@ -33,7 +35,7 @@ function BotCard({ bot, projects, models }: { bot: Bot; projects: Project[]; mod
       <ArrowUpRight size={17} />
     </Link>
     <p className={s.duties} title={bot.duties}>{bot.duties}</p>
-    <div className={s.stats}><Boxes size={15} /><span title={model}>{model ?? '暂无模型'}</span>
+    <div className={s.stats}><Boxes size={15} /><span title={display}>{display ?? '暂无模型'}</span>
       <Sparkles size={14} />{bot.skills.length} Skill</div>
     <div className={s.launch}>
       {project && <label><Folder size={14} /><select aria-label={bot.name + ' 的项目'}
@@ -59,7 +61,7 @@ export function BotGrid({ directory, projects, info }: { directory: BotDirectory
     </div>
     <div className={s.grid}>
       {directory.canManage && <Link to="/bots/new" className={s.add}><Plus size={30} />创建 Bot</Link>}
-      {shown.map(bot => <BotCard key={bot.id} bot={bot} projects={projects} models={info.modelOptions.map(m => m.name)} />)}
+      {shown.map(bot => <BotCard key={bot.id} bot={bot} projects={projects} info={info} />)}
     </div>
     {!shown.length && (term || !directory.canManage) &&
       <p className={s.empty}>{term ? '没有匹配的 Bot' : '当前项目还没有分配可用的 Bot。'}</p>}

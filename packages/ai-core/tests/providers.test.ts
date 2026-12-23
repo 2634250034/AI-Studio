@@ -207,3 +207,27 @@ it.each(['openai', 'anthropic'] as const)('keeps default %s requests compatible 
   expect(body).not.toHaveProperty('output_config')
   expect(body).not.toHaveProperty('reasoning_effort')
 })
+
+it('uses namespaced tools and replays local tool results on the ChatGPT plan Responses transport', async () => {
+  const config = ConfigSchema.parse({
+    protocol: 'openai', API_KEY: 'test-access', API_URL: 'https://mock.invalid/v1', models: { main: 'demo' }
+  })
+  const events = [
+    { type: 'response.reasoning_summary_text.delta', delta: 'public summary' },
+    { type: 'response.completed', response: { output: [
+      { type: 'function_call', namespace: 'studio', name: 'lookup', call_id: 'c', arguments: '{"x":1}' }
+    ] } }
+  ]
+  const send = vi.fn(async () => new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''),
+    { headers: { 'Content-Type': 'text/event-stream' } }))
+  const onRequest = vi.fn(async (_json: string) => {})
+  const result = await createProvider(config, send, 'responses')({
+    model: 'demo', layers, signal: AbortSignal.timeout(3000), onRequest, onDelta: vi.fn()
+  })
+  const body = JSON.parse(onRequest.mock.calls[0][0])
+  expect(body.tools).toMatchObject([{ type: 'namespace', name: 'studio', tools: [{ type: 'function', name: 'lookup' }] }])
+  expect(body.input).toContainEqual(expect.objectContaining({ type: 'function_call', namespace: 'studio', call_id: 'a' }))
+  expect(body.input).toContainEqual(expect.objectContaining({ type: 'function_call_output', call_id: 'a' }))
+  expect(result.calls).toEqual([{ callId: 'c', name: 'lookup', arguments: { x: 1 } }])
+  expect(result.generation.reasoningSummary).toBe('public summary')
+})

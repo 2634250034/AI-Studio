@@ -26,8 +26,9 @@ export function resolveSettings(input: SettingsInput) {
   const bot = bots.find(b => b.id === botId)
   const unavailable = !!botId && !bot
   const models = info?.modelOptions.filter(m => !botId || bot?.models.includes(m.name)) ?? []
-  const model = models.find(m => m.name === modelName)
-    ?? models.find(m => m.name === (bot ? bot.defaultModel : info?.main)) ?? models[0]
+  const selection = models.find(m => m.name === modelName)
+  const model = selection ?? (modelName.startsWith('personal/') ? undefined
+    : models.find(m => m.name === (bot ? bot.defaultModel : info?.main)) ?? (bot ? models[0] : undefined))
   const effort = model?.efforts.includes(depth) ? depth : 'default'
   const review = reviewMode ?? info?.reviewDefault ?? 'manual'
   const skills = info?.skills.filter(s => s.roles.includes(role) && (!botId || bot?.skills.includes(s.name))) ?? []

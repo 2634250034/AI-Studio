@@ -20,10 +20,12 @@ if (!process.stdin.isTTY) {
       const answer = await reader.question('', { signal: stop.signal })
       process.stderr.write('\n')
       return answer
-    })
+    }, process.argv.includes('--personal'))
     console.log(saved ? '配置已保存，可以运行 pnpm start。' : '已有初始化信息，未修改配置。')
   } catch (error) {
-    const reason = error instanceof ConfigError ? error.fields.join('、') : ''
+    const reason = error instanceof Error && error.message === 'EXISTING_PROVIDER'
+      ? '检测到原有系统连接，已保留。请用 pnpm setup:studio 补齐配置。'
+      : error instanceof ConfigError ? error.fields.join('、') : ''
     console.error('初始化未完成，请检查输入、密码长度和配置文件。' + reason)
     process.exitCode = 1
   } finally { reader.close() }

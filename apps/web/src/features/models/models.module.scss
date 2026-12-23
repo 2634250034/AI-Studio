@@ -1,3 +1,5 @@
+@use '../../styles/glass';
+
 .scroll { overflow: auto; min-height: 0; flex: 1; container-type: inline-size }
 .page {
   max-width: 1100px; margin: auto; padding: clamp(20px, 4cqi, 44px);
@@ -26,20 +28,82 @@
   background: var(--tile); box-shadow: 0 0 0 1px var(--edge), inset 0 1px var(--rim);
   &:hover { color: var(--blue) }
 }
-.accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 12px }
-.accounts > .provider {
-  min-width: 0; border-radius: 20px; color: var(--ink);
+.accounts, .signins { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 298px), 1fr)); gap: 14px }
+.signins { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)) }
+.accounts > .provider, .signins > .signin {
+  min-width: 0; border-radius: 21px; color: var(--ink); padding: 20px;
   &[data-selected=true] { box-shadow: 0 0 0 1.5px var(--blue), 0 8px 24px var(--glow) }
-  button {
-    display: flex; align-items: center; width: 100%; text-align: left; gap: 14px;
-    padding: 20px; border-radius: inherit;
-    &:hover { background: var(--hover) }
-  }
 }
-.mark {
-  display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 14px;
-  color: var(--blue); background: linear-gradient(135deg, light-dark(#dcefff,#223751),light-dark(#f0ebff,#3b3553));
-  &[data-protocol=anthropic] { background: light-dark(#ffebdf,#573731); color: light-dark(#ac512e,#ffb797) }
+.accountButton, .connectionActions, .connection, .userActions, .controls, .route, .quick, .keyGuide,
+.presetList button, .shortcuts button {
+  display: flex; gap: 12px; align-items: center; text-align: left;
+}
+.accountButton { width: 100%; padding-bottom: 18px; &:hover strong { color: var(--blue) } }
+.logo {
+  width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 14px;
+  background: light-dark(#e4edff,#23395a); color: var(--blue); font-size: 18px; font-weight: 600;
+  &[data-brand=openai] { background: light-dark(#e0f6ee, #183e36); color: light-dark(#10775d, #84ebc7) }
+  &[data-brand=claude] { background: light-dark(#fff0e8, #482f27); color: light-dark(#b94f20,#ffb99c) }
+  &[data-brand=gemini] { background: light-dark(#eeebff, #372f5c); color: light-dark(#6956cb, #bdafff) }
+}
+.connectionActions {
+  border-top: 1px solid var(--edge); padding-top: 12px; gap: 14px; flex-wrap: wrap;
+  button { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; color: var(--sub); min-height: 32px }
+  button:hover:enabled { color: var(--blue) }
+  .secondary { margin-left: auto; min-height: 30px; padding: 6px 12px; color: var(--ink) }
+  [data-active=true] { color: var(--blue); opacity: 1; background: color-mix(in srgb,var(--blue) 9%,transparent) }
+}
+.page > .segments {
+  display: flex; padding: 4px; align-self: flex-start; border-radius: 99px; max-width: 100%; overflow-x: auto; gap: 2px;
+  a { padding: 8px 15px; color: var(--sub); font-size: 13px; border-radius: 99px; text-decoration: none; white-space: nowrap }
+  a[aria-current] { @include glass.selection; color: var(--blue); font-weight: 550 }
+}
+.quick, .route, .shortcuts button, .presetList button {
+  border: 1px solid var(--edge); padding: 14px; color: var(--ink); font-weight: 550;
+  text-decoration: none; border-radius: 17px; background: var(--tile);
+  &:hover { border-color: color-mix(in srgb,var(--blue) 44%,transparent) }
+  small { display: block; font-size: 12px; font-weight: 400; margin-top: 3px; color: var(--sub) }
+  > svg:last-child { margin-left: auto; color: var(--faint) }
+}
+.quick {
+  background: linear-gradient(125deg,light-dark(#e6efff,#25324d),light-dark(#f5f1ff,#392f51));
+  .logo { background: var(--tile); font-size: 23px }
+  > span:last-child { margin-left: auto; color: var(--blue); font-size: 13px; white-space: nowrap }
+}
+.shortcuts, .presetList { display: grid; gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)) }
+.shortcuts {
+  grid-template-columns: repeat(4, minmax(0,1fr)); margin-bottom: 10px;
+  button { font-size: 13px; gap: 8px }
+}
+.connection { padding-block: 16px; flex-wrap: wrap; & + & { border-top: 1px solid var(--edge) } }
+.userActions {
+  margin-left: auto; flex-wrap: wrap; flex: 1; justify-content: flex-end; min-width: min(100%, 250px);
+  select { max-width: min(100%, 240px); min-width: 0; padding: 8px; border-radius: 10px; border: 1px solid var(--edge); background: var(--wash) }
+}
+.unlink, .userActions button:not(.primary) { padding: 8px; color: var(--sub); &:hover { color: var(--blue) } }
+.signin {
+  display: flex; flex-direction: column; gap: 15px;
+  p, a { font-size: 13px; line-height: 1.7 }
+  a { display: flex; gap: 6px; align-items: center; margin-top: auto; text-decoration: none }
+}
+.keyGuide { flex-wrap: wrap; font-size: 13px; color: var(--sub); padding: 8px }
+.controls { justify-content: flex-end; margin-top: 20px }
+@container (max-width: 812px) { .shortcuts { grid-template-columns: repeat(2, minmax(0,1fr)) } }
+@container (max-width: 465px) {
+  .page > .segments a { padding: 8px 10px; font-size: 12px }
+  .shortcuts button { padding: 10px; svg { display: none } }
+  .quick > span:last-child { display: none }
+  .connection {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    .unlink { grid-area: 1 / 2 }
+    > .secondary { grid-column: 1 / -1; justify-self: start }
+  }
+  .userActions {
+    grid-column: 1 / -1; width: 100%; min-width: 0; justify-content: flex-start; gap: 6px;
+    select { flex: 1; max-width: none }
+    button { padding-inline: 9px }
+  }
+  .logo { width: 31px; height: 31px; border-radius: 11px }
 }
 .search {
   display: flex; margin-left: auto; align-items: center; gap: 8px; color: var(--sub); padding: 8px 12px;
@@ -80,7 +144,7 @@
   position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%); z-index: 81;
   width: min(510px, 94vw); max-height: 92dvh; overflow: auto; border-radius: 25px; padding: 24px;
   color: var(--ink); background: var(--paper); box-shadow: 0 16px 75px #080c2733; border: 1px solid var(--rim);
-  .toolbar button { display: grid; place-items: center; width: 32px; height: 32px; background: var(--hover); border-radius: 50% }
+  > .toolbar button { display: grid; place-items: center; width: 32px; height: 32px; background: var(--hover); border-radius: 50% }
 }
 .form {
   display: grid; gap: 16px; margin-top: 20px; font-size: 13px; overflow-wrap: anywhere;
@@ -109,6 +173,7 @@
   .meta { text-align: right; font-size: 12px }
 }
 @media (max-width: 460px) {
+  .presetList { grid-template-columns: 1fr }
   .form .pair { grid-template-columns: 1fr }
   .dialog { padding: 18px }
 }

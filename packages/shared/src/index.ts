@@ -17,7 +17,7 @@ export interface Project {
 }
 export interface WorkspaceInfo {
   main: string
-  modelOptions: { name: string; efforts: Effort[]; windowTokens: number }[]
+  modelOptions: { name: string; source?: import('./models').LoginService; displayName?: string; efforts: Effort[]; windowTokens: number }[]
   skills: { name: string; when: string; roles: Role[] }[]
   meetingSkills?: { name: string; when: string }[]
   reviewDefault: ReviewMode

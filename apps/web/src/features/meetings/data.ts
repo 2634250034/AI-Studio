@@ -38,6 +38,7 @@ export function draftFor(role: Role, facts: Fact[]) {
 }
 
 const messages: Record<string, string> = {
+  SYSTEM_MODEL_REQUIRED: '个人授权模式未配置会议所需的系统模型。请先配置系统连接。',
   VERSION_CONFLICT: '会议或角色偏好已更新，请加载最新版本。',
   FACTS_NOT_READY: '事实底稿尚未就绪，请重新加载会议。',
   AGENT_TIMEOUT: '处理超时，请稍后重试。',

@@ -42,3 +42,8 @@ it('respects the selected model effort list and explicit review mode', () => {
   expect(resolveSettings({ ...defaults, depth: 'high', reviewMode: 'auto' }))
     .toMatchObject({ effort: 'high', review: 'auto' })
 })
+
+it('does not silently switch to a billed platform key after a selected personal login disappears', () => {
+  const input = { ...defaults, projectId: 'p', modelName: 'personal/unavailable/account' }
+  expect(resolveSettings(input)).toMatchObject({ ready: false, model: undefined })
+})

@@ -19,6 +19,7 @@ import styles from './App.module.scss'
 
 const Chat = lazy(() => import('./features/chat').then(m => ({ default: m.Chat })))
 const BotsPage = lazy(() => import('./features/bots').then(m => ({ default: m.BotsPage })))
+const ConnectionsPage = lazy(() => import('./features/models/Connections').then(m => ({ default: m.ConnectionsPage })))
 const ModelsPage = lazy(() => import('./features/models').then(m => ({ default: m.ModelsPage })))
 const ProjectsPage = lazy(() => import('./components/ProjectsPage').then(m => ({ default: m.ProjectsPage })))
 const Cockpit = lazy(() => import('./features/cockpit').then(m => ({ default: m.Cockpit })))
@@ -82,10 +83,11 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
       <Resources dismiss={dismiss} />
       <ProjectHistory go={go} />
     </>}
-    {user.admin && <button data-dock aria-label="模型中心" title="模型中心"
-      aria-current={pathname === '/admin/models' ? 'page' : undefined} onClick={() => go('/admin/models')}>
+    {user.admin ? <button data-dock aria-label="模型中心" title="模型中心"
+      aria-current={pathname.startsWith('/admin/models') || pathname === '/connections' ? 'page' : undefined} onClick={() => go('/admin/models')}>
       <Cpu size={18} />{!folded && <span data-dock-label>模型中心</span>}
-    </button>}
+    </button> : <button data-dock aria-label="授权中心" title="授权中心" aria-current={pathname === '/connections' ? 'page' : undefined}
+      onClick={() => go('/connections')}><Cpu size={18} />{!folded && <span data-dock-label>授权中心</span>}</button>}
     <div className={styles.accountRow}>
       <button className={styles.account} title={user.name + ' · 角色画像'} aria-label="编辑角色画像" onClick={editProfile}>
         <span>{user.name.slice(0,1)}</span>{!folded && <><b>{user.name}</b><Settings2 size={15} /></>}
@@ -198,6 +200,8 @@ export function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: T
                 <Route path="/chat/:id/:tab?" element={<Chat />} />
                 <Route path="/workspace/:tab" element={<Chat />} />
                 <Route path="/bots/:id?" element={<BotsPage />} />
+                <Route path="/connections" element={<ConnectionsPage />} />
+                {admin && <Route path="/admin/models/catalog" element={<ModelsPage />} />}
                 {admin && <Route path="/admin/models" element={<ModelsPage />} />}
                 <Route path="/projects" element={<ProjectsPage />} />
                 <Route path="/cockpit" element={<Cockpit />} />
