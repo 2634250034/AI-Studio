@@ -7,32 +7,6 @@
   padding: 0 clamp(15px, 4vw, 55px) max(20px, env(safe-area-inset-bottom));
 }
 
-.projectContext {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  min-width: 0;
-  padding: 7px clamp(15px, 4vw, 55px) 9px;
-  border-bottom: 1px solid var(--edge);
-  color: var(--sub);
-  font-size: 12px;
-  > span { display: inline-flex; align-items: center; gap: 5px; flex: none; }
-  strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 550; }
-  button {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    width: 28px;
-    height: 28px;
-    color: var(--blue);
-    border: 1px solid var(--edge);
-    border-radius: 9px;
-    background: var(--tile);
-    &:hover { color: var(--ink); background: var(--hover); }
-  }
-}
-.projectDot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
 
 .welcome {
   isolation: isolate;

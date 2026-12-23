@@ -9,18 +9,6 @@
   display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: 13px;
   padding: 4px 22px 12px; border-bottom: 1px solid var(--edge);
   strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 500 }
-  .newChat {
-    flex: none;
-    width: 28px;
-    height: 28px;
-    display: inline-grid;
-    place-items: center;
-    color: var(--blue);
-    border: 1px solid var(--edge);
-    border-radius: 9px;
-    background: var(--tile);
-    &:hover { background: var(--hover); color: var(--ink); }
-  }
   a { margin-left: auto; flex: none; text-decoration: none; padding: 5px 8px }
 }
 .inspect {

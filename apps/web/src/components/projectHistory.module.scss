@@ -56,6 +56,20 @@
   &[aria-expanded=true] .chevron { transform: rotate(90deg) }
   &[aria-expanded=true] .icon { color: var(--blue) }
 }
+.folderRow { display: flex; align-items: center; gap: 3px; }
+.folderRow .folder { flex: 1; min-width: 0; }
+.folderRow .newChat {
+  flex: none;
+  width: 30px;
+  min-height: 30px;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  color: var(--blue);
+  background: var(--tile);
+  &:hover { color: var(--ink); background: var(--hover); }
+}
 .children {
   border-left: 1px solid var(--edge);
   margin: 2px 0 6px 15px;

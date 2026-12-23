@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { Archive, ChevronRight, Folder, Workflow } from 'lucide-react'
+import { Archive, ChevronRight, Folder, Plus, Workflow } from 'lucide-react'
 import { useMatch } from 'react-router-dom'
 import type { ConversationList, Project } from '@studio/shared'
 import { api } from '../api'
@@ -61,19 +61,26 @@ function HistoryGroup({ group, active, current, go }: GroupProps) {
   }, [active, current])
 
   return <div>
-    <button type="button" className={s.folder} aria-expanded={expanded} aria-controls={id} data-history-dock
-      title={project?.path} onClick={() => setExpanded(!expanded)}
-      onKeyDown={event => {
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-          event.preventDefault()
-          setExpanded(event.key === 'ArrowRight')
-        }
-      }}>
-      <ChevronRight size={14} className={s.chevron} />
-      <Icon size={15} className={s.icon} aria-hidden />
-      <span>{title}</span>
-      {project && <small>{project.conversationCount}</small>}
-    </button>
+    <div className={s.folderRow}>
+      <button type="button" className={s.folder} aria-expanded={expanded} aria-controls={id} data-history-dock
+        title={project?.path} onClick={() => setExpanded(!expanded)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault()
+            setExpanded(event.key === 'ArrowRight')
+          }
+        }}>
+        <ChevronRight size={14} className={s.chevron} />
+        <Icon size={15} className={s.icon} aria-hidden />
+        <span>{title}</span>
+        {project && <small>{project.conversationCount}</small>}
+      </button>
+      {project && <button type="button" className={s.newChat} aria-label={'在项目「' + project.name + '」中新建会话'}
+        title="在此项目中新建会话" onClick={event => {
+          event.stopPropagation()
+          go('/workspace/chat?project=' + encodeURIComponent(project.id))
+        }}><Plus size={15} /></button>}
+    </div>
     <div className={s.children} id={id} hidden={!expanded}>
       {expanded && <Conversations group={group} current={current} go={go} />}
     </div>

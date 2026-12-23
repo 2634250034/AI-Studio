@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useLayoutEffect, useRef, useState } from 'react'
-import { Activity, CalendarDays, Check, ChevronRight, Copy, ListChecks, Plus, RefreshCw, StepForward } from 'lucide-react'
+import { Activity, CalendarDays, Check, ChevronRight, Copy, ListChecks, RefreshCw, StepForward } from 'lucide-react'
 import { Link, useParams, useNavigate, Navigate } from 'react-router-dom'
 import type { Bot } from '@studio/shared'
 import { Avatar } from '../bots/Avatar'
@@ -33,8 +33,8 @@ function CopyAnswer({ answer }: { answer: string }) {
 const Exchange = memo(function Exchange({ turn, execution, bot, latest, followUp, busy }: {
   turn: Turn; busy?: boolean; execution?: Execution; bot?: Bot; latest?: boolean; followUp?: FollowUp
 }) {
-  const navigate = useNavigate()
   const { id } = useParams()
+  const navigate = useNavigate()
   const { traceId, status, answer } = turn
   return (
     <article className={styles.turn}>
@@ -100,14 +100,6 @@ export function Chat() {
 
   return (
     <InspectorLayout key={id} projectId={chat.settings.project?.id}>
-    {!home && chat.settings.mode === 'project' && chat.settings.project && <div className={styles.projectContext}>
-      <span aria-hidden><span className={styles.projectDot} />项目</span>
-      <strong title={chat.settings.project.name}>{chat.settings.project.name}</strong>
-      <button type="button" aria-label={'在项目「' + chat.settings.project.name + '」中新建会话'} title="在此项目中新建会话"
-        onClick={() => navigate('/workspace/chat?project=' + encodeURIComponent(chat.settings.project!.id), { state: { reset: true } })}>
-        <Plus size={16} />
-      </button>
-    </div>}
     <div className={home ? styles.welcome : styles.thread}>
       {home ? <>
         {chat.settings.bot ? <div className={styles.hero}><Avatar kind={chat.settings.bot.avatar} /></div>
