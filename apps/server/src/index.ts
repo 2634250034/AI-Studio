@@ -218,9 +218,10 @@ export function createServer({ config, database, configRoot, provider, tools = [
     let traceId: string | undefined
     let ended = false
     let seq = 0
+    let requestId: string | undefined
     function write(event: AgentEvent) {
       if (raw.destroyed || raw.writableEnded || ended) return
-      const json = JSON.stringify({ ...sanitize(event), seq: ++seq })
+      const json = JSON.stringify({ ...sanitize(event), seq: ++seq, atMs: Date.now() })
       raw.write('event: ' + event.type + '\ndata: ' + json + '\n\n')
       if (raw.writableLength > 1024 * 1024) controller.abort()
     }
@@ -234,14 +235,18 @@ export function createServer({ config, database, configRoot, provider, tools = [
         })
         app.log.info({ traceId, event: event.type })
       }
+      if (event.type === 'context.updated') requestId = event.requestId
       if (event.type === 'message.delta') {
         const text = buffer.push(event.text)
         if (text) write({ ...event, text })
         return
       }
-      if (event.type === 'trace.end' || event.type === 'error') {
-        const tail = buffer.finish()
-        if (tail) write({ type: 'message.delta', traceId: event.traceId, text: tail })
+      const terminal = event.type === 'trace.end' || event.type === 'error'
+      if (terminal || (event.type === 'usage.updated' && requestId === event.requestId)) {
+        const tail = buffer.finish(event.type === 'error')
+        if (tail) write({ type: 'message.delta', traceId: event.traceId, requestId, text: tail })
+      }
+      if (terminal) {
         app.log.info({ traceId, event: event.type })
       }
       write(event)

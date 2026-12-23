@@ -101,3 +101,30 @@ it('calibrates only the latest matching request in both stream and trace, exclud
   expect(contextReading({ model, context }, 4, 1)).toMatchObject({ used: 275, input: 270 })
   expect(contextReading({ model }, 4, 0).used).toBe(4)
 })
+
+it('links tool durations by call ID and reports actual elapsed and usage metrics', () => {
+  const base = { seq: 1, traceId: 'test', source: 'builtin' as const, name: 'read' }
+  const a = advance({ steps: [] }, { ...base, type: 'tool.start', callId: 'a' })
+  const b = advance(a, { ...base, type: 'tool.start', callId: 'b' })
+  const done = advance(b, { ...base, type: 'tool.end', callId: 'a', durationMs: 35 })
+  expect(done.steps).toMatchObject([{ callId: 'a', durationMs: 35 }, { callId: 'b', detail: '执行中' }])
+  const summary = traceExecution({ startedAtMs: 100, endedAtMs: 2700, spans: [
+    { kind: 'LLMGeneration', status: 'succeeded', startedAtMs: 500, endedAtMs: 2500,
+      data: { ttftMs: 120, model: 'demo', usage: { inputTokens: 80, outputTokens: 40 } } }
+  ] } as unknown as Trace)
+  expect(summary).toMatchObject({ input: 80, output: 40, durationMs: 2600, ttftMs: 120, rate: 20 })
+})
+
+it('shows waiting and streaming states driven by actual deltas without a fabricated summary', () => {
+  const state = advance({ steps: [], startedAt: Date.now() - 1500 }, {
+    type: 'context.updated', traceId: 't', seq: 1, model: 'Demo', requestId: 'p',
+    durationMs: 11, effort: 'high', attempt: 1, used: 10, limit: 1000
+  })
+  expect(render(state)).toContain('等待模型首字')
+  expect(render(state)).toContain('组装上下文')
+  expect(render(state)).toContain('11 ms')
+  const streaming = advance(state, { type: 'message.delta', text: '正文', seq: 2, traceId: 't' })
+  expect(render(streaming)).toContain('正在生成')
+  expect(render(streaming)).not.toContain('推理摘要')
+  expect(streaming.firstWaitMs).toBeGreaterThanOrEqual(1500)
+})

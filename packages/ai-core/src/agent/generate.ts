@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { contextBudget, type RuntimeConfig } from '@studio/config'
 import { StudioError, type AssemblyInput, type Effort, type Layers, type Provider, type RunInput, type Snapshot,
   type SpanData, type SpanHandle, type Store } from '@studio/shared'
+import { createRedactor } from '../guardrails/redactor'
 import { createCalibration, estimateTokens } from '../context/tokens'
 import { createAssembler, parseSnapshot } from '../context/assembler'
 import { failure, interruptible } from './control'
@@ -57,6 +58,8 @@ export async function generate(
     for (let attempt = 1; ; attempt++) {
       signal.throwIfAborted()
       const ref = { requestId: randomUUID(), purpose, model, attempt, effort }
+      const start = Date.now()
+      let modelStart = start
       const prompt = await tracer.startSpan(parent, 'PromptAssembly', step, { ...ref, requestJson: null })
       let requestJson: string | null = null
       let context: SpanData['PromptAssembly']['context']
@@ -69,7 +72,10 @@ export async function generate(
       try {
         const layers = await assembler.assemble({ ...request, parent: prompt })
         context = { used: count(layers), limit: compressing ? compression.windowTokens : limits.windowTokens }
-        if (chat) emit({ type: 'context.updated', requestId: ref.requestId, traceId, model, ...context })
+        if (chat) emit({
+          type: 'context.updated', requestId: ref.requestId, traceId, model, attempt, effort,
+          durationMs: Math.max(0, Date.now() - start), ...context
+        })
         for (const skill of layers[2].skills) {
           if (chat) emit({ type: 'skill.activated', traceId, name: skill.name })
           const activation = { name: skill.name, injectedContent: JSON.stringify(skill) }
@@ -82,18 +88,22 @@ export async function generate(
             signal.throwIfAborted()
             requestJson = body
             await prompt.finish({ status: 'succeeded' }, { ...ref, requestJson, context })
+            modelStart = Date.now()
             generation = await tracer.startSpan(parent, 'LLMGeneration', step, payload)
           },
           onDelta(text) {
             if (signal.aborted) return
             partial += text
-            if (request.task === 'chat') emit({ type: 'message.delta', traceId, text })
+            if (request.task === 'chat') emit({ type: 'message.delta', traceId, requestId: ref.requestId, text })
           }
         }))
         if (!generation) throw new StudioError('MISSING_REQUEST_CAPTURE')
         payload = { ...ref, ...result.generation }
         if (chat && payload.reasoningSummary) emit({ type: 'reasoning.summary', traceId, text: payload.reasoningSummary })
-        emit({ type: 'usage.updated', requestId: ref.requestId, traceId, usage: payload.usage })
+        emit({
+          type: 'usage.updated', requestId: ref.requestId, traceId, usage: payload.usage,
+          ttftMs: payload.ttftMs, durationMs: Math.max(0, Date.now() - modelStart)
+        })
         if ((request.task === 'extract' || request.task === 'project') && result.calls.length) {
           throw new StudioError('TOOL_FORBIDDEN')
         }
@@ -109,10 +119,14 @@ export async function generate(
         return { text: result.text, calls: result.calls, snapshot }
       } catch (error) {
         const outcome = failure(error, signal)
+        const retained = partial && createRedactor(config).partial(partial)
         if (generation) {
-          await generation.finish(outcome, { ...payload, rawOutput: payload.rawOutput ?? (partial || null) })
+          await generation.finish(outcome, { ...payload, rawOutput: payload.rawOutput ?? (retained || null) })
         } else {
           await prompt.finish(outcome, { ...ref, requestJson, context })
+        }
+        if (chat && retained && request.conversationId) {
+          store.append(request.conversationId, { id: randomUUID(), role: 'assistant', text: retained, calls: [], partial: true })
         }
         signal.throwIfAborted()
         if (attempt > 1 || partial || !(error instanceof StudioError && error.retryable)) throw error

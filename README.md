@@ -134,11 +134,15 @@ Bot 动物头像来自 [Microsoft Fluent Emoji](https://github.com/microsoft/flu
 | POST `/api/conversations` | role 和 mode，project 模式必填 projectId，workflow 模式不绑定 | 201，返回会话 ID、角色与归属 |
 | PUT `/api/conversations/{id}/project` | projectId | 仅允许旧会话一次性归档 |
 | POST `/api/traces/{traceId}/reviews/{requestId}` | approved 布尔值 | 单次审核决定，失效或重复返回 409 |
-| POST `/api/chat` | `conversationId`、`text`，可选 `skill`、`model`、`effort`、`review` | SSE 流，每条数据含 traceId、seq、type |
+| POST `/api/chat` | `conversationId`、`text`，可选 `skill`、`model`、`effort`、`review`、`followUp` | SSE 流，每条数据含 traceId、seq、type、atMs |
 | GET `/api/conversations/{id}` | 可选 after 和 limit，默认 0 和 50，最多 100 | 按消息序号分页、下一游标及本会话 Trace 索引 |
 | GET `/api/traces/{id}` | Trace ID | 按 parentSpanId 可还原的节点列表和脱敏详情 |
 
 同一会话仅允许一轮运行，第二个请求返回 409。SSE 首条为 `trace.start`，中间包含文本、用量和工具事件，终态为 `trace.end` 或 `error`。中途断开会中止任务，客户端可通过历史接口回查。不要收到错误后自动重放工具操作。
+
+聊天页按真实事件展示上下文组装、模型请求、Skill、工具和审核步骤。生成时的等待时间从页面发起请求起算，字符速度取已显示正文的估计值。完成后的模型首字延迟取 SDK 收到首个可见文本的耗时，平均速度按接口返回的输出 Token 除以模型请求总时长计算，包含首字等待。公开推理摘要仅在服务商提供时展示。
+
+停止或异常中断时，收到的公开正文经脱敏后按 `partial` 保存，未确认安全的尾部会隐藏。普通新问题不重放未完成的轮次。最后一轮可通过 `followUp` 指定该轮 `traceId` 和 `action`，选择 `regenerate` 用当前模型重答原问题，或 `continue` 参考上次回答发起续写。两者都会创建新的计费请求，保留原记录并强制工具审核。前端刷新可回看已保存内容，暂不支持后台生成或断点续传。
 
 ## 会议与画像
 

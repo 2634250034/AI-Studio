@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Brain, Check, ChevronRight, Cpu, Plug, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { Layers, Brain, Check, ChevronRight, Cpu, Plug, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { ModelIcon } from '../../components/ModelIcon'
 import { modelBrand, type Trace } from '@studio/shared'
 import { api } from '../../api'
 import { toolNames, traceExecution, type Execution, type PendingReview } from './execution'
+import { time } from '../debug/inspect'
 import s from './steps.module.scss'
 
-const icons = { model: Cpu, summary: Brain, skill: Sparkles, tool: Plug, review: ShieldCheck }
+const icons = { context: Layers, model: Cpu, summary: Brain, skill: Sparkles, tool: Plug, review: ShieldCheck }
 
 export function useTraceSteps(traceId?: string, enabled = true) {
   return useQuery({
@@ -46,15 +47,41 @@ export function Review({ request }: { request: PendingReview }) {
   </section>
 }
 
-export function ExecutionSteps({ traceId, live }: { traceId?: string; live?: Execution }) {
+function LiveProgress({ live, length }: { live: Execution; length: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 200)
+    return () => clearInterval(timer)
+  }, [])
+  const last = live.steps.at(-1)
+  const tool = last?.kind === 'tool'
+  const writing = !tool && live.firstDeltaAt != null
+  const label = live.review ? '等待审核' : tool ? last.text + ' · ' + last.detail
+    : writing ? '正在生成' : live.context ? '等待模型首字' : '准备请求'
+  const elapsed = (start = now) => Math.max(0, now - start)
+  const streamMs = elapsed(live.firstDeltaAt)
+  return <div className={s.live}>
+    <span className={s.dot} /><span role="status">{label}</span>
+    <span>{(elapsed(writing ? live.startedAt : live.stageAt ?? live.startedAt) / 1000).toFixed(1)} 秒</span>
+    {writing && live.firstWaitMs != null && <span>等待首字 {time(live.firstWaitMs)}</span>}
+    {writing && streamMs >= 500 && length > 0 && <span>约 {Math.round(length * 1000 / streamMs)} 字符/秒</span>}
+  </div>
+}
+
+export function ExecutionSteps({ traceId, live, latest, length = 0 }: {
+  traceId?: string; live?: Execution; latest?: boolean; length?: number
+}) {
   const [open, setOpen] = useState(!!live)
-  const history = useTraceSteps(traceId, open && !live)
+  const history = useTraceSteps(traceId, !!(open || latest) && !live)
   const info = live ?? history.data
   if (!traceId && !live) return null
   const tools = [...new Set(info?.steps.filter(t => t.kind === 'tool' || t.kind === 'skill').map(t => t.text))]
   return <div className={s.steps}>
+    {live && <LiveProgress live={live} length={length} />}
     <button aria-expanded={open} className={s.toggle} onClick={() => setOpen(!open)}>
       <ChevronRight size={14} />执行过程
+      {info?.durationMs != null && <span>共 {time(info.durationMs)}</span>}
+      {!live && info?.ttftMs != null && <span>模型首字 {time(info.ttftMs)}</span>}
       {!open && tools.length > 0 && <span>{tools.join('、')}</span>}
     </button>
     {open && (
@@ -64,11 +91,17 @@ export function ExecutionSteps({ traceId, live }: { traceId?: string; live?: Exe
           const brand = step.kind === 'model' ? modelBrand(step.text) : undefined
           return <li key={index} data-error={step.failed}>
             {brand ? <ModelIcon brand={brand} size={14} /> : <Icon size={14} />}<span>{step.text}</span>
-            {step.detail && <span className={step.kind === 'summary' ? s.summary : s.detail}>{step.detail}</span>}
+            {step.kind === 'summary' ? <span className={s.summary}>{step.detail}</span> :
+              <span className={s.detail}>{[step.detail, step.durationMs != null && time(step.durationMs)].filter(Boolean).join(' · ')}</span>}
           </li>
         })}
       </ol> : <p>{history.isError ? '暂时无法读取执行记录' : live ? '准备上下文…' : history.isPending ? '读取中…' : '暂无执行记录'}</p>
     )}
+    {!live && info && (info.input != null || info.output != null) && <div className={s.stats}>
+      {info.input != null && <span>输入 {info.input.toLocaleString()}</span>}
+      {info.output != null && <span>输出 {info.output.toLocaleString()} tokens</span>}
+      {info.rate != null && <span title="输出 Token 除以模型请求总耗时，包含首字等待">平均 {info.rate.toFixed(1)} tokens/s</span>}
+    </div>}
     {live?.review && <Review key={live.review.requestId} request={live.review} />}
   </div>
 }

@@ -57,34 +57,60 @@ export function createRedactor(config: RuntimeConfig, privateTokens: string[] = 
     return walk(value, 0) as T
   }
 
-  // Hold any unfinished credential prefix. Buffer structured text until its fields can be checked.
+  // Keep only undecided prefixes pending. A confirmed sensitive field or encoded
+  // JSON needs the full sanitizer, but Markdown punctuation is safe to stream.
   function stream() {
+    const starts = [...literals, 'api_key', 'api-key', 'apikey', 'api_url', 'api-url', 'apiurl',
+      'authorization', 'cookie', 'passwordhash', 'client-secret', 'client_secret', 'clientsecret', 'secret', 'token', 'bearer']
+    const marker = /(?:api[-_]?(?:key|url)|authorization|cookie|password(?:hash)?|client[-_]?secret|secret|token)["']?\s*(?:[:=]|$)|bearer(?:\s|$)|\\(?:u|["\\])/i
+    let raw = ''
+    let released = ''
     let pending = ''
-    const starts = [...literals, 'api_key', 'api-key', 'apikey', 'api_url', 'api-url', 'apiurl', 'authorization', 'cookie', 'password', 'secret', 'token', 'bearer']
+    let protectedTail = false
     return {
       push(text: string) {
+        raw += text
+        if (protectedTail) return ''
         pending += text
-        if (/[{[]|api[-_]?(?:key|url)|authorization|cookie|password(?:hash)?|client[-_]?secret|secret|token|bearer/i.test(pending)) return ''
-        const safe = scrubText(pending)
-        let hold = 0
+        const match = marker.exec(pending)
+        let cut = match?.index ?? pending.length
+        if (match && /[:=]|^bearer\s|^\\/i.test(match[0])) protectedTail = true
+        for (const secret of literals) {
+          const index = pending.indexOf(secret)
+          if (index >= 0) {
+            protectedTail = true
+            cut = Math.min(cut, index)
+          }
+        }
+        const head = pending.slice(0, cut)
+        let hold = head.endsWith('\\') || /[\uD800-\uDBFF]$/.test(head) ? 1 : 0
         for (const prefix of starts) {
-          for (let n = Math.min(prefix.length - 1, safe.length); n > hold; n--) {
-            if (safe.slice(-n).toLowerCase() === prefix.slice(0, n).toLowerCase()) {
+          for (let n = Math.min(prefix.length - 1, head.length); n > hold; n--) {
+            if (head.slice(-n).toLowerCase() === prefix.slice(0, n).toLowerCase()) {
               hold = n
               break
             }
           }
         }
-        const cut = safe.length - hold
-        pending = safe.slice(cut)
-        return safe.slice(0, cut)
+        const safe = head.slice(0, head.length - hold)
+        released += safe
+        pending = pending.slice(safe.length)
+        return safe
       },
-      finish() {
-        const tail = sanitize(pending)
-        pending = ''
+      finish(interrupted = false) {
+        const incomplete = interrupted && (protectedTail ||
+          literals.some(secret => pending.length >= 4 && secret.startsWith(pending)))
+        const safe = incomplete ? released + mask : sanitize(raw)
+        const tail = safe.startsWith(released) ? safe.slice(released.length) : mask
+        raw = released = pending = ''
+        protectedTail = false
         return tail
       }
     }
   }
-  return { sanitize, stream }
+  function partial(text: string) {
+    const filter = stream()
+    return filter.push(text) + filter.finish(true)
+  }
+  return { sanitize, stream, partial }
 }

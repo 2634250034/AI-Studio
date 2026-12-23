@@ -68,3 +68,29 @@
 @media (pointer: coarse) {
   .toggle, .review button { min-height: 44px }
 }
+
+.live, .stats {
+  display: flex;
+  align-items: center;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+.live {
+  margin-bottom: 4px;
+  [role=status] { color: var(--ink); font-weight: 500; }
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 4px var(--glow);
+  margin-inline: 4px 0;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes pulse { to { opacity: .4; } }
+.stats { font-size: 12px; margin: 0 0 10px; }

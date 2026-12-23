@@ -41,3 +41,40 @@ it('removes balance endpoint and its separate credentials from trace and text', 
   } }))
   expect(sanitize({ text: url + ' secret-balance-key' })).toEqual({ text: '[REDACTED] [REDACTED]' })
 })
+
+it.each([
+  ['[参考]', '(链接)', '继续阅读。'],
+  ['function demo() {', 'return 1', '}'],
+  ['Token', ' 用量', '说明。'],
+  ['{"name": "test",', '"value": 1', '}']
+])('streams ordinary markdown or code before the final chunk: %s', (...parts) => {
+  const filter = stream()
+  const chunks = parts.map(part => filter.push(part))
+  expect(chunks.slice(0, 2).join('')).not.toBe('')
+  expect(chunks.join('') + filter.finish()).toBe(parts.join(''))
+})
+
+it.each([
+  'authorization: Bearer hidden-value\n正文',
+  '{"api_key": "hidden value", "ok":true}',
+  '{"secret":{"name":"hidden value"}}',
+  'password = "hidden value" done',
+  '{"secr\\u0065t":"hidden value"}',
+  JSON.stringify({ nested: JSON.stringify({ apiKey: 'hidden value' }) }),
+  'Bearer hidden-value',
+  'const key = "' + cfg.API_KEY + '"'
+])('never discloses credentials at any split point %#', text => {
+  for (let i = 1; i < text.length; i++) {
+    const filter = stream()
+    const out = filter.push(text.slice(0, i)) + filter.push(text.slice(i)) + filter.finish()
+    expect(out).not.toContain('hidden')
+    expect(out).not.toContain(cfg.API_KEY)
+  }
+})
+
+it('withholds unresolved fields and credential fragments on interruption', () => {
+  const { partial } = createRedactor(cfg)
+  expect(partial('正文 password="hidden words')).toBe('正文 [REDACTED]')
+  expect(partial('正文 ' + cfg.API_KEY.slice(0, 10))).toBe('正文 [REDACTED]')
+  expect(partial('普通 Token 和 [链接](url) {')).toBe('普通 Token 和 [链接](url) {')
+})

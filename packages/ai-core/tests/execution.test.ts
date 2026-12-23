@@ -160,3 +160,16 @@ it('does not execute a bot tool when an administrator revokes access during manu
   expect(next.requests[0].layers[1].tools).toEqual([])
   expect(next.execute).not.toHaveBeenCalled()
 })
+
+it('requires fresh tool approval when regenerating even if automatic review is selected', async () => {
+  const first = fixture([])
+  await first.start()
+  const last = store.listTraces(conversationId)[0]
+  const replay = fixture()
+  const pending = replay.start({ review: 'auto', followUp: { action: 'regenerate', traceId: last.traceId } })
+  const request = await replay.request()
+  expect(replay.execute).not.toHaveBeenCalled()
+  expect(replay.review(request.traceId, request.requestId, false)).toBe(true)
+  await pending
+  expect(replay.execute).not.toHaveBeenCalled()
+})

@@ -23,6 +23,7 @@ export function createToolset(tools: Tool[]) {
     const data: SpanData['ToolCall'] = {
       ...call, source, review: requestReview ? 'manual' : 'auto', rawResult: null, isError: false
     }
+    const started = Date.now()
     const span = await tracer.startSpan(parent, 'ToolCall', step, data)
     const message = { id: randomUUID(), role: 'tool', callId } as const
     let paths: string[] = []
@@ -59,7 +60,7 @@ export function createToolset(tools: Tool[]) {
       signal.throwIfAborted()
       return { ...message, result: { code: outcome.code, paths }, isError: true }
     } finally {
-      emit({ ...event, type: 'tool.end', isError: data.isError })
+      emit({ ...event, type: 'tool.end', isError: data.isError, durationMs: Math.max(0, Date.now() - started) })
     }
   }
   return { index, invoke }

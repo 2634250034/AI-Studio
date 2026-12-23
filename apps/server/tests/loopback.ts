@@ -15,7 +15,7 @@ mock.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body
 mock.post('/v1/messages', async (_req, reply) => {
   const frames = [
     { type: 'message_start', message: { usage: { input_tokens: 12, output_tokens: 0 } } },
-    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '收到' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '[收到] Token 用量与代码 {' } },
     { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } },
     { type: 'message_stop' }
   ]
@@ -66,6 +66,9 @@ try {
   const cancelled = await latest()
   assert.equal(cancelled.status, 'cancelled')
   assert(cancelled.spans.every(s => s.status !== 'running'))
+  const saved = await (await fetch(url + '/api/conversations/' + conversationId)).json()
+  assert.equal(saved.messages.at(-1).message.partial, true)
+  assert.equal(saved.messages.at(-1).message.text, '[收到] Token 用量与代码 {')
   assert(disconnected, 'upstream connection still open')
   console.log('Anthropic loopback: exact body, streamed text, busy rejection, disconnect and cancellation passed')
 } finally {

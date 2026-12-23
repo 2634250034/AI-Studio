@@ -20,7 +20,7 @@ export function createRuntime(dependencies: ModelDependencies & {
   const busy = new Set<string>()
 
   async function run({
-    conversationId, text, skill, signal: client, emit,
+    conversationId, text, skill, followUp, signal: client, emit,
     model: requested, effort = 'default', review = dependencies.config.reviewDefault
   }: RunInput) {
     const role = store.getRole(conversationId)
@@ -39,6 +39,16 @@ export function createRuntime(dependencies: ModelDependencies & {
     if (!option.efforts.includes(effort)) throw new StudioError('INVALID_EFFORT')
     if (review !== 'manual' && review !== 'auto') throw new StudioError('INVALID_REVIEW')
     if (busy.has(conversationId)) throw new StudioError('CONVERSATION_BUSY')
+    if (followUp) {
+      const last = store.listTraces(conversationId)[0]
+      if (!last || last.traceId !== followUp.traceId || last.status === 'running') throw new StudioError('VERSION_CONFLICT')
+      const question = store.history(conversationId, last.userSeq - 1, 1)[0]?.message
+      if (question?.role !== 'user' || (followUp.action === 'regenerate' && text !== question.text)) {
+        throw new StudioError('INVALID_INPUT')
+      }
+      // Replaying a turn must never silently repeat a write.
+      review = 'manual'
+    }
     const selected = skills.route(text, role, skill, bot?.skills)
     function checkBot() {
       if (bot && binding?.projectId && store.bots.require(bot.id, binding.projectId).revision !== bot.revision) {
@@ -70,7 +80,7 @@ export function createRuntime(dependencies: ModelDependencies & {
     client.addEventListener('abort', cancel, { once: true })
     const timer = setTimeout(() => controller.abort(new StudioError('AGENT_TIMEOUT')), config.agent.timeoutMs)
     try {
-      const userSeq = store.append(conversationId, { id: randomUUID(), role: 'user', text })
+      const userSeq = store.append(conversationId, { id: randomUUID(), role: 'user', text, ...(followUp && { action: followUp.action }) })
       const source = { conversationId, userSeq }
       const root = await store.tracer.startTrace(source)
       const { traceId } = root

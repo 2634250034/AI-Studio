@@ -31,7 +31,8 @@ function replay(rows: Row[]): Row[] {
     if (m.role === 'user') {
       // Keep failed turns visible in history, but never replay their unfinished instructions.
       const last = result.at(-1)?.message
-      if (last?.role !== 'assistant' || last.calls.length) result.length = turnStart
+      if (m.action === 'regenerate' || last?.role !== 'assistant' || last.calls.length ||
+          (last.partial && m.action !== 'continue')) result.length = turnStart
       turnStart = result.length
     }
     if (m.role === 'tool') continue

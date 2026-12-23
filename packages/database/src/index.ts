@@ -24,9 +24,9 @@ const profileSchema = z.object({
 const slotsSchema = z.strictObject({ rules: list, facts: list, progress: list, todos: list })
 const id = z.string().min(1)
 const messageSchema: z.ZodType<Message> = z.discriminatedUnion('role', [
-  z.strictObject({ id, role: z.literal('user'), text: z.string() }),
+  z.strictObject({ id, role: z.literal('user'), text: z.string(), action: z.enum(['regenerate', 'continue']).optional() }),
   z.strictObject({
-    id, role: z.literal('assistant'), text: z.string(),
+    id, role: z.literal('assistant'), text: z.string(), partial: z.literal(true).optional(),
     calls: z.array(z.strictObject({ callId: id, name: z.string(), arguments: z.json() })),
   }),
   z.strictObject({ id, role: z.literal('tool'), callId: id, result: z.json(), isError: z.boolean() }),

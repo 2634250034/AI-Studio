@@ -6,10 +6,15 @@ import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
 import { workspaceUrl } from '../workspace/routes'
 import { useSettings } from './useSettings'
+import { createTextQueue, readChatStream } from './stream'
 import { advance, type Execution } from './execution'
 import { loadHistory, type Turn } from './history'
 
 const messages: Record<string, string> = {
+  VERSION_CONFLICT: '会话已更新，请在最新一轮继续操作。',
+  AGENT_CANCELLED: '已停止生成。',
+  PROVIDER_STREAM_INCOMPLETE: '模型输出中断，请检查已收到的内容后继续回答。',
+  PROVIDER_INVALID_RESPONSE: '模型返回的内容格式有误，请重新生成或切换模型。',
   ACCOUNT_EXPIRED: '个人授权已失效，请在授权中心重新登录。',
   ACCOUNT_LIMIT: '当前账号额度或速率达到限制，请检查用量后重试。',
   LOGIN_NOT_CONFIGURED: '该授权方式尚未配置，请检查授权中心。',
@@ -147,16 +152,33 @@ export function useChat() {
     } finally { setBinding(false) }
   }
 
-  async function send() {
-    const text = draft.trim()
+  async function send(action?: 'regenerate' | 'continue') {
+    const last = turns.at(-1)
+    const followUp = action && last?.traceId ? { action, traceId: last.traceId } : undefined
+    if (action && !followUp) return
+    const text = action === 'regenerate' ? last!.question
+      : action === 'continue' ? '请从上次回答结束处继续，不要重复已有内容。' : draft.trim()
     if (!settings.ready || !settings.model || !text || job.current || turns.at(-1)?.status === 'running' || (id && !history.data)) return
     const active: Job = { id, controller: new AbortController() }
     const { signal } = active.controller
     job.current = active
-    setLive({ id, botId: settings.botId, question: text, answer: '', status: 'running', execution: { steps: [] } })
+    const queue = createTextQueue(chunk => {
+      if (job.current !== active) return
+      setLive(old => {
+        if (!old) return old
+        const separate = old.answer && old.replyOffset === old.answer.length
+        return {
+          ...old, answer: old.answer + (separate ? '\n\n' : '') + chunk,
+          replyOffset: separate ? old.answer.length + 2 : old.replyOffset
+        }
+      })
+    }, matchMedia('(prefers-reduced-motion: reduce)').matches)
+    setLive({ id, botId: settings.botId, question: text, answer: '', status: 'running',
+      execution: { steps: [], startedAt: Date.now() } })
     setNotice('')
-    setDraft('')
+    if (!action) setDraft('')
     let started = false
+    let received = false
     let failure = ''
     try {
       let conversationId = id
@@ -177,7 +199,7 @@ export function useChat() {
       const response = await fetch('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({
-          conversationId, text, skill: settings.skill ?? undefined, model: settings.model.name,
+          conversationId, text, followUp, skill: settings.skill ?? undefined, model: settings.model.name,
           effort: settings.effort, review: settings.review
         }), signal
       })
@@ -189,7 +211,6 @@ export function useChat() {
         failure = messages[info?.code] ?? '请求未能开始，请检查本地服务。'
         return
       }
-      const { readChatStream } = await import('./stream')
       await readChatStream(response.body, event => {
         if (job.current !== active || signal.aborted) return
         if (event.type === 'trace.start') {
@@ -197,18 +218,27 @@ export function useChat() {
           void client.invalidateQueries({ queryKey: ['conversations'] })
           setLive(old => old && { ...old, traceId: event.traceId })
         } else if (event.type === 'message.delta') {
-          setLive(old => old && { ...old, answer: old.answer + event.text })
+          queue.push(event.text)
+          if (!received) {
+            received = true
+            setLive(old => old && { ...old, execution: advance(old.execution, event) })
+          }
         } else if (event.type === 'context.updated') {
+          queue.flush()
+          received = false
           setLive(old => old && { ...old, replyOffset: old.answer.length, execution: advance(old.execution, event) })
         } else if (event.type === 'error') {
           failure = messages[event.code] ?? '生成失败，请查看本轮详情。'
         } else {
+          if (event.type === 'review.requested' || event.type === 'tool.start') queue.flush()
           setLive(old => old && { ...old, execution: advance(old.execution, event) })
         }
       })
+      await queue.finish(signal)
     } catch {
       failure = signal.aborted ? '已停止生成。' : '连接中断，请核对历史记录后再试。'
     } finally {
+      queue.flush()
       const conversationId = active.id
       void client.invalidateQueries({ queryKey: ['quota'] })
       void client.invalidateQueries({ queryKey: ['projects'] })
@@ -231,7 +261,7 @@ export function useChat() {
         job.current = null
         setLive(null)
         setNotice(failure)
-        if (!started && failure) setDraft(previous => previous || text)
+        if (!action && !started && failure) setDraft(previous => previous || text)
       }
     }
   }

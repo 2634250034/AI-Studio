@@ -55,8 +55,8 @@ export interface ToolCall {
   arguments: Json
 }
 export type Message = { id: string } & (
-  | { role: 'user'; text: string }
-  | { role: 'assistant'; text: string; calls: ToolCall[] }
+  | { role: 'user'; text: string; action?: 'regenerate' | 'continue' }
+  | { role: 'assistant'; text: string; calls: ToolCall[]; partial?: true }
   | { role: 'tool'; callId: string; result: Json; isError: boolean }
 )
 export interface Capabilities {
@@ -217,17 +217,18 @@ export class StudioError extends Error {
 }
 export type AgentEvent = { traceId: string } & (
   | { type: 'trace.start' | 'trace.end' }
-  | { type: 'message.delta'; text: string }
-  | { type: 'tool.start' | 'tool.end'; name: string; callId: string; source?: ToolSource; isError?: boolean }
-  | { type: 'context.updated'; requestId: string; used: number; limit: number; model: string }
+  | { type: 'message.delta'; text: string; requestId?: string }
+  | { type: 'tool.start' | 'tool.end'; name: string; callId: string; source?: ToolSource; isError?: boolean; durationMs?: number }
+  | { type: 'context.updated'; requestId: string; durationMs: number; attempt: number; effort: Effort; used: number; limit: number; model: string }
   | { type: 'skill.activated'; name: string }
   | { type: 'review.requested'; requestId: string; callId: string; name: string; source: ToolSource; arguments: Json }
   | { type: 'review.resolved'; requestId: string; approved: boolean }
   | { type: 'reasoning.summary'; text: string }
-  | { type: 'usage.updated'; requestId: string; usage: Usage }
+  | { type: 'usage.updated'; requestId: string; usage: Usage; ttftMs: number | null; durationMs: number }
   | { type: 'error'; code: string }
 )
 export interface RunInput {
+  followUp?: { traceId: string; action: 'regenerate' | 'continue' }
   model?: string
   effort?: Effort
   review?: ReviewMode

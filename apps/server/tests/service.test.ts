@@ -103,3 +103,32 @@ it('serves the app only from its build directory and limits SPA fallbacks to UI 
     }
   } finally { await app.close() }
 })
+
+it('streams Markdown, code and token terminology before the matching usage event', async () => {
+  const pieces = ['[文档](链接)\n', 'Token 用量示例\n', 'function sample() {\n', '  return 42\n', '}']
+  const chunks: Provider = async ({ onRequest, onDelta }) => {
+    await onRequest('{}')
+    for (const piece of pieces) onDelta(piece)
+    return { text: pieces.join(''), calls: [], generation: {
+      rawOutput: pieces.join(''), ttftMs: 17, reasoningSummary: null,
+      usage: { inputTokens: 23, outputTokens: 18, cachedInputTokens: 0, cacheHit: false, estimatedCostUsd: null }
+    } }
+  }
+  const app = createServer({ fixture: true, config, provider: chunks, database: ':memory:' })
+  try {
+    const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload })
+    const { conversationId } = (await post('/api/conversations', { mode: 'workflow', role: 'ui' })).json()
+    const chat = await post('/api/chat', { conversationId, text: 'test' })
+    const events = chat.body.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)))
+    const delta = events.filter(e => e.type === 'message.delta')
+    const usage = events.find(e => e.type === 'usage.updated')
+    expect(delta.length).toBeGreaterThan(2)
+    expect(delta.map(e => e.text).join('')).toBe(pieces.join(''))
+    expect(delta.every(e => e.requestId === usage.requestId && e.seq < usage.seq && e.atMs > 0)).toBe(true)
+    expect(usage).toMatchObject({ ttftMs: 17, durationMs: expect.any(Number) })
+    const followUp = { action: 'regenerate', traceId: events[0].traceId }
+    const retry = () => post('/api/chat', { conversationId, text: 'test', followUp })
+    expect((await retry()).body).toContain('trace.end')
+    expect((await retry()).statusCode).toBe(409)
+  } finally { await app.close() }
+})

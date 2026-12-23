@@ -8,7 +8,7 @@ function sum(items: Generation[], key: Exclude<keyof Usage, 'cacheHit'>) {
   if (!items.length) return null
   let total = 0
   for (const item of items) {
-    const value = item.data?.usage[key]
+    const value = item.data?.usage?.[key]
     if (value == null) return null
     total += value
   }

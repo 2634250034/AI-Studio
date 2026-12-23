@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { groupTurns, loadHistory } from '../src/features/chat/history'
-import { readChatStream, type ChatEvent } from '../src/features/chat/stream'
+import { createTextQueue, readChatStream, type ChatEvent } from '../src/features/chat/stream'
 
 function streamOf(text: string, split = false) {
   const bytes = new TextEncoder().encode(text)
@@ -73,4 +73,21 @@ it('reads a turn spanning two pages without creating a new request', async () =>
     expect(result).toMatchObject({ role: 'ui', turns: [{ traceId: 'ok', question: 'first', answer: 'done' }] })
     expect(fetch).toHaveBeenLastCalledWith('/api/conversations/c?limit=100&after=1', expect.objectContaining({ signal, method: 'GET' }))
   } finally { vi.unstubAllGlobals() }
+})
+
+it('batches deltas, leaves surrogate pairs intact and flushes exactly once at boundaries', () => {
+  vi.useFakeTimers()
+  try {
+    const chunks: string[] = []
+    const queue = createTextQueue(text => chunks.push(text), false)
+    queue.push('12345678901')
+    queue.push('😊中间内容和末尾')
+    expect(chunks).toEqual([])
+    vi.advanceTimersByTime(25)
+    expect(chunks).toEqual(['12345678901😊'])
+    queue.flush()
+    vi.runAllTimers()
+    expect(chunks.join('')).toBe('12345678901😊中间内容和末尾')
+    expect(chunks).toHaveLength(2)
+  } finally { vi.useRealTimers() }
 })

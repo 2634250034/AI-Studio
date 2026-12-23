@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { parseConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
-import { StudioError, type AgentEvent, type Layers, type Provider, type Store, type Tool, type ToolCall } from '@studio/shared'
+import { StudioError, type AgentEvent, type Layers, type Provider, type RunInput, type Store, type Tool, type ToolCall } from '@studio/shared'
 import { createRuntime } from '../src/runtime'
 
 let store: Store
@@ -42,8 +42,8 @@ function setup(
   }
   const runtime = createRuntime({ config, store, provider, tools })
   const controller = new AbortController()
-  const run = (text = 'question', id = conversationId) =>
-    runtime.run({ conversationId: id, text, signal: controller.signal, emit: event => events.push(event) })
+  const run = (text = 'question', id = conversationId, followUp?: RunInput['followUp']) =>
+    runtime.run({ conversationId: id, text, followUp, signal: controller.signal, emit: event => events.push(event) })
   const spans = async () => {
     const trace = await store.tracer.read(store.listTraces(conversationId)[0].traceId)
     expect(trace?.spans.every(span => span.status !== 'running')).toBe(true)
@@ -229,4 +229,36 @@ it('calibrates the next input using only the previous input plus new visible mes
   expect(prompts.map(p => p.requestId)).toEqual(usages.map(u => u.requestId))
   expect(prompts[0].used).toBeGreaterThan(500)
   expect(prompts[1].used).toBe(usage.inputTokens + 2 * (4 + 1))
+})
+
+it('retains stopped public text, excludes unfinished answers normally and resumes them only on request', async () => {
+  for (const resume of [false, true]) {
+    const id = store.createConversation('frontend')
+    const active = setup(async ({ onDelta }) => {
+      onDelta('已经收到的正文')
+      active.controller.abort()
+      return { text: 'late' }
+    })
+    await active.run('question', id)
+    const last = store.listTraces(id)[0]
+    expect(last.status).toBe('cancelled')
+    expect(store.history(id).at(-1)?.message).toMatchObject({
+      role: 'assistant', partial: true, text: '已经收到的正文', calls: []
+    })
+    const next = setup(async () => ({ text: 'done' }))
+    await next.run('next', id, resume ? { traceId: last.traceId, action: 'continue' } : undefined)
+    const messages = next.layers[0][3].messages
+    expect(messages.map(m => m.role)).toEqual(resume ? ['user', 'assistant', 'user'] : ['user'])
+  }
+})
+
+it('regenerates the last turn without duplicating its prompt or erasing its original answer', async () => {
+  const { run, layers } = setup(async () => ({ text: 'version' }))
+  await run('prior')
+  await run('retry this')
+  const ref = { traceId: store.listTraces(conversationId)[0].traceId, action: 'regenerate' as const }
+  await run('retry this', conversationId, ref)
+  expect(layers[2][3].messages.map(m => m.role)).toEqual(['user', 'assistant', 'user'])
+  expect(store.history(conversationId)).toHaveLength(6)
+  await expect(run('retry this', conversationId, ref)).rejects.toThrow('VERSION_CONFLICT')
 })

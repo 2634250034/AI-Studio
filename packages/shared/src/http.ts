@@ -9,6 +9,7 @@ export const CreateConversation = z.discriminatedUnion('mode', [
   ConversationInput.extend({ mode: z.literal('workflow'), projectId: z.null().default(null) })
 ])
 export const ChatInput = z.strictObject({
+  followUp: z.strictObject({ traceId: z.uuid(), action: z.enum(['regenerate', 'continue']) }).optional(),
   model: z.string().trim().min(1).max(256).optional(),
   effort: z.enum(['default', 'low', 'medium', 'high']).optional(),
   review: z.enum(['auto', 'manual']).optional(),

@@ -1,5 +1,5 @@
-import { lazy, memo, Suspense, useLayoutEffect, useRef } from 'react'
-import { Activity, CalendarDays, ChevronRight, ListChecks } from 'lucide-react'
+import { lazy, memo, Suspense, useLayoutEffect, useRef, useState } from 'react'
+import { Activity, CalendarDays, Check, ChevronRight, Copy, ListChecks, RefreshCw, StepForward } from 'lucide-react'
 import { Link, useParams, useNavigate, Navigate } from 'react-router-dom'
 import type { Bot } from '@studio/shared'
 import { Avatar } from '../bots/Avatar'
@@ -14,7 +14,23 @@ import styles from './chat.module.scss'
 
 const Answer = lazy(() => import('./MarkdownAnswer'))
 
-const Exchange = memo(function Exchange({ turn, execution, bot }: { turn: Turn; execution?: Execution; bot?: Bot }) {
+type FollowUp = (action: 'regenerate' | 'continue') => Promise<void>
+
+function CopyAnswer({ answer }: { answer: string }) {
+  const [status, setStatus] = useState('复制')
+  return <button onClick={async () => {
+    try {
+      await navigator.clipboard.writeText(answer)
+      setStatus('已复制')
+    } catch { setStatus('请手动复制') }
+  }} onBlur={() => setStatus('复制')}>
+    {status === '已复制' ? <Check size={14} /> : <Copy size={14} />}<span aria-live="polite">{status}</span>
+  </button>
+}
+
+const Exchange = memo(function Exchange({ turn, execution, bot, latest, followUp }: {
+  turn: Turn; execution?: Execution; bot?: Bot; latest?: boolean; followUp?: FollowUp
+}) {
   const navigate = useNavigate()
   const { id } = useParams()
   const { traceId, status, answer } = turn
@@ -25,22 +41,28 @@ const Exchange = memo(function Exchange({ turn, execution, bot }: { turn: Turn; 
         {bot ? <Avatar kind={bot.avatar} /> : <img src="/orb.svg" alt="" width="26" height="26" />}
         {bot?.name ?? 'AI Studio'}
       </div>
-      <ExecutionSteps traceId={traceId} live={execution} />
+      <ExecutionSteps traceId={traceId} live={execution} latest={latest} length={answer.length - (turn.replyOffset ?? 0)} />
       <div className={styles.answer}>
         {answer && <Suspense fallback={<p className={styles.plain}>{answer}</p>}>
-          <Answer text={answer} />
+          <Answer text={answer} streaming={!!execution} />
         </Suspense>}
-        {status === 'running' && !execution?.review && (
-          <p className={styles.progress} role="status">
-            {answer ? '正在生成' : '正在处理'}
-          </p>
-        )}
+        {status === 'running' && !execution && <p className={styles.progress} role="status">正在同步进度…</p>}
+        {execution && answer && !execution.review && <span className={styles.cursor} aria-hidden="true" />}
         {status === 'failed' && <p className={styles.note}>本轮未完成</p>}
         {status === 'cancelled' && <p className={styles.note}>已停止生成</p>}
       </div>
-      {traceId && <button className={styles.debug} onClick={() => navigate(workspaceUrl('model', id, null, traceId))}>
-        <Activity size={15} />本轮详情<ChevronRight size={14} />
-      </button>}
+      <div className={styles.actions}>
+        {answer && status !== 'running' && <CopyAnswer answer={answer} />}
+        {followUp && traceId && status !== 'running' && <>
+          <button onClick={() => void followUp('regenerate')} title="用当前模型重新回答，保留原记录">
+            <RefreshCw size={14} />重新生成
+          </button>
+          {answer && <button onClick={() => void followUp('continue')}><StepForward size={14} />继续回答</button>}
+        </>}
+        {traceId && <button className={styles.debug} onClick={() => navigate(workspaceUrl('model', id, null, traceId))}>
+          <Activity size={15} />本轮详情<ChevronRight size={14} />
+        </button>}
+      </div>
     </article>
   )
 })
@@ -83,7 +105,12 @@ export function Chat() {
           const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
           following.current = scrollHeight - clientHeight - scrollTop < 72
         }}>
-          {turns.map((turn, i) => <Exchange key={turn.traceId ?? i} turn={turn} bot={chat.settings.bot} />)}
+          {turns.map((turn, i) => {
+            if (live?.traceId && live.traceId === turn.traceId) return null
+            const latest = !live && i === turns.length - 1
+            return <Exchange key={turn.traceId ?? i} turn={turn} bot={chat.settings.bot} latest={latest}
+              followUp={latest && chat.settings.ready && !chat.binding ? chat.send : undefined} />
+          })}
           {live && <Exchange turn={live} bot={chat.settings.bot} execution={live.execution} />}
         </div>
       )}

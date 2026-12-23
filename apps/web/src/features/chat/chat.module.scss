@@ -306,3 +306,35 @@
   .welcome::before { display: none; }
   .composer { background: var(--paper); backdrop-filter: none; }
 }
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 9px 0 0 -5px;
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px;
+    margin: 0;
+    border-radius: 8px;
+    font-size: 12.5px;
+    &:not(.debug) { color: var(--sub); }
+    &:hover { color: var(--blue); background: var(--hover); }
+    @media (pointer: coarse) { min-height: 44px; }
+  }
+}
+.cursor {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  background: var(--blue);
+  border-radius: 2px;
+  vertical-align: middle;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blink 1s ease-in-out infinite alternate;
+  }
+}
+@keyframes blink { to { opacity: .2 } }
