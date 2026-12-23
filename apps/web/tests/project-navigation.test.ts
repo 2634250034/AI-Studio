@@ -55,6 +55,10 @@ it('expands the most recently used group without revealing other groups’ conve
   }
   expect(html).not.toContain('其他记录')
   expect(html.match(/aria-expanded="true"/g)).toHaveLength(1)
+  const dockRows = html.match(/<button[^>]*data-history-dock[^>]*>.*?<\/button>/g) ?? []
+  expect(dockRows).toHaveLength(5)
+  expect(dockRows.join('')).toContain('<span>产品排期</span>')
+  expect(dockRows.join('')).not.toContain('加载更多')
 })
 
 it('reopens a deep-linked conversation in its own project even if the last project differs', () => {

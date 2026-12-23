@@ -31,9 +31,9 @@ function Conversations({ group, current, go }: { group: Group; current?: string;
   const history = useInfiniteQuery(historyQuery(group))
   const rows = history.data?.pages.flatMap(page => page.items) ?? []
   return <>
-    {rows.map(row => <button type="button" key={row.id} title={row.title}
+    {rows.map(row => <button type="button" key={row.id} title={row.title} data-history-dock
       className={s.item} aria-current={row.id === current ? 'page' : undefined}
-      onClick={() => go('/chat/' + row.id)}>{row.title}</button>)}
+      onClick={() => go('/chat/' + row.id)}><span>{row.title}</span></button>)}
     {history.isError
       ? <button type="button" className={s.retry} onClick={() => history.refetch()}>读取失败，重试</button>
       : history.isPending ? <p role="status">加载中…</p>
@@ -61,7 +61,7 @@ function HistoryGroup({ group, active, current, go }: GroupProps) {
   }, [active, current])
 
   return <div>
-    <button type="button" className={s.folder} aria-expanded={expanded} aria-controls={id}
+    <button type="button" className={s.folder} aria-expanded={expanded} aria-controls={id} data-history-dock
       title={project?.path} onClick={() => setExpanded(!expanded)}
       onKeyDown={event => {
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -70,7 +70,7 @@ function HistoryGroup({ group, active, current, go }: GroupProps) {
         }
       }}>
       <ChevronRight size={14} className={s.chevron} />
-      <Icon size={15} aria-hidden />
+      <Icon size={15} className={s.icon} aria-hidden />
       <span>{title}</span>
       {project && <small>{project.conversationCount}</small>}
     </button>
@@ -104,7 +104,7 @@ export function ProjectHistory({ go }: { go: Go }) {
 
   return <section className={s.history} aria-label="项目对话">
     <h2>项目对话</h2>
-    <div className={s.list}>
+    <div className={s.list} data-dock-list>
       {projects.isError && <button type="button" className={s.retry} onClick={() => projects.refetch()}>项目加载失败，重试</button>}
       {projects.isPending && <p role="status">读取项目中…</p>}
       {groups.map(group => <HistoryGroup key={groupId(group)} group={group} go={go}
