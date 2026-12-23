@@ -15,7 +15,8 @@ export function WorkspaceTabs() {
   const { pathname, search } = useLocation()
   const current = workspaceRoute(pathname)
   const { mode, projectId } = useWorkspace()
-  const trace = new URLSearchParams(search).get('trace')
+  const params = new URLSearchParams(search)
+  const trace = params.get('trace')
   const active = useRef<HTMLAnchorElement>(null)
   useEffect(() => {
     active.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
@@ -27,7 +28,7 @@ export function WorkspaceTabs() {
       const selected = current.page === page
       return <Link key={page} ref={selected ? active : undefined}
         aria-current={selected ? 'page' : undefined}
-        to={workspaceUrl(page, current.id, projectId, trace ?? undefined, mode === 'workflow')}>
+        to={workspaceUrl(page, current.id, projectId, trace ?? undefined, mode === 'workflow', params.get('bot'))}>
         <Icon size={15} />{label}
       </Link>
     })}

@@ -1,6 +1,6 @@
 import { Glass } from 'open-glass-ui'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ArrowUp, Brain, Cpu, Folder, ShieldCheck, Sparkles, Square, UserRound, Workflow } from 'lucide-react'
+import { ArrowUp, Bot, Brain, Cpu, Folder, ShieldCheck, Sparkles, Square, UserRound, Workflow } from 'lucide-react'
 import { ContextMeter, estimateDraft } from './ContextMeter'
 import { Picker } from './Picker'
 import { effortNames } from './execution'
@@ -107,6 +107,13 @@ export function Composer({ chat, home, field }: Props) {
             hint={legacy ? '旧会话仅能绑定一次' : id ? '切换项目会新开对话' : undefined}
             onChange={next => legacy ? choose(next) : chat.changeScope('project', next)}
             addProject={settings.showProjects} />}
+          {mode === 'project' && project && (!!settings.bots.length || !!settings.botId) &&
+            <Picker name="Bot" value={settings.botId ?? ''} icon={<Bot size={15} />} className={styles.bot}
+              fallback={settings.fetchingBots ? '加载中' : '不可用'} disabled={locked}
+              hint={id ? '更换 Bot 将新开会话' : '选择项目助手'}
+              choices={[{ value: '', label: '普通对话' }, ...settings.bots.map(item => ({
+                value: item.id, label: item.name, hint: item.title
+              }))]} onChange={chat.changeBot} />}
           <Picker name="运行模式" value={mode === 'workflow' ? 'workflow' : 'project'}
             icon={<Workflow size={15} />} disabled={locked} className={styles.mode}
             choices={[{ value: 'project', label: '项目模式', hint: '对话绑定至本地项目' },
@@ -130,7 +137,10 @@ export function Composer({ chat, home, field }: Props) {
         {needsProject && draft.trim() && !target && !settings.failure && <div className={styles.warning} role="status">
           {legacy ? '绑定项目后可继续此会话。' : '请选择本地项目，或切换到 Workflow 后发送。'}
         </div>}
-        {settings.loaded && !model && <div className={styles.warning} role="status">
+        {settings.unavailable && !settings.fetchingBots && <div className={styles.warning} role="alert">
+          Bot 已停用或无权访问，请切换 Bot 或新开普通对话。
+        </div>}
+        {settings.loaded && !settings.unavailable && !model && <div className={styles.warning} role="status">
           暂无授权模型，请联系管理员。<button type="button" onClick={settings.retry}>刷新</button>
         </div>}
         {settings.failure && <div className={styles.warning} role="alert">

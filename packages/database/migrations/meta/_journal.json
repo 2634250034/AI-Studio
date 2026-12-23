@@ -29,6 +29,13 @@
       "when": 1797935935367,
       "tag": "0003_project_collaboration",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797997133536,
+      "tag": "0004_bot_directory",
+      "breakpoints": true
     }
   ]
 }

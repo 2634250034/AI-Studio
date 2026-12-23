@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   check, foreignKey, index, integer, primaryKey, sqliteTable, text, unique, uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
-import type { Message, ProjectStatus, Role, Snapshot, SpanKind, Status } from '@studio/shared'
+import type { BotInput, Message, ProjectStatus, Role, Snapshot, SpanKind, Status } from '@studio/shared'
 
 export const profiles = sqliteTable('user_memory_profiles', {
   role: text('role').$type<Role>().primaryKey().notNull(),
@@ -68,10 +68,27 @@ export const projectTasks = sqliteTable('project_tasks', {
   check('task_done', sql`${t.done} IN (0,1)`),
 ])
 
+export const bots = sqliteTable('bots', {
+  id: text('id').primaryKey().notNull(),
+  settings: text('settings', { mode: 'json' }).$type<Omit<BotInput, 'projects'>>().notNull(),
+  revision: integer('revision').notNull().default(1),
+  updatedAt: integer('updated_at').notNull()
+})
+
+export const botProjects = sqliteTable('bot_projects', {
+  botId: text('bot_id').notNull().references(() => bots.id, { onDelete: 'cascade' }),
+  projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  memory: text('memory').notNull()
+}, t => [
+  primaryKey({ columns: [t.botId, t.projectId] }),
+  index('bots_by_project').on(t.projectId)
+])
+
 export const conversations = sqliteTable('conversations', {
   id: text('id').primaryKey().notNull(),
   role: text('role').$type<Role>().notNull().references(() => profiles.role),
   projectId: text('project_id').references(() => projects.id),
+  botId: text('bot_id').references(() => bots.id),
   mode: text('mode', { enum: ['project', 'workflow', 'legacy'] }).notNull().default('legacy'),
   title: text('title').notNull(),
   createdAt: integer('created_at').notNull(),

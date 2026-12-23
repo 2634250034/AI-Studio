@@ -137,3 +137,26 @@ it.each(['cancel', 'expire'])('clears pending approvals on %s', async action => 
   const trace = await store.tracer.read(pending.traceId)
   expect(trace?.spans.every(s => s.status !== 'running')).toBe(true)
 })
+
+it('does not execute a bot tool when an administrator revokes access during manual review', async () => {
+  const project = store.addProject('Bot test', '/sample')
+  const input = {
+    name: '审查员', avatar: 'review' as const, title: '代码审查员', department: '', style: '', duties: '检查变更',
+    enabled: true, models: ['normal'], defaultModel: 'normal', tools: ['lookup'], skills: [],
+    projects: [{ projectId: project.id, memory: 'Only inspect' }]
+  }
+  const bot = store.bots.save(input)
+  const id = store.createConversation('frontend', { mode: 'project', projectId: project.id, botId: bot.id })
+  const app = fixture()
+  const done = app.start({ conversationId: id })
+  const review = await app.request()
+  store.bots.save({ ...input, tools: [] }, bot)
+  expect(app.review(review.traceId, review.requestId, true)).toBe(true)
+  await done
+  expect(app.execute).not.toHaveBeenCalled()
+  expect(app.events.at(-1)).toMatchObject({ type: 'error', code: 'BOT_UNAVAILABLE' })
+  const next = fixture()
+  await next.start({ conversationId: id, review: 'auto' })
+  expect(next.requests[0].layers[1].tools).toEqual([])
+  expect(next.execute).not.toHaveBeenCalled()
+})

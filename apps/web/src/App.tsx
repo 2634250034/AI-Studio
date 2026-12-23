@@ -2,7 +2,7 @@ import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
-import { CalendarDays, Cpu, Folder, Gauge, LayoutDashboard, LogOut, MessagesSquare, Monitor, Moon, PanelLeft, PanelLeftOpen, PanelRight, Settings2, Sparkles, SquarePen, Sun } from 'lucide-react'
+import { Bot, CalendarDays, Cpu, Folder, Gauge, LayoutDashboard, LogOut, MessagesSquare, Monitor, Moon, PanelLeft, PanelLeftOpen, PanelRight, Settings2, Sparkles, SquarePen, Sun } from 'lucide-react'
 import { Glass, GlassSystemProvider } from 'open-glass-ui'
 import { Account } from './account'
 import { AuthGate } from './features/auth'
@@ -13,11 +13,12 @@ import { api } from './api'
 import { useWorkspace } from './workspace'
 import { WorkspaceTabs } from './features/workspace/Tabs'
 import { workspaceRoute } from './features/workspace/routes'
-import { Chat } from './features/chat'
 import { Library, Resources } from './components/Library'
 import { ProfileDialog } from './components/ProfileDialog'
 import styles from './App.module.scss'
 
+const Chat = lazy(() => import('./features/chat').then(m => ({ default: m.Chat })))
+const BotsPage = lazy(() => import('./features/bots').then(m => ({ default: m.BotsPage })))
 const ModelsPage = lazy(() => import('./features/models').then(m => ({ default: m.ModelsPage })))
 const ProjectsPage = lazy(() => import('./components/ProjectsPage').then(m => ({ default: m.ProjectsPage })))
 const Cockpit = lazy(() => import('./features/cockpit').then(m => ({ default: m.Cockpit })))
@@ -60,7 +61,7 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
     navigate(path, { replace: samePage, state: path === '/' ? { reset: true } : null })
   }
   const actions = [
-    ['新对话', SquarePen, '/'], ['驾驶舱', LayoutDashboard, '/cockpit'], ['会议', CalendarDays, '/meetings']
+    ['新对话', SquarePen, '/'], ['驾驶舱', LayoutDashboard, '/cockpit'], ['Bots', Bot, '/bots'], ['会议', CalendarDays, '/meetings']
   ] as const
   return <Glass ref={rail} as="nav" material="regular" className={styles.rail} aria-label="工作区" data-folded={folded}>
     <header><img src="/orb.svg" alt="" width="30" height="30" />{!folded && 'AI Studio'}
@@ -196,6 +197,7 @@ export function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: T
                 <Route path="/" element={<Chat />} />
                 <Route path="/chat/:id/:tab?" element={<Chat />} />
                 <Route path="/workspace/:tab" element={<Chat />} />
+                <Route path="/bots/:id?" element={<BotsPage />} />
                 {admin && <Route path="/admin/models" element={<ModelsPage />} />}
                 <Route path="/projects" element={<ProjectsPage />} />
                 <Route path="/cockpit" element={<Cockpit />} />

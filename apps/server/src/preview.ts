@@ -1,7 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import Fastify from 'fastify'
 import { parseConfig } from '@studio/config'
-import type { Fact, ProjectStatus, Role, Summary } from '@studio/shared'
+import { botTemplates, type Fact, type ProjectStatus, type Role, type Summary } from '@studio/shared'
 import { createConfiguredServer } from './index'
 
 const roles: Role[] = ['frontend', 'ui', 'backend']
@@ -29,6 +29,11 @@ function respond(system: string, text: string) {
   const role = roles.find(r => system.includes('"role":"' + r + '"')) ?? 'frontend'
   if (system.includes('meeting-project')) return JSON.stringify(summary(JSON.parse(text).facts, role))
   if (system.includes('你负责压缩历史')) return JSON.stringify({ rules: [], facts: [], progress: [], todos: [] })
+  const bot = system.split('\n\n').map(part => {
+    try { return JSON.parse(part)?.bot } catch { return null }
+  }).find(Boolean)
+  if (bot) return '我是' + bot.name + '，担任' + bot.title + '。\n\n' + bot.duties +
+    (bot.memory ? '\n\n**当前项目记忆**\n\n' + bot.memory : '') + '\n\n这是离线身份演示，未调用真实模型。'
   const items = text.split('\n').filter(s => s.startsWith('- '))
   if (items.length) return '根据你提供的会议内容，整理出以下事项。\n\n' + items.join('\n')
   if (/本周上线|周会|登录页|后端待办/.test(text)) {
@@ -143,6 +148,16 @@ try {
   }
   await post('projects/' + projectId + '/members', { userId: 'demo-member', enabled: true }, 'PUT')
   await post('projects/' + projectId + '/stages/0/complete', {})
+  for (const [avatar, name, memory] of [
+    ['frontend', '阿哲', '页面需要适配桌面和手机，构建完成后检查预览。'],
+    ['design', '小雨', '以白色为主，提供深色主题，保留玻璃卡片与胶囊导航。'],
+    ['product', '小乔', '周五交付登录页，需覆盖授权失败和取消登录的场景。']
+  ]) {
+    const [, title, duties] = botTemplates.find(([key]) => key === avatar)!
+    await post('bots', { name, avatar, title, department: '体验团队', duties, style: '先给出结论，再列出行动项。',
+      enabled: true, models: ['Demo Pro', 'Demo Lite'], defaultModel: 'Demo Pro',
+      skills: ['meeting-notes'], tools: [], projects: [{ projectId, memory }] })
+  }
   for (const role of [...roles].reverse()) {
     const { conversationId } = (await post('conversations', { role, mode: 'project', projectId })).json()
     const text = { backend: '后端待办整理', ui: '登录页设计交付', frontend: '本周上线准备' }[role]

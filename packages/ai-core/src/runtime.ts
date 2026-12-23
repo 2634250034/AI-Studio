@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { StudioError, type Outcome, type RunInput, type Tool } from '@studio/shared'
+import { BotIdentity, StudioError, type Bot, type Outcome, type RunInput, type Tool } from '@studio/shared'
 import { createReviews } from './agent/reviews'
 import { failure } from './agent/control'
 import { generate, type ModelDependencies } from './agent/generate'
@@ -8,7 +8,7 @@ import { createSkillRegistry } from './skills'
 
 export function createRuntime(dependencies: ModelDependencies & {
   tools?: Tool[]
-  resolve?: (model?: string) => Pick<ModelDependencies, 'provider' | 'config'>
+  resolve?: (model?: string, bot?: Bot) => Pick<ModelDependencies, 'provider' | 'config'>
 }) {
   const { store } = dependencies
   const skills = dependencies.skills ?? createSkillRegistry()
@@ -27,19 +27,39 @@ export function createRuntime(dependencies: ModelDependencies & {
     if (!binding || binding.mode === 'legacy' || (binding.mode === 'project' && !binding.projectId)) {
       throw new StudioError('PROJECT_REQUIRED')
     }
-    const target = dependencies.resolve?.(requested) ?? dependencies
+    const bot = binding.botId && binding.projectId ? store.bots.require(binding.botId, binding.projectId) : undefined
+    const target = dependencies.resolve?.(requested, bot) ?? dependencies
     const { config } = target
-    const model = requested ?? config.models.main
+    const model = requested ?? (bot && !dependencies.resolve ? bot.defaultModel : config.models.main)
+    if (bot && !bot.models.includes(model)) throw new StudioError('INVALID_MODEL')
     const option = config.modelOptions.find(item => item.name === model)
     if (!option) throw new StudioError('INVALID_MODEL')
     if (!option.efforts.includes(effort)) throw new StudioError('INVALID_EFFORT')
     if (review !== 'manual' && review !== 'auto') throw new StudioError('INVALID_REVIEW')
     if (busy.has(conversationId)) throw new StudioError('CONVERSATION_BUSY')
-    const selected = skills.route(text, role, skill)
+    const selected = skills.route(text, role, skill, bot?.skills)
+    function checkBot() {
+      if (bot && binding?.projectId && store.bots.require(bot.id, binding.projectId).revision !== bot.revision) {
+        throw new StudioError('BOT_UNAVAILABLE')
+      }
+    }
+    const permitted = bot ? registered.filter(tool => bot.tools.includes(tool.name)).map(tool => ({
+      ...tool, execute: (input: unknown, signal: AbortSignal) => {
+        checkBot()
+        return tool.execute(input, signal)
+      }
+    })) : registered
     const tools = selected
-      ? createToolset(registered.filter(tool => selected.boundTools.includes(tool.name)))
-      : allTools
-    const available = { tools: tools.index, skills: skills.index('chat', role) }
+      ? createToolset(permitted.filter(tool => selected.boundTools.includes(tool.name)))
+      : bot ? createToolset(permitted) : allTools
+    const available = { tools: tools.index, skills: skills.index('chat', role).filter(s => !bot || bot.skills.includes(s.name)) }
+    const context = bot && {
+      ...BotIdentity.strip().parse(bot), id: bot.id, revision: bot.revision, memory: bot.projects[0].memory
+    }
+    const provider: ModelDependencies['provider'] = input => {
+      checkBot()
+      return target.provider(input)
+    }
     busy.add(conversationId)
     const controller = new AbortController()
     const { signal } = controller
@@ -58,7 +78,8 @@ export function createRuntime(dependencies: ModelDependencies & {
         for (let step = 1; ; step++) {
           signal.throwIfAborted()
           if (step > config.agent.maxSteps) throw new StudioError('MAX_STEPS')
-          const answer = await generate({ ...target, store, skills }, {
+          const answer = await generate({ config, provider, store, skills }, {
+            bot: context,
             parent: root, step, signal, task: 'chat', purpose: 'main', conversationId, role,
             available, selectedSkills: selected ? [selected.name] : [], incoming: []
           }, emit, { model, effort })

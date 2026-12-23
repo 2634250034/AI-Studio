@@ -4,12 +4,14 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { Role } from '@studio/shared'
 import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
+import { workspaceUrl } from '../workspace/routes'
 import { useSettings } from './useSettings'
 import { advance, type Execution } from './execution'
 import { loadHistory, type Turn } from './history'
 
 export const roleNames: Record<Role, string> = { frontend: '前端', ui: '设计', backend: '后端' }
 const messages: Record<string, string> = {
+  BOT_UNAVAILABLE: 'Bot 已停用、授权已变化或不可用，请刷新后重试。',
   INVALID_MODEL: '该模型已不可用，请刷新后重新选择。',
   INVALID_EFFORT: '模型不支持当前思考深度，请选择默认。',
   PROJECT_REQUIRED: '请先选择本地项目，或使用 Workflow 模式。',
@@ -24,6 +26,7 @@ const messages: Record<string, string> = {
 }
 
 interface LiveTurn extends Turn {
+  botId?: string
   id?: string
   execution: Execution
 }
@@ -56,7 +59,8 @@ export function useChat() {
   })
   const turns = history.data?.turns ?? []
   const role = history.data?.role ?? newRole
-  const settings = useSettings(role, history.data)
+  const requestedBot = id ? current?.botId : new URLSearchParams(location.search).get('bot') ?? undefined
+  const settings = useSettings(role, history.data, requestedBot)
   const { setSkill, selectScope } = settings
   const traceId = (current ?? turns.at(-1))?.traceId ?? null
   const title = (turns[0]?.question ?? '').replace(/\s+/g, ' ').slice(0, 36)
@@ -103,14 +107,25 @@ export function useChat() {
     }
   }, [id, location.state, navigate, setSkill])
 
+  function changeBot(botId: string) {
+    if (!settings.project || (settings.botId ?? '') === botId) return
+    setSkill(null)
+    navigate(workspaceUrl('chat', undefined, settings.project.id, undefined, false, botId), {
+      replace: !id, state: { draft, role }
+    })
+  }
+
   function changeRole(next: Role) {
     if (role === next) return
-    if (id || job.current) navigate('/', { state: { role: next, draft } })
+    if (id || job.current) navigate(settings.botId
+      ? workspaceUrl('chat', undefined, settings.project?.id, undefined, false, settings.botId)
+      : '/', { state: { role: next, draft } })
     else setNewRole(next)
   }
 
   function changeScope(mode: 'workflow' | 'project', projectId: string | null) {
     if (mode === settings.mode && projectId === (settings.project?.id ?? null)) return
+    if (settings.botId) setSkill(null)
     selectScope(mode, projectId)
     const query = mode === 'workflow' ? 'mode=workflow' : projectId ? 'project=' + projectId : ''
     navigate('/workspace/chat' + (query ? '?' + query : ''), {
@@ -142,7 +157,7 @@ export function useChat() {
     const active: Job = { id, controller: new AbortController() }
     const { signal } = active.controller
     job.current = active
-    setLive({ id, question: text, answer: '', status: 'running', execution: { steps: [] } })
+    setLive({ id, botId: settings.botId, question: text, answer: '', status: 'running', execution: { steps: [] } })
     setNotice('')
     setDraft('')
     let started = false
@@ -151,7 +166,7 @@ export function useChat() {
       let conversationId = id
       if (!conversationId) {
         const created = await api<{ conversationId: string }>('/api/conversations', {
-          method: 'POST', body: { role, mode: settings.mode, projectId: settings.project?.id ?? null }, signal
+          method: 'POST', body: { role, mode: settings.mode, botId: settings.botId, projectId: settings.project?.id ?? null }, signal
         })
         signal.throwIfAborted()
         conversationId = created.conversationId
@@ -172,6 +187,7 @@ export function useChat() {
       if (response.status === 401) window.dispatchEvent(new Event('studio:unauthorized'))
       if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
         const info = await response.json().catch(() => null)
+        if (info?.code === 'BOT_UNAVAILABLE' || info?.code === 'INVALID_MODEL') void client.invalidateQueries({ queryKey: ['bots'] })
         if (info?.code === 'INVALID_MODEL') void client.invalidateQueries({ queryKey: ['workspace'] })
         failure = messages[info?.code] ?? '请求未能开始，请检查本地服务。'
         return
@@ -222,7 +238,7 @@ export function useChat() {
   }
 
   return {
-    id, turns, live: current, draft, setDraft, role, changeRole, settings, changeScope, bindLegacy, binding,
+    id, turns, live: current, draft, setDraft, role, changeRole, settings, changeBot, changeScope, bindLegacy, binding,
     send, notice, stop: () => job.current?.controller.abort(),
     loading: !!id && history.isPending && !current, history
   }

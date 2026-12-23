@@ -1,0 +1,115 @@
+@use '../../styles/glass';
+
+.scroll { flex: 1; overflow-y: auto; min-height: 0; container-type: inline-size }
+.page {
+  max-width: 1180px; margin: auto; padding: clamp(18px, 3.5cqi, 40px);
+  font-size: 13px; overflow-wrap: anywhere;
+  a { text-decoration: none }
+  h2 { font-size: 17px; font-weight: 600; letter-spacing: -.02em; line-height: 1.4 }
+  h3 { font-size: 15px; font-weight: 580 }
+  small, p { color: var(--sub) }
+  small { display: block; font-size: 12px; margin-top: 4px }
+  select { cursor: pointer }
+}
+.toolbar, .search, .identity, .stats, .launch, .launch label, .launch button, .back, .controls, .tabs, .controls label,
+.options label, .grant label, .templates button { display: flex; align-items: center; gap: 9px }
+.toolbar {
+  justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px;
+  > span { color: var(--sub) }
+}
+.search {
+  color: var(--sub); background: var(--tile); padding: 9px 14px;
+  border-radius: 99px; border: 1px solid var(--edge); max-width: 100%;
+  &:focus-within { border-color: var(--blue) }
+  input { color: var(--ink); width: 192px; min-width: 0; outline: none; border: none; background: none }
+}
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr)) }
+.grid .card, .add {
+  min-height: 247px; border-radius: 23px; display: flex; flex-direction: column;
+  gap: 16px; padding: 21px; min-width: 0;
+}
+.grid .card { color: var(--ink) }
+.add {
+  align-items: center; justify-content: center; color: var(--blue); font-weight: 500;
+  background: color-mix(in srgb, var(--blue) 3%, transparent);
+  border: 1.5px dashed color-mix(in srgb, var(--blue) 26%, var(--edge));
+  transition: background-color .2s;
+  &:hover { background: color-mix(in srgb, var(--blue) 7%, transparent) }
+}
+.avatar {
+  display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; flex: none;
+  background: linear-gradient(145deg, #e2f6ff, #b9d5ff); color: #25599e;
+  box-shadow: inset 0 1px 1px #fff9, inset 0 -1px 1px #1818230d, 0 4px 10px -5px var(--glow);
+  &[data-kind=design], &[data-kind=architect] { background: linear-gradient(140deg, #f1e9ff, #d5c4ff); color: #6542ad }
+  &[data-kind=product], &[data-kind=ops] { background: linear-gradient(145deg, #fff0dc, #ffd3b8); color: #9c4c19 }
+  &[data-kind=qa], &[data-kind=backend], &[data-kind=meeting] { background: linear-gradient(135deg, #e4fcf3, #aee8da); color: #156652 }
+}
+.identity {
+  color: var(--ink); gap: 13px; min-width: 0;
+  > svg { margin-left: auto; color: var(--faint) }
+  &:is(a):hover, &:hover > svg { color: var(--blue) }
+}
+.duties { line-height: 1.7; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.stats {
+  margin-top: auto; font-size: 12px; color: var(--sub);
+  span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto }
+}
+.launch {
+  border-top: 1px solid var(--edge); padding-top: 13px;
+  label { flex: 1; color: var(--sub); min-width: 0; gap: 5px }
+  select { min-width: 0; border: none; background: transparent; color: var(--ink); padding-block: 6px; text-overflow: ellipsis }
+  button { gap: 5px; margin-left: auto; flex: none }
+}
+.launch button, .primary {
+  background: var(--cta); color: var(--on); font-weight: 500;
+  border-radius: 99px; padding: 8px 15px; min-height: 34px;
+  &:hover:enabled { opacity: .85 }
+}
+.empty { margin: auto; padding: 40px 16px; color: var(--sub); text-align: center }
+.back { width: fit-content; color: var(--sub); gap: 4px; min-height: 34px; margin-bottom: 16px; &:hover { color: var(--blue) } }
+.editor {
+  max-width: 780px; margin: auto;
+  input[type=checkbox] { width: 16px; height: 16px; flex: none; accent-color: var(--blue) }
+  .tabs {
+    max-width: 100%; width: fit-content; overflow-x: auto; scrollbar-width: none; border-radius: 99px;
+    gap: 1px; padding: 4px; margin-bottom: 22px;
+    button {
+      color: var(--sub); font-weight: 500; white-space: nowrap; padding: 8px 14px; border-radius: 99px;
+      &:hover { background: var(--hover) }
+      &[aria-pressed=true] { @include glass.selection; color: var(--blue) }
+    }
+  }
+  .error { color: var(--danger); margin-bottom: 14px }
+}
+.controls { gap: 17px; margin-left: auto }
+.fields {
+  padding: 0; margin: 0; border: none; min-width: 0; display: grid; gap: 17px;
+  label { font-weight: 500 }
+  textarea, input:not([type=checkbox]), select {
+    display: block; width: 100%; min-width: 0; margin-top: 6px; border-radius: 13px; border: 1px solid var(--edge);
+    background: var(--tile); padding: 11px; line-height: 1.6; font-weight: 400; color: var(--ink); resize: vertical;
+    &:disabled { opacity: 1; color: var(--sub); cursor: default }
+  }
+}
+.names { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px }
+.templates {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 9px;
+  button {
+    flex-direction: column; justify-content: center; padding: 12px 4px; border: 1px solid var(--edge);
+    border-radius: 17px; background: var(--tile); font-weight: 500;
+    &:hover { background: var(--wash) }
+    &[aria-pressed=true] { border-color: var(--blue); color: var(--blue) }
+    .avatar { width: 34px; height: 34px; border-radius: 11px; svg { width: 19px } }
+  }
+}
+.options { display: grid; gap: 8px }
+.options label, .grant { border-radius: 15px; padding: 14px; background: var(--tile); border: 1px solid var(--edge) }
+@container (max-width: 560px) {
+  .names { grid-template-columns: 1fr }
+  .templates { grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 12px }
+  .editor .tabs button { padding: 8px 9px; font-size: 12px }
+  .search { flex: 1; input { flex: 1; width: 100% } }
+}
+@media (pointer: coarse) {
+  .launch button, .primary, .editor .tabs button { min-height: 42px }
+}
