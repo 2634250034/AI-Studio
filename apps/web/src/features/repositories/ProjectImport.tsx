@@ -69,7 +69,6 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
   const [protect, setProtect] = useState(true)
   const [trusted, setTrusted] = useState(false)
   const [trustOpen, setTrustOpen] = useState(false)
-  const [pendingPicker, setPendingPicker] = useState<'folder' | 'files' | null>(null)
   const [branch, setBranch] = useState('')
   const bots = useQuery({ queryKey: ['bots', 'assignable'],
     queryFn: ({ signal }) => api<BotChoice[]>('/api/bots/assignable', { signal }) })
@@ -149,9 +148,9 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
         <input hidden type="file" multiple ref={folder} aria-label="上传文件夹"
           {...{ webkitdirectory: '' }} onChange={e => pick(e.currentTarget)} />
         <input hidden type="file" multiple ref={multiple} aria-label="上传多个文件" onChange={e => pick(e.currentTarget)} />
-        <button type="button" disabled={create.isPending} onClick={() => { setPendingPicker('folder'); folder.current?.click() }}>
+        <button type="button" disabled={create.isPending} onClick={() => folder.current?.click()}>
           <FolderUp size={18} />选择文件夹</button>
-        <button type="button" disabled={create.isPending} onClick={() => { setPendingPicker('files'); multiple.current?.click() }}>
+        <button type="button" disabled={create.isPending} onClick={() => multiple.current?.click()}>
           <FileUp size={18} />选择文件</button>
       </div>
       <p>{trusted ? '信任项目模式：保留完整目录结构，包括隐藏文件、密钥、Token、SSH 和配置文件。内容会保存到本机项目目录。' : '安全模式会排除隐藏文件、Git 历史、依赖目录和常见凭据文件。'}</p>
@@ -211,10 +210,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
           }} />我确认这是可信项目</label>
           <div><Dialog.Close>取消</Dialog.Close><button type="button" disabled={!trusted} onClick={() => {
             setTrustOpen(false)
-            if (pendingPicker === 'folder') folder.current?.click()
-            if (pendingPicker === 'files') multiple.current?.click()
-            setPendingPicker(null)
-          }}>继续选择文件</button></div>
+          }}>继续上传</button></div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
