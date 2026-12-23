@@ -1,7 +1,7 @@
 import { GlassSelect } from '../../components/GlassSelect'
 import { lazy } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { FolderOpen, MessagesSquare } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { FolderOpen, MessagesSquare, Plus } from 'lucide-react'
 import type { useChat } from '../chat/useChat'
 import { Activity } from './Activity'
 import type { Page } from './routes'
@@ -43,6 +43,7 @@ function Inspection({ page, chat }: { page: 'activity' | 'model'; chat: Chat }) 
 export function WorkspacePage({ page, chat }: { page: Page; chat: Chat }) {
   if (page === 'model' || page === 'activity') return <Inspection page={page} chat={chat} />
   const { project, mode, failure } = chat.settings
+  const navigate = useNavigate()
   if (!project || mode !== 'project' || failure) return <div className={s.empty}>
     <FolderOpen size={26} />
     <h2>{mode === 'workflow' ? 'Workflow 未绑定项目' : '请选择本地项目'}</h2>
@@ -51,6 +52,11 @@ export function WorkspacePage({ page, chat }: { page: Page; chat: Chat }) {
   </div>
   return <>
     <div className={s.context}><FolderOpen size={15} /><strong>{project.name}</strong>
+      <button className={s.newChat} type="button" aria-label={'在项目「' + project.name + '」中新建会话'}
+        title="在此项目中新建会话"
+        onClick={() => navigate('/workspace/chat?project=' + encodeURIComponent(project.id), { state: { reset: true } })}>
+        <Plus size={16} />
+      </button>
       <Link to="/projects">切换项目</Link>
     </div>
     {page === 'files' && <Files key={project.id} projectId={project.id} />}

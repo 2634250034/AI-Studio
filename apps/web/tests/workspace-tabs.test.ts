@@ -45,6 +45,7 @@ it('shows a blank new-project tile first with zero or many projects', () => {
   }
 })
 
+
 it('limits the behavior feed to skills, tools, MCP and approval outcomes', () => {
   const trace = { traceId: 't', status: 'succeeded', spans: [
     { kind: 'AgentRun' },
