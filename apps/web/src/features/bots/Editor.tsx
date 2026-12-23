@@ -1,3 +1,4 @@
+import { GlassSelect } from '../../components/GlassSelect'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -113,10 +114,13 @@ export function BotEditor({ bot, directory, projects, info }: Options) {
       </>}
       {tab === '模型' && <>
         <p>成员只能使用自己和 Bot 同时获授权的模型。默认模型不可用时，将使用双方均可用的首个模型。</p>
-        <label>默认模型<select value={draft.defaultModel} onChange={e => change({ defaultModel: e.target.value })}>
-          {!draft.models.length && <option value="">请先分配模型</option>}
-          {draft.models.map(name => <option key={name} value={name}>{display(name)}</option>)}
-        </select></label>
+        <label>默认模型
+          <GlassSelect label="默认模型" value={draft.defaultModel} placeholder="请先分配模型"
+            disabled={!admin || saving} onChange={defaultModel => change({ defaultModel })}
+            options={draft.models.map(name => ({
+              value: name, label: display(name), icon: <ModelIcon brand={info.modelOptions.find(m => m.name === name)?.brand} />
+            }))} />
+        </label>
         <div className={s.options}>
           {(admin ? [...models, ...missingModels] : draft.models).map(name =>
             <label key={name}><input type="checkbox" checked={draft.models.includes(name)} onChange={() => chooseModel(name)} />

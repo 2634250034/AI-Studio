@@ -77,9 +77,9 @@
 .connection { padding-block: 16px; flex-wrap: wrap; & + & { border-top: 1px solid var(--edge) } }
 .userActions {
   margin-left: auto; flex-wrap: wrap; flex: 1; justify-content: flex-end; min-width: min(100%, 250px);
-  select { max-width: min(100%, 240px); min-width: 0; padding: 8px; border-radius: 10px; border: 1px solid var(--edge); background: var(--wash) }
+  .accountModel { max-width: min(100%, 240px) }
 }
-.unlink, .userActions button:not(.primary) { padding: 8px; color: var(--sub); &:hover { color: var(--blue) } }
+.unlink, .userActions button:not(.primary, .accountModel) { padding: 8px; color: var(--sub); &:hover { color: var(--blue) } }
 .signin {
   display: flex; flex-direction: column; gap: 15px;
   p, a { font-size: 13px; line-height: 1.7 }
@@ -99,8 +99,8 @@
   }
   .userActions {
     grid-column: 1 / -1; width: 100%; min-width: 0; justify-content: flex-start; gap: 6px;
-    select { flex: 1; max-width: none }
-    button { padding-inline: 9px }
+    .accountModel { flex: 1; max-width: none }
+    button:not(.accountModel) { padding-inline: 9px }
   }
   .logo { width: 31px; height: 31px; border-radius: 11px }
 }
@@ -148,7 +148,7 @@
 .form {
   display: grid; gap: 16px; margin-top: 20px; font-size: 13px; overflow-wrap: anywhere;
   label { display: grid; gap: 6px; min-width: 0 }
-  input:not([type=checkbox]), select {
+  input:not([type=checkbox]) {
     min-width: 0; width: 100%; padding: 10px 12px; color: var(--ink);
     background: var(--wash); border-radius: 12px; border: 1px solid var(--edge);
   }

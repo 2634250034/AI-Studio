@@ -82,7 +82,13 @@ it('renders a nested trace and the selected real request body as escaped text', 
   }))
   expect(requests).toContain('&lt;script&gt;unsafe&lt;/script&gt;')
   expect(requests).not.toContain('<script>')
-  expect(requests.match(/<option/g)).toHaveLength(3)
+  expect(prompts).toHaveLength(3)
+  for (const [index, prompt] of prompts.entries()) {
+    const selection = renderToStaticMarkup(createElement(Requests, { prompts, selected: prompt.spanId, onSelect: () => {} }))
+    expect(selection).toContain('请求记录 · ' + (index + 1) + ' · 第 ' + prompt.step + ' 步')
+    expect(selection).toContain(prompt.data!.requestId)
+    expect(selection).not.toContain('<select')
+  }
   const billing = renderToStaticMarkup(createElement(Usage, { model }))
   expect(billing).toContain('330')
   expect(billing).toContain('未提供')

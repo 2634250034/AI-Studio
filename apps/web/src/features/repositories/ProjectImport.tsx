@@ -1,6 +1,7 @@
+import { GlassSelect } from '../../components/GlassSelect'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { FileUp, FolderOpen, FolderUp, Github } from 'lucide-react'
+import { Bot, FileUp, FolderOpen, FolderUp, Github } from 'lucide-react'
 import type { BotChoice, Project, ProjectOptions } from '@studio/shared'
 import { animalImage } from '../bots/Avatar'
 import { api, ApiError } from '../../api'
@@ -148,13 +149,12 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
     </>}
     <div className={s.settings}>
       <label>默认 Bot
-        <span className={s.botField}>
-          {bot && <img src={animalImage(bot.avatar)} alt="" width="26" height="26" />}
-          <select disabled={create.isPending} value={botId} onChange={e => setBotId(e.target.value)}>
-            <option value="">不使用 Bot · 默认模型</option>
-            {bots.data?.map(item => <option key={item.id} value={item.id}>{item.name} · {item.title}</option>)}
-          </select>
-        </span>
+        <GlassSelect label="默认 Bot" value={botId} disabled={create.isPending} onChange={setBotId}
+          options={[{ value: '', label: '不使用 Bot · 默认模型', icon: <Bot size={16} /> },
+            ...(bots.data ?? []).map(item => ({
+              value: item.id, label: item.name, hint: item.title,
+              icon: <img src={animalImage(item.avatar)} alt="" width="24" height="24" />
+            }))]} />
       </label>
       <label>基线分支<input value={branch} maxLength={200} disabled={create.isPending}
         placeholder={mode === 'clone' ? '仓库默认分支' : initialize ? 'main' : '可选，例如 main'}

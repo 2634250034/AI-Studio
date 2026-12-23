@@ -9,9 +9,8 @@
   h3 { font-size: 15px; font-weight: 580 }
   small, p { color: var(--sub) }
   small { display: block; font-size: 12px; margin-top: 4px }
-  select { cursor: pointer }
 }
-.toolbar, .search, .identity, .stats, .launch, .launch label, .launch button, .back, .controls, .tabs, .controls label,
+.toolbar, .search, .identity, .stats, .launch, .chatButton, .back, .controls, .tabs, .controls label,
 .options label, .grant label, .templates button { display: flex; align-items: center; gap: 9px }
 .toolbar {
   justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px;
@@ -57,11 +56,10 @@
 }
 .launch {
   border-top: 1px solid var(--edge); padding-top: 13px;
-  label { flex: 1; color: var(--sub); min-width: 0; gap: 5px }
-  select { min-width: 0; border: none; background: transparent; color: var(--ink); padding-block: 6px; text-overflow: ellipsis }
-  button { gap: 5px; margin-left: auto; flex: none }
+  .projectPicker { flex: 1; max-width: 100%; gap: 6px }
+  .chatButton { gap: 5px; margin-left: auto; flex: none }
 }
-.launch button, .primary {
+.chatButton, .primary {
   background: var(--cta); color: var(--on); font-weight: 500;
   border-radius: 99px; padding: 8px 15px; min-height: 34px;
   &:hover:enabled { opacity: .85 }
@@ -86,7 +84,8 @@
 .fields {
   padding: 0; margin: 0; border: none; min-width: 0; display: grid; gap: 17px;
   label { font-weight: 500 }
-  textarea, input:not([type=checkbox]), select {
+  > label { display: grid; gap: 6px; min-width: 0 }
+  textarea, input:not([type=checkbox]) {
     display: block; width: 100%; min-width: 0; margin-top: 6px; border-radius: 13px; border: 1px solid var(--edge);
     background: var(--tile); padding: 11px; line-height: 1.6; font-weight: 400; color: var(--ink); resize: vertical;
     &:disabled { opacity: 1; color: var(--sub); cursor: default }
@@ -112,5 +111,5 @@
   .search { flex: 1; input { flex: 1; width: 100% } }
 }
 @media (pointer: coarse) {
-  .launch button, .primary, .editor .tabs button { min-height: 42px }
+  .chatButton, .primary, .editor .tabs button { min-height: 42px }
 }

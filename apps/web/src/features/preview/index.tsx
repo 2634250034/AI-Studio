@@ -1,3 +1,4 @@
+import { GlassSelect } from '../../components/GlassSelect'
 import { useContext, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, ExternalLink, Monitor, Play, RefreshCw, Smartphone, Square, TabletSmartphone } from 'lucide-react'
@@ -101,10 +102,9 @@ function Preview({ projectId }: { projectId: string }) {
   return <div className={s.page}>
     <div className={s.toolbar}>
       <div className={s.row}>
-        {status.commands.length > 1 ? <select aria-label="预览入口" disabled={active || locked} value={selected}
-          onChange={e => setChoice(e.target.value)}>
-          {status.commands.map(name => <option key={name}>{name}</option>)}
-        </select> : <strong title={selected}>{selected}</strong>}
+        {status.commands.length > 1 ? <GlassSelect label="预览入口" variant="pill" className={s.command}
+          value={selected} disabled={active || locked} icon={<Monitor size={15} />} onChange={setChoice}
+          options={status.commands.map(name => ({ value: name, label: name }))} /> : <strong title={selected}>{selected}</strong>}
         <span role="status" className={s.status} data-state={status.state}>{states[status.state]}</span>
       </div>
       <Glass material="regular" className={s.modes} role="group" aria-label="预览尺寸">

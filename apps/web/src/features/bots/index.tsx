@@ -1,3 +1,4 @@
+import { GlassSelect } from '../../components/GlassSelect'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -40,11 +41,11 @@ function BotCard({ bot, projects, info }: { bot: Bot; projects: Project[]; info:
     <div className={s.stats}><ModelIcon brand={option?.brand} size={16} /><span title={display}>{display ?? '暂无模型'}</span>
       <Sparkles size={14} />{bot.skills.length} Skill</div>
     <div className={s.launch}>
-      {project && <label><Folder size={14} /><select aria-label={bot.name + ' 的项目'}
-        value={project.id} onChange={e => setChoice(e.target.value)}>
-        {permitted.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}
-      </select></label>}
-      <button disabled={!!reason} onClick={start} aria-label={reason || '与' + bot.name + '对话'}>
+      {project && <GlassSelect label={bot.name + ' 的项目'} value={project.id} onChange={setChoice}
+        className={s.projectPicker} variant="pill" icon={<Folder size={14} />}
+        searchPlaceholder="搜索项目名称或路径"
+        options={permitted.map(p => ({ value: p.id, label: p.name, hint: p.path }))} />}
+      <button className={s.chatButton} disabled={!!reason} onClick={start} aria-label={reason || '与' + bot.name + '对话'}>
         {!reason && <MessageCircle size={14} />}{reason || '对话'}
       </button>
     </div>
