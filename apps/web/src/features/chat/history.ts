@@ -16,6 +16,7 @@ interface Page {
 export interface Turn {
   question: string
   answer: string
+  replyOffset?: number
   traceId?: string
   status: Status
 }
@@ -29,6 +30,7 @@ export function groupTurns(rows: Row[], traces: TraceIndex[]): Turn[] {
       turns.push({ question: message.text, answer: '', traceId: trace?.traceId, status: trace?.status ?? 'failed' })
     } else if (message.role === 'assistant' && turns.length && message.text) {
       const turn = turns[turns.length - 1]
+      if (turn.answer) turn.replyOffset = turn.answer.length + 2
       turn.answer += (turn.answer ? '\n\n' : '') + message.text
     }
   }

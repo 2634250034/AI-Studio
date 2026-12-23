@@ -87,6 +87,7 @@ const schema = z.strictObject({
   modelOptions: z.array(z.strictObject({
     name: value.max(256),
     windowTokens: positive.optional(),
+    maxInputTokens: positive.optional(),
     efforts: z.array(z.enum(['default', 'low', 'medium', 'high'])).default([])
   })).default([]),
   reviewDefault: z.enum(['auto', 'manual']).default('auto'),
@@ -99,10 +100,11 @@ const schema = z.strictObject({
     }).nullable().default(null)
   }).prefault({}),
   context: z.strictObject({
-    compressionThresholdTokens: positive,
+    compressionThresholdRatio: z.number().gt(0).lt(1).default(0.8),
+    compressionThresholdTokens: positive.optional(),
     windowTokens: positive,
     outputReserveTokens: positive
-  }).default({ compressionThresholdTokens: 12000, windowTokens: 16384, outputReserveTokens: 2048 }),
+  }).default({ compressionThresholdRatio: 0.8, windowTokens: 16384, outputReserveTokens: 2048 }),
   agent: z.strictObject({
     maxSteps: positive.max(64), timeoutMs: positive.max(600000)
   }).default({ maxSteps: 8, timeoutMs: 90000 }),
@@ -130,13 +132,14 @@ const schema = z.strictObject({
     const ids = new Set(providers.map(p => p.id))
     const unique = (names: string[]) => names.length === new Set(names).size
     if (ids.size !== providers.length || !unique(providers.map(p => p.name)) || !unique(models.map(m => m.name))
-      || models.some(m => m.name.startsWith('personal/') || m.windowTokens <= c.outputReserveTokens || (m.providerId !== 'system' && !ids.has(m.providerId)))
+      || models.some(m => m.name.startsWith('personal/') || m.windowTokens <= c.outputReserveTokens ||
+        (m.maxInputTokens ?? 0) > m.windowTokens || (m.providerId !== 'system' && !ids.has(m.providerId)))
       || (defaultModel && !models.some(m => m.name === defaultModel && m.enabled &&
         (m.providerId === 'system' || providers.some(p => p.id === m.providerId && p.enabled))))) {
       ctx.addIssue({ code: 'custom', path: ['modelCenter'], message: '模型目录无效' })
     }
   }
-  if (c.compressionThresholdTokens + c.outputReserveTokens >= c.windowTokens) {
+  if ((c.compressionThresholdTokens ?? 0) + c.outputReserveTokens >= c.windowTokens) {
     ctx.addIssue({ code: 'custom', path: ['context'], message: '窗口须留出提示词空间' })
   }
   const commands = new Set<string>()
@@ -149,7 +152,8 @@ const schema = z.strictObject({
   }
   const models = new Set<string>()
   for (const [i, option] of cfg.modelOptions.entries()) {
-    if (models.has(option.name) || (option.windowTokens ?? c.windowTokens) <= c.outputReserveTokens) {
+    const window = option.windowTokens ?? c.windowTokens
+    if (models.has(option.name) || (option.maxInputTokens ?? 0) > window || window <= c.outputReserveTokens) {
       ctx.addIssue({ code: 'custom', path: ['modelOptions', i], message: '重复模型或窗口过小' })
     }
     models.add(option.name)
@@ -165,7 +169,7 @@ const schema = z.strictObject({
   }
 }).transform(cfg => {
   const catalog = cfg.modelOptions.map(option => ({
-    name: option.name, windowTokens: option.windowTokens ?? cfg.context.windowTokens,
+    ...option, windowTokens: option.windowTokens ?? cfg.context.windowTokens,
     efforts: [...new Set(['default' as const, ...option.efforts])]
   }))
   if (!cfg.personalOnly && !catalog.some(option => option.name === cfg.models.main)) {

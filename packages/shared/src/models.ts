@@ -20,6 +20,7 @@ export const AccountInfo = z.strictObject({
 })
 export const ModelEntry = z.strictObject({
   providerId, name: label, modelId: label, enabled: z.boolean(),
+  maxInputTokens: z.int().positive().max(100_000_000).optional(),
   windowTokens: z.int().positive().max(100_000_000),
   efforts: z.array(z.enum(['low', 'medium', 'high'])).max(3),
   // null grants all members access; an empty list reserves the model for admins.

@@ -56,10 +56,11 @@ export const ConfigSchema = z.strictObject({
     compressor: value.optional(), judge: value.optional()
   }),
   context: z.strictObject({
-    compressionThresholdTokens: positive,
+    compressionThresholdTokens: positive.optional(),
+    compressionThresholdRatio: z.number().gt(0).lt(1).default(0.8),
     windowTokens: positive,
     outputReserveTokens: positive
-  }).default({ compressionThresholdTokens: 12000, windowTokens: 16384, outputReserveTokens: 2048 }),
+  }).default({ compressionThresholdRatio: 0.8, windowTokens: 16384, outputReserveTokens: 2048 }),
   agent: z.strictObject({
     maxSteps: positive.max(64), timeoutMs: positive.max(600000)
   }).default({ maxSteps: 8, timeoutMs: 90000 }),
@@ -71,7 +72,7 @@ export const ConfigSchema = z.strictObject({
   tools: z.array(httpTool).default([])
 }).superRefine((cfg, ctx) => {
   const c = cfg.context
-  if (c.compressionThresholdTokens + c.outputReserveTokens >= c.windowTokens) {
+  if ((c.compressionThresholdTokens ?? 0) + c.outputReserveTokens >= c.windowTokens) {
     ctx.addIssue({ code: 'custom', path: ['context'], message: '窗口须留出提示词空间' })
   }
   const seen = new Set<string>()

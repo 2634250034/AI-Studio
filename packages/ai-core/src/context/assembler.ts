@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import type { RuntimeConfig } from '@studio/config'
+import { textTokens } from '@studio/shared/tokens'
+import { estimateTokens } from './tokens'
 import { StudioError, type AssemblyInput, type ContextAssembler, type History, type Layers,
   type Message, type Row, type Snapshot, type Store } from '@studio/shared'
 import { createSkillRegistry, meetingBases, type SkillRegistry } from '../skills'
@@ -19,12 +20,6 @@ export function parseSnapshot(text: string): Snapshot {
   } catch {
     throw new StudioError('INVALID_SNAPSHOT')
   }
-}
-
-// Provider-neutral estimate. Billing always comes from the provider.
-export function estimateTokens(value: unknown): number {
-  const text = JSON.stringify(value)
-  return Math.ceil(text.length / 3 + (Buffer.byteLength(text) - text.length) / 2)
 }
 
 function replay(rows: Row[]): Row[] {
@@ -68,7 +63,7 @@ function compressionEnd(rows: Row[], saved: Snapshot | null, availableTokens: nu
   let end = 0
   for (let i = 0; i < current; i++) {
     const { message } = rows[i]
-    cost += estimateTokens(JSON.stringify(message))
+    cost += textTokens(JSON.stringify(message)) + 1
     if (cost > availableTokens) break
     if (message.role === 'assistant' && !message.calls.length) end = i + 1
   }
@@ -105,13 +100,13 @@ function meetingLayers(input: AssemblyInput, registry: SkillRegistry): Layers {
 }
 
 export function createAssembler(
-  store: Store, limits: RuntimeConfig['context'], compress: Compress,
-  registry: SkillRegistry = createSkillRegistry(), compressorWindow = limits.windowTokens
+  store: Store, limits: { inputBudget: number; compressionAt: number; compressionThresholdTokens?: number },
+  compress: Compress, registry: SkillRegistry = createSkillRegistry(),
+  compressorTokens = limits.inputBudget, count = estimateTokens
 ): ContextAssembler {
-  const availableTokens = limits.windowTokens - limits.outputReserveTokens
-  const compressorTokens = compressorWindow - limits.outputReserveTokens
+  const availableTokens = limits.inputBudget
   const checked = (layers: Layers, budget = availableTokens) => {
-    if (estimateTokens(layers) > budget) throw new StudioError('CONTEXT_OVERFLOW')
+    if (count(layers) > budget) throw new StudioError('CONTEXT_OVERFLOW')
     return layers
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
@@ -145,8 +140,10 @@ export function createAssembler(
       const history: History = saved ? { messages, snapshot: saved.slots, roleAnchor: role }
         : { messages, snapshot: null, roleAnchor: null }
       const original: Layers = [prefix, index, dynamic, history]
-      if (estimateTokens(history) <= limits.compressionThresholdTokens &&
-          estimateTokens(original) <= availableTokens) return original
+      const used = count(original)
+      const legacyLimit = limits.compressionThresholdTokens
+      if (used < limits.compressionAt &&
+          (legacyLimit === undefined || textTokens(JSON.stringify(history)) <= legacyLimit)) return original
 
       // Never split a turn. The current user and all subsequent tool exchanges stay live.
       const end = compressionEnd(rows, history.snapshot, compressorTokens)
@@ -171,7 +168,7 @@ export function createAssembler(
       const covered = new Set(rows.slice(0, end).map(({ message }) => message.id))
       const remaining = messages.filter(m => !covered.has(m.id))
       const compressed: Layers = [prefix, index, dynamic, { messages: remaining, snapshot: slots, roleAnchor: role }]
-      if (estimateTokens(compressed) > availableTokens) return checked(original)
+      if (count(compressed) > availableTokens) return checked(original)
       store.saveSnapshot(conversationId, revision, rows[end - 1].seq, slots)
       return compressed
     }

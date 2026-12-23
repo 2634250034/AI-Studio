@@ -82,7 +82,9 @@ it('keeps provider credits separate from the local monthly ledger even with trac
   const { app, get, post } = setup({ monthlyTokens: 300, provider })
   try {
     const info = await get('workspace')
-    expect(info.modelOptions).toContainEqual({ name: 'heavy', efforts: ['default', 'high'], windowTokens: 64000 })
+    expect(info.modelOptions).toContainEqual({
+      name: 'heavy', efforts: ['default', 'high'], windowTokens: 64000, inputBudget: 61952, compressionAt: 49561
+    })
     expect(info.skills[0].roles).toContain('frontend')
     expect((await get('quota')).local.remaining).toBe(300)
     const { conversationId } = (await post('conversations', { role: 'ui', mode: 'workflow' })).json()

@@ -3,7 +3,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { loader, parseConfig } from '../src'
+import { contextBudget, loader, parseConfig } from '../src'
 
 const template = JSON.parse(readFileSync(new URL('../../../config.example.json', import.meta.url), 'utf8'))
 const valid = { protocol: 'openai', models: { main: 'mock' }, API_KEY: 'dummy-secret', API_URL: 'https://example.invalid/v1' }
@@ -85,4 +85,16 @@ it('accepts only administrator-defined preview commands with a port and unique p
     [{ ...entry, projectId: 'fake' }], [{ ...entry, maxRuntimeMs: 100 }]]) {
     expect(() => parseConfig({ ...valid, previewCommands: list })).toThrow('CONFIG_INVALID')
   }
+})
+
+it('scales compression with the selected input budget, respecting output reserve and model caps', () => {
+  const { context } = parseConfig(valid)
+  expect(contextBudget(context, { windowTokens: 1050000, maxInputTokens: 922000 }))
+    .toEqual({ inputBudget: 922000, compressionAt: 737600 })
+  expect(contextBudget(context, { windowTokens: 1000000 }))
+    .toEqual({ inputBudget: 997952, compressionAt: 798361 })
+  for (const compressionThresholdRatio of [0, -1, 1, 2]) {
+    expect(() => parseConfig({ ...valid, context: { ...context, compressionThresholdRatio } })).toThrow()
+  }
+  expect(() => parseConfig({ ...valid, modelOptions: [{ name: 'mock', windowTokens: 9000, maxInputTokens: 9001 }] })).toThrow()
 })

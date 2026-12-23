@@ -154,10 +154,12 @@ export function ModelForm({ data, entry, providerId, save, pending, error }: For
       fields.get(key) ? Number(fields.get(key)) : undefined)
     const model = ModelEntry.safeParse({
       name: fields.get('name'), modelId, providerId: account,
+      maxInputTokens: fields.get('inputLimit') ? Number(fields.get('inputLimit')) : undefined,
       windowTokens: Number(fields.get('window')), members, enabled: fields.has('enabled'), efforts: fields.getAll('effort'),
       price: input === undefined && output === undefined && cachedInput === undefined ? undefined : { input, output, cachedInput }
     })
     if (!model.success) return setInvalid('请检查模型信息。配置价格时，输入和输出单价都需要填写。')
+    if ((model.data.maxInputTokens ?? 0) > model.data.windowTokens) return setInvalid('最大输入不能超过上下文窗口。')
     if (data.models.some(m => m !== entry && m.name === model.data.name)) return setInvalid('显示名称已被使用。')
     setInvalid('')
     save(model.data)
@@ -185,6 +187,8 @@ export function ModelForm({ data, entry, providerId, save, pending, error }: For
       {fetching ? '读取中…' : available.length ? '手动填写模型 ID' : '获取可用模型'}</button>}
     <label>上下文窗口（Token）<input name="window" type="number" min={data.reserve + 1} max={100_000_000} required
       defaultValue={entry?.windowTokens ?? Math.max(32768, data.reserve + 1)} /></label>
+    <label>最大输入（Token，可选）<input name="inputLimit" type="number" min={1} max={100_000_000}
+      defaultValue={entry?.maxInputTokens} placeholder="默认按窗口扣除输出预留" /></label>
     <fieldset><legend>可选思考深度</legend>
       <div className={s.choices}>{([['low', '低'], ['medium', '中'], ['high', '高']] as const).map(([id, label]) =>
         <label key={id} className={s.check}><input name="effort" value={id} type="checkbox"

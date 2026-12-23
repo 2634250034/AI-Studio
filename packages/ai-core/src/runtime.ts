@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { BotIdentity, StudioError, type Bot, type Outcome, type RunInput, type Tool } from '@studio/shared'
+import { createCalibration } from './context/tokens'
 import { createReviews } from './agent/reviews'
 import { failure } from './agent/control'
 import { generate, type ModelDependencies } from './agent/generate'
@@ -15,6 +16,7 @@ export function createRuntime(dependencies: ModelDependencies & {
   const registered = dependencies.tools ?? []
   const allTools = createToolset(registered)
   const reviews = createReviews()
+  const calibration = createCalibration()
   const busy = new Set<string>()
 
   async function run({
@@ -78,7 +80,7 @@ export function createRuntime(dependencies: ModelDependencies & {
         for (let step = 1; ; step++) {
           signal.throwIfAborted()
           if (step > config.agent.maxSteps) throw new StudioError('MAX_STEPS')
-          const answer = await generate({ config, provider, store, skills }, {
+          const answer = await generate({ config, provider, store, skills, calibration }, {
             bot: context,
             parent: root, step, signal, task: 'chat', purpose: 'main', conversationId, role,
             available, selectedSkills: selected ? [selected.name] : [], incoming: []

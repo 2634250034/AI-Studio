@@ -52,7 +52,7 @@ it('pairs replies with the initiating user sequence and hides raw tool data', ()
     { userSeq: 1, status: 'succeeded', traceId: 'ok' }
   ])
   expect(turns).toEqual([
-    { question: 'first', answer: 'checking\n\ndone', status: 'succeeded', traceId: 'ok' },
+    { question: 'first', answer: 'checking\n\ndone', replyOffset: 10, status: 'succeeded', traceId: 'ok' },
     { question: 'next', answer: '', status: 'cancelled', traceId: 'cancel' }
   ])
 })

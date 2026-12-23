@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type { RuntimeConfig } from '@studio/config'
-import { StudioError, type AssemblyInput, type Effort, type Provider, type RunInput, type Snapshot,
+import { contextBudget, type RuntimeConfig } from '@studio/config'
+import { StudioError, type AssemblyInput, type Effort, type Layers, type Provider, type RunInput, type Snapshot,
   type SpanData, type SpanHandle, type Store } from '@studio/shared'
-import { createAssembler, estimateTokens, parseSnapshot } from '../context/assembler'
+import { createCalibration, estimateTokens } from '../context/tokens'
+import { createAssembler, parseSnapshot } from '../context/assembler'
 import { failure, interruptible } from './control'
 import type { SkillRegistry } from '../skills'
 
@@ -11,20 +12,32 @@ export interface ModelDependencies {
   store: Store
   provider: Provider
   skills?: SkillRegistry
+  calibration?: ReturnType<typeof createCalibration>
 }
 
 export async function generate(
-  { config, store, provider, skills }: ModelDependencies, input: AssemblyInput, emit: RunInput['emit'],
+  { config, store, provider, skills, calibration }: ModelDependencies, input: AssemblyInput, emit: RunInput['emit'],
   selection?: { model: string; effort: Effort }
 ) {
   const { tracer } = store
   const selected = input.task === 'chat' ? selection : undefined
   const modelName = selected?.model ?? config.models[input.purpose] ?? config.models.main
   const compressor = config.models.compressor ?? config.models.main
-  const windowFor = (model: string) =>
-    config.modelOptions.find(item => item.name === model)?.windowTokens ?? config.context.windowTokens
-  const limits = { ...config.context, windowTokens: windowFor(modelName) }
-  const compressorWindow = windowFor(compressor)
+  const limitsFor = (model: string) => {
+    const option = config.modelOptions.find(item => item.name === model) ?? config.context
+    return { ...config.context, windowTokens: option.windowTokens, ...contextBudget(config.context, option) }
+  }
+  const limits = limitsFor(modelName)
+  const compression = limitsFor(compressor)
+  const counts = new WeakMap<Layers, number>()
+  function count(layers: Layers) {
+    const cached = counts.get(layers)
+    if (cached !== undefined) return cached
+    const used = calibration && input.conversationId && layers[2].profile
+      ? calibration.estimate(input.conversationId, modelName, layers) : estimateTokens(layers)
+    counts.set(layers, used)
+    return used
+  }
   let compressionAttempted = false
   const assembler = createAssembler(store, limits, async (request) => {
     if (compressionAttempted) throw new StudioError('COMPRESSION_ALREADY_ATTEMPTED')
@@ -32,7 +45,7 @@ export async function generate(
     const result = await invoke(request)
     if (!result.snapshot) throw new StudioError('INVALID_SNAPSHOT')
     return result.snapshot
-  }, skills, compressorWindow)
+  }, skills, compression.inputBudget, count)
 
   async function invoke(request: AssemblyInput) {
     const { step, purpose, parent, signal } = request
@@ -55,8 +68,8 @@ export async function generate(
       let partial = ''
       try {
         const layers = await assembler.assemble({ ...request, parent: prompt })
-        context = { used: estimateTokens(layers), limit: compressing ? compressorWindow : limits.windowTokens }
-        if (chat) emit({ type: 'context.updated', traceId, model, ...context })
+        context = { used: count(layers), limit: compressing ? compression.windowTokens : limits.windowTokens }
+        if (chat) emit({ type: 'context.updated', requestId: ref.requestId, traceId, model, ...context })
         for (const skill of layers[2].skills) {
           if (chat) emit({ type: 'skill.activated', traceId, name: skill.name })
           const activation = { name: skill.name, injectedContent: JSON.stringify(skill) }
@@ -80,7 +93,7 @@ export async function generate(
         if (!generation) throw new StudioError('MISSING_REQUEST_CAPTURE')
         payload = { ...ref, ...result.generation }
         if (chat && payload.reasoningSummary) emit({ type: 'reasoning.summary', traceId, text: payload.reasoningSummary })
-        emit({ type: 'usage.updated', traceId, usage: payload.usage })
+        emit({ type: 'usage.updated', requestId: ref.requestId, traceId, usage: payload.usage })
         if ((request.task === 'extract' || request.task === 'project') && result.calls.length) {
           throw new StudioError('TOOL_FORBIDDEN')
         }
@@ -90,6 +103,9 @@ export async function generate(
           snapshot = parseSnapshot(result.text)
         }
         await generation.finish({ status: 'succeeded' }, payload)
+        if (chat && request.conversationId) {
+          calibration?.record(request.conversationId, model, layers, payload.usage.inputTokens)
+        }
         return { text: result.text, calls: result.calls, snapshot }
       } catch (error) {
         const outcome = failure(error, signal)

@@ -3,7 +3,7 @@ import { Glass } from 'open-glass-ui'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { ArrowUp, Bot, Brain, Folder, ShieldCheck, Sparkles, Square, Workflow } from 'lucide-react'
 import { ModelIcon } from '../../components/ModelIcon'
-import { ContextMeter, estimateDraft } from './ContextMeter'
+import { ContextMeter } from './ContextMeter'
 import { Picker } from './Picker'
 import { effortNames } from './execution'
 import { useTraceSteps } from './ExecutionSteps'
@@ -28,10 +28,11 @@ export function Composer({ chat, home, field }: Props) {
   const [chosen, choose] = useState<string>('')
   const legacy = mode === 'legacy'
   const target = legacy && settings.projects.find(p => p.id === chosen)
-  const previous = useTraceSteps(turns.at(-1)?.traceId)
+  const completed = turns.findLast(turn => turn.status === 'succeeded')
+  const previous = useTraceSteps(completed?.traceId)
   const context = live?.execution.context ?? previous.data?.context
-  const lastAnswer = live?.answer ?? turns.at(-1)?.answer ?? ''
-  const estimate = (context?.used ?? 0) + estimateDraft(draft) + (context ? estimateDraft(lastAnswer) : 0)
+  const turn = live?.execution.context ? live : completed
+  const reply = turn?.answer.slice(turn.replyOffset ?? 0) ?? ''
   const needsProject = mode !== 'workflow' && !project
   const placeholder = needsProject
     ? '先选择项目，或切换到 Workflow…'
@@ -122,8 +123,8 @@ export function Composer({ chat, home, field }: Props) {
             choices={[{ value: 'auto', label: '自动审核', hint: '允许执行通过权限和参数校验的工具' },
               { value: 'manual', label: '人工审核', hint: '每次调用工具前，等待你的确认' }]}
             className={styles.review} onChange={settings.setReview} />
-          <ContextMeter used={estimate} limit={model?.windowTokens ?? 0}
-            source={context ? '最近请求加回复与当前草稿，按字符估算' : '仅估算草稿，发送后更新'} />
+          <ContextMeter model={model} context={context} reply={context ? reply : ''}
+            draft={live && !live.execution.context ? live.question : draft} />
         </div>
         {model?.source && <div className={styles.warning}>
           {model.source === 'chatgpt' ? <>使用 ChatGPT 套餐<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">管理用量</a></> : '使用 Google Cloud 项目额度'}

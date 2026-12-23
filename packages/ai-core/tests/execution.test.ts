@@ -76,7 +76,7 @@ it('applies selected limits to the assembled prompt and emits summary and skill 
     model: 'reasoner', effort: 'high', context: { used: context!.used, limit: 8192 }
   })
   const id = store.createConversation('ui', { mode: 'workflow', projectId: null })
-  await app.start({ model: 'reasoner', conversationId: id, text: 'a'.repeat(22000) })
+  await app.start({ model: 'reasoner', conversationId: id, text: 'a '.repeat(7000) })
   expect(app.events.at(-1)).toMatchObject({ type: 'error', code: 'CONTEXT_OVERFLOW' })
   expect(app.requests).toHaveLength(1)
 })

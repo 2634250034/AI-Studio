@@ -14,8 +14,11 @@ const chatEvent = z.discriminatedUnion('type', [
   z.object({ ...envelope, type: z.literal('review.requested'), ...tool, requestId: z.string().min(1), arguments: z.json() }),
   z.object({ ...envelope, type: z.literal('review.resolved'), requestId: z.string(), approved: z.boolean() }),
   z.object({ ...envelope, type: z.literal('reasoning.summary'), text: z.string() }),
-  z.object({ ...envelope, type: z.literal('context.updated'), used: z.int().nonnegative(), limit: z.int().positive(), model: z.string() }),
-  z.object({ ...envelope, type: z.literal('usage.updated') }),
+  z.object({ ...envelope, type: z.literal('context.updated'), requestId: z.string().optional(), used: z.int().nonnegative(), limit: z.int().positive(), model: z.string() }),
+  z.object({
+    ...envelope, type: z.literal('usage.updated'), requestId: z.string().optional(),
+    usage: z.object({ inputTokens: z.int().nonnegative().nullable() }).optional()
+  }),
   z.object({ ...envelope, type: z.literal('error'), code: z.string() })
 ])
 export type ChatEvent = z.infer<typeof chatEvent>

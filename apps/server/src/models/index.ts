@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { createProvider, createRedactor } from '@studio/ai-core'
-import { parseConfig, type RuntimeConfig } from '@studio/config'
+import { contextBudget, parseConfig, type RuntimeConfig } from '@studio/config'
 import { AccountInfo, Catalog, modelBrand, StudioError, type Bot, type ModelCenter, type ModelEntry, type Provider, type User } from '@studio/shared'
 import { createConnections, type PersonalModel } from '../connections'
 import { discover, discovery, endpoints } from './presets'
@@ -20,8 +20,8 @@ function initial(config: RuntimeConfig): Center {
   return config.modelCenter ?? {
     defaultModel: config.models.main || null,
     providers: [],
-    models: config.modelOptions.map(({ name, efforts, windowTokens }) => ({
-      providerId: 'system', name, modelId: name, enabled: true, members: null, windowTokens,
+    models: config.modelOptions.map(({ name, efforts, windowTokens, maxInputTokens }) => ({
+      providerId: 'system', name, modelId: name, enabled: true, members: null, windowTokens, maxInputTokens,
       efforts: efforts.filter(e => e !== 'default'), price: config.pricingUsdPerMillion[name]
     }))
   }
@@ -80,7 +80,8 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
         return {
           ...('source' in m ? { source: m.source, displayName: m.displayName } : {}),
           ...(brand && { brand }),
-          name: m.name, windowTokens: m.windowTokens, efforts: ['default' as const, ...m.efforts]
+          name: m.name, windowTokens: m.windowTokens, maxInputTokens: m.maxInputTokens,
+          ...contextBudget(config.context, m), efforts: ['default' as const, ...m.efforts]
         }
       })
     }

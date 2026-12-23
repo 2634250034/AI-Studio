@@ -15,7 +15,13 @@ export type PendingReview = Extract<ChatEvent, { type: 'review.requested' }>
 export interface Execution {
   steps: Step[]
   review?: PendingReview
-  context?: { used: number; limit: number }
+  context?: {
+    used: number
+    limit: number
+    requestId?: string
+    model?: string
+    inputTokens?: number
+  }
 }
 
 export function advance(state: Execution, event: ChatEvent): Execution {
@@ -24,8 +30,13 @@ export function advance(state: Execution, event: ChatEvent): Execution {
     case 'context.updated':
       return {
         ...next({ kind: 'model', text: event.model }),
-        context: { used: event.used, limit: event.limit }
+        context: { used: event.used, limit: event.limit, requestId: event.requestId, model: event.model }
       }
+    case 'usage.updated': {
+      const tokens = event.usage?.inputTokens
+      if (!state.context || !event.requestId || event.requestId !== state.context.requestId || tokens == null) return state
+      return { ...state, context: { ...state.context, inputTokens: tokens } }
+    }
     case 'skill.activated': return next({ kind: 'skill', text: 'Skill · ' + event.name })
     case 'reasoning.summary': return next({ kind: 'summary', text: '推理摘要', detail: event.text })
     case 'tool.start': return next({ kind: 'tool', text: toolNames[event.source] + ' · ' + event.name, detail: '执行中' })
@@ -52,10 +63,15 @@ export function traceExecution(trace: Trace): Execution {
   for (const span of trace.spans) {
     const failed = span.status === 'failed' || span.status === 'cancelled'
     if (span.kind === 'PromptAssembly' && span.data && span.data.purpose !== 'compressor') {
-      context = span.data.context
+      const { model, requestId, context: estimate } = span.data
+      context = estimate && { ...estimate, model, requestId }
     } else if (span.kind === 'SkillActivation') {
       steps.push({ kind: 'skill', text: 'Skill · ' + (span.data?.name ?? '详情已关闭'), failed })
     } else if (span.kind === 'LLMGeneration') {
+      if (context && span.status === 'succeeded' && span.data?.requestId === context.requestId &&
+          span.data?.purpose !== 'compressor' && span.data?.usage.inputTokens != null) {
+        context.inputTokens = span.data.usage.inputTokens
+      }
       const effort = span.data?.effort
       const detail = span.data?.purpose === 'compressor' ? '压缩上下文' : effort ? '思考深度 · ' + effortNames[effort] : ''
       steps.push({ kind: 'model', text: span.data?.model ?? '模型生成', detail, failed })

@@ -22,7 +22,7 @@
   "reviewDefault": "auto",
   "quota": { "monthlyTokens": null, "provider": null },
   "context": {
-    "compressionThresholdTokens": 12000,
+    "compressionThresholdRatio": 0.8,
     "windowTokens": 16384,
     "outputReserveTokens": 2048
   },

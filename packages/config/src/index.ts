@@ -23,7 +23,7 @@ const fields = new Set([
   'previewCommands', 'command', 'args', 'auth', 'publicOrigin', 'admin', 'username', 'passwordHash', 'wecom', 'dingtalk', 'feishu', 'corpId', 'agentId', 'secret', 'clientId', 'clientSecret',
   'protocol', 'API_URL', 'API_KEY', 'models', 'main', 'light', 'judge', 'compressor',
   'agent', 'maxSteps', 'timeoutMs', 'trace', 'enabled', 'logLevel', 'context',
-  'compressionThresholdTokens', 'windowTokens', 'outputReserveTokens',
+  'compressionThresholdTokens', 'compressionThresholdRatio', 'maxInputTokens', 'windowTokens', 'outputReserveTokens',
   'pricingUsdPerMillion', 'tools', 'mcpServers', 'modelOptions', 'reviewDefault',
   'quota', 'monthlyTokens', 'provider', 'efforts'
 ])
@@ -59,4 +59,13 @@ export const loader: ConfigLoader = {
     }
     return parseConfig(raw)
   }
+}
+
+export function contextBudget(
+  context: RuntimeConfig['context'],
+  model: { windowTokens: number; maxInputTokens?: number }
+) {
+  const inputBudget = Math.min(model.windowTokens - context.outputReserveTokens, model.maxInputTokens ?? Infinity)
+  const compressionAt = Math.max(1, Math.floor(inputBudget * context.compressionThresholdRatio))
+  return { inputBudget, compressionAt }
 }

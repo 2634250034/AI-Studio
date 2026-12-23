@@ -17,7 +17,17 @@ export interface Project {
 }
 export interface WorkspaceInfo {
   main: string
-  modelOptions: { name: string; brand?: import('./models').ApiPreset; source?: import('./models').LoginService; displayName?: string; efforts: Effort[]; windowTokens: number }[]
+  modelOptions: {
+    name: string
+    brand?: import('./models').ApiPreset
+    source?: import('./models').LoginService
+    displayName?: string
+    efforts: Effort[]
+    windowTokens: number
+    maxInputTokens?: number
+    inputBudget?: number
+    compressionAt?: number
+  }[]
   skills: { name: string; when: string; roles: Role[] }[]
   meetingSkills?: { name: string; when: string }[]
   reviewDefault: ReviewMode
@@ -209,12 +219,12 @@ export type AgentEvent = { traceId: string } & (
   | { type: 'trace.start' | 'trace.end' }
   | { type: 'message.delta'; text: string }
   | { type: 'tool.start' | 'tool.end'; name: string; callId: string; source?: ToolSource; isError?: boolean }
-  | { type: 'context.updated'; used: number; limit: number; model: string }
+  | { type: 'context.updated'; requestId: string; used: number; limit: number; model: string }
   | { type: 'skill.activated'; name: string }
   | { type: 'review.requested'; requestId: string; callId: string; name: string; source: ToolSource; arguments: Json }
   | { type: 'review.resolved'; requestId: string; approved: boolean }
   | { type: 'reasoning.summary'; text: string }
-  | { type: 'usage.updated'; usage: Usage }
+  | { type: 'usage.updated'; requestId: string; usage: Usage }
   | { type: 'error'; code: string }
 )
 export interface RunInput {

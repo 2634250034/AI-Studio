@@ -198,6 +198,8 @@ export function useChat() {
           setLive(old => old && { ...old, traceId: event.traceId })
         } else if (event.type === 'message.delta') {
           setLive(old => old && { ...old, answer: old.answer + event.text })
+        } else if (event.type === 'context.updated') {
+          setLive(old => old && { ...old, replyOffset: old.answer.length, execution: advance(old.execution, event) })
         } else if (event.type === 'error') {
           failure = messages[event.code] ?? '生成失败，请查看本轮详情。'
         } else {
