@@ -76,7 +76,6 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
       aria-current={(path === '/' ? pathname === path || pathname.startsWith('/workspace/') : pathname.startsWith(path)) ? 'page' : undefined}
       onClick={() => go(path)}><Icon size={18} />{!folded && <span data-dock-label>{label}</span>}</button>)}
     {folded ? <>
-      <button data-dock aria-current={pathname === '/skills' ? 'page' : undefined} title="Skills" aria-label="Skills" onClick={() => navigate('/skills')}><Sparkles size={18} /></button>
       <button data-dock aria-current={pathname === '/projects' ? 'page' : undefined} title="本地项目" aria-label="本地项目" onClick={() => go('/projects')}><Folder size={18} /></button>
       {user.admin && <button data-dock aria-pressed={library === 'quota'} title="剩余额度" aria-label="剩余额度" onClick={() => show('quota')}><Gauge size={18} /></button>}
       <button data-dock title="展开项目对话" aria-label="展开项目对话" onClick={collapse}><MessagesSquare size={18} /></button>
