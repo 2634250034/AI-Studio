@@ -5,11 +5,12 @@ import type { Store, Tool, User } from '@studio/shared'
 import { openDatabase } from '@studio/database'
 import { createRuntime, type ModelDependencies } from '@studio/ai-core'
 import { createMeetingService } from './meetings/service'
+import type { ModelRegistry } from './models'
 
 type Base = ModelDependencies & { skills: NonNullable<ModelDependencies['skills']> }
 export const administrator: User = { id: 'admin', name: '管理员', provider: 'admin', admin: true }
 
-export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T) {
+export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T, models: ModelRegistry) {
   const shutdown = new AbortController()
   const members = new Map<string, ReturnType<typeof create>>()
 
@@ -24,7 +25,7 @@ export function createScopes(base: Base, database: string, tools: Tool[], saniti
     const chat = { ...workspace, getProfile: personal.getProfile }
     return {
       workspace, personal,
-      runtime: createRuntime({ ...base, store: chat, tools: user.admin ? tools : [] }),
+      runtime: createRuntime({ ...base, store: chat, resolve: name => models.resolve(user, name), tools: user.admin ? tools : [] }),
       meetings: createMeetingService({ ...base, store: personal }, shutdown.signal)
     }
   }

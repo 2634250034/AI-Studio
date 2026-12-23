@@ -2,6 +2,7 @@ import Fastify, { type FastifyRequest } from 'fastify'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
+import { createModelCenter } from './models'
 import { registerAuth } from './auth'
 import { registerChanges } from './repositories/changes'
 import { registerFiles } from './repositories/files'
@@ -9,7 +10,7 @@ import { registerRunners } from './runners'
 import { seedWorkspace } from './demoProject'
 import { registerRepositories } from './repositories'
 import { administrator, createScopes } from './scopes'
-import { connectTools, createProvider, createRedactor, createSkillRegistry } from '@studio/ai-core'
+import { connectTools, createProvider, createSkillRegistry } from '@studio/ai-core'
 import type { RuntimeConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
 import { ChatInput, CreateConversation, ConversationPage, HistoryPage, IdParam, StudioError,
@@ -24,6 +25,7 @@ import { MeetingError } from './meetings/service'
 interface Options {
   config: RuntimeConfig
   database: string
+  configRoot?: string
   provider?: Provider
   tools?: Tool[]
   // Isolated tests and CLI fixtures only. Never enabled by runtime configuration.
@@ -45,7 +47,7 @@ export async function createConfiguredServer(options: Options) {
   }
 }
 
-export function createServer({ config, database, provider, tools = [], web = false, preview = false, fixture, playground = false }: Options) {
+export function createServer({ config, database, configRoot, provider, tools = [], web = false, preview = false, fixture, playground = false }: Options) {
   if (fixture && (web || preview || config.auth)) throw new Error('INVALID_FIXTURE')
   if (!fixture && !preview && !config.auth) throw new Error('AUTH_NOT_CONFIGURED')
   if (preview && database !== ':memory:') throw new Error('PREVIEW_REQUIRES_MEMORY')
@@ -54,11 +56,12 @@ export function createServer({ config, database, provider, tools = [], web = fal
     logController: new Fastify.LogController({ disableRequestLogging: true }),
     logger: { level: config.trace.logLevel }
   })
-  const { stream, sanitize } = createRedactor(config)
+  const models = createModelCenter({ config, preview, provider, root: configRoot })
+  const { stream, sanitize } = models
   const skills = createSkillRegistry()
   const store = openDatabase(database, { details: config.trace.enabled, sanitize })
   const dependencies = { config, store, provider: provider ?? createProvider(config), skills }
-  const { scope, stop, close } = createScopes(dependencies, database, tools, sanitize)
+  const { scope, stop, close } = createScopes(dependencies, database, tools, sanitize, models)
   const active = new Set<AbortController>()
   const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
   const publicOrigin = config.auth?.publicOrigin
@@ -95,6 +98,8 @@ export function createServer({ config, database, provider, tools = [], web = fal
     if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })
     if (err instanceof StudioError) {
       const statuses: Record<string, number> = {
+        INVALID_INPUT: 400, INVALID_CATALOG: 400, INVALID_MEMBER: 400, KEY_REQUIRED: 400, TEST_BUSY: 429,
+        CONFIG_WRITE_FAILED: 500, MODEL_TEST_FAILED: 502,
         GIT_READ_ONLY: 403, GIT_PROTECTED: 403, GIT_BUSY: 409, GIT_STALE: 409, GIT_DIRTY: 409,
         GIT_CONFLICT: 409, GIT_NO_UPSTREAM: 409, GIT_NOT_REPOSITORY: 409, GIT_UNSAFE_REPO: 409,
         GIT_FETCH_FAILED: 502, GIT_OPERATION_FAILED: 500, GIT_TOO_LARGE: 413, GIT_DIVERGED: 409,
@@ -134,6 +139,7 @@ export function createServer({ config, database, provider, tools = [], web = fal
     scope: req => scope(req).workspace, sanitize, preview
   })
   registerMeetingRoutes(app, scope, sanitize)
+  models.register(app, () => store.collaboration.users())
   const quota = createQuotaReader(store, config.quota)
   app.get('/api/quota', async req => {
     if (!req.user.admin) throw new StudioError('FORBIDDEN')
@@ -147,8 +153,8 @@ export function createServer({ config, database, provider, tools = [], web = fal
       catalog.set(entry.name, skill)
     }
   }
-  app.get('/api/workspace', async () => sanitize({
-    main: config.models.main, modelOptions: config.modelOptions, reviewDefault: config.reviewDefault,
+  app.get('/api/workspace', async req => sanitize({
+    ...models.workspace(req.user), reviewDefault: config.reviewDefault,
     skills: [...catalog.values()],
     meetingSkills: [...skills.index('extract', null), ...skills.index('project', null)]
   }))
@@ -237,6 +243,7 @@ export function createServer({ config, database, provider, tools = [], web = fal
       if (!traceId) throw error
       if (!ended) emit({ type: 'error', traceId, code: 'INTERNAL_ERROR' })
     } finally {
+      buffer.close()
       active.delete(controller)
       if (traceId && !raw.destroyed) raw.end()
     }

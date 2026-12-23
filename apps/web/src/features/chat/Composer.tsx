@@ -130,6 +130,9 @@ export function Composer({ chat, home, field }: Props) {
         {needsProject && draft.trim() && !target && !settings.failure && <div className={styles.warning} role="status">
           {legacy ? '绑定项目后可继续此会话。' : '请选择本地项目，或切换到 Workflow 后发送。'}
         </div>}
+        {settings.loaded && !model && <div className={styles.warning} role="status">
+          暂无授权模型，请联系管理员。<button type="button" onClick={settings.retry}>刷新</button>
+        </div>}
         {settings.failure && <div className={styles.warning} role="alert">
           配置读取失败<button type="button" onClick={settings.retry}>重试</button>
         </div>}

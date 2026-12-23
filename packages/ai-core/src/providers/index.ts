@@ -4,7 +4,7 @@ import { anthropic } from './anthropic'
 import { openai } from './openai'
 import { generationSchema, measure } from './common'
 
-export function createProvider(config: RuntimeConfig): Provider {
+export function createProvider(config: RuntimeConfig, send: typeof fetch = fetch): Provider {
   const generate = config.protocol === 'openai' ? openai : anthropic
   return async input => {
     const { signal, model, onRequest, onDelta } = input
@@ -23,7 +23,7 @@ export function createProvider(config: RuntimeConfig): Provider {
       signal.throwIfAborted()
       startedAt = performance.now()
       try {
-        const response = await fetch(request)
+        const response = await send(request)
         if (!response.ok) {
           const transient = [408, 429, 500, 502, 503, 504].includes(response.status)
           failure = new StudioError('PROVIDER_HTTP_ERROR', transient)

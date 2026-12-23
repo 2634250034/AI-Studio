@@ -2,7 +2,7 @@ import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
-import { CalendarDays, Folder, Gauge, LayoutDashboard, LogOut, MessagesSquare, Monitor, Moon, PanelLeft, PanelLeftOpen, PanelRight, Settings2, Sparkles, SquarePen, Sun } from 'lucide-react'
+import { CalendarDays, Cpu, Folder, Gauge, LayoutDashboard, LogOut, MessagesSquare, Monitor, Moon, PanelLeft, PanelLeftOpen, PanelRight, Settings2, Sparkles, SquarePen, Sun } from 'lucide-react'
 import { Glass, GlassSystemProvider } from 'open-glass-ui'
 import { Account } from './account'
 import { AuthGate } from './features/auth'
@@ -18,6 +18,7 @@ import { Library, Resources } from './components/Library'
 import { ProfileDialog } from './components/ProfileDialog'
 import styles from './App.module.scss'
 
+const ModelsPage = lazy(() => import('./features/models').then(m => ({ default: m.ModelsPage })))
 const ProjectsPage = lazy(() => import('./components/ProjectsPage').then(m => ({ default: m.ProjectsPage })))
 const Cockpit = lazy(() => import('./features/cockpit').then(m => ({ default: m.Cockpit })))
 const Meetings = lazy(() => import('./features/meetings').then(m => ({ default: m.Meetings })))
@@ -80,6 +81,10 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
       <Resources dismiss={dismiss} />
       <ProjectHistory go={go} />
     </>}
+    {user.admin && <button data-dock aria-label="模型中心" title="模型中心"
+      aria-current={pathname === '/admin/models' ? 'page' : undefined} onClick={() => go('/admin/models')}>
+      <Cpu size={18} />{!folded && <span data-dock-label>模型中心</span>}
+    </button>}
     <div className={styles.accountRow}>
       <button className={styles.account} title={user.name + ' · 角色画像'} aria-label="编辑角色画像" onClick={editProfile}>
         <span>{user.name.slice(0,1)}</span>{!folded && <><b>{user.name}</b><Settings2 size={15} /></>}
@@ -117,6 +122,7 @@ export function App() {
 export function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): void }) {
   const { pathname } = useLocation()
   const workspace = workspaceRoute(pathname)
+  const admin = useContext(Account)?.user.admin
   const isMeeting = pathname.startsWith('/meetings')
   const narrow = useMedia('(max-width: 760px)')
   const compact = useMedia('(max-width: 1060px)')
@@ -190,6 +196,7 @@ export function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: T
                 <Route path="/" element={<Chat />} />
                 <Route path="/chat/:id/:tab?" element={<Chat />} />
                 <Route path="/workspace/:tab" element={<Chat />} />
+                {admin && <Route path="/admin/models" element={<ModelsPage />} />}
                 <Route path="/projects" element={<ProjectsPage />} />
                 <Route path="/cockpit" element={<Cockpit />} />
                 <Route path="/cockpit/:id" element={<Cockpit />} />
