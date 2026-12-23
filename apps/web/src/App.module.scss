@@ -20,11 +20,7 @@
 }
 .main { isolation: isolate; container-type: inline-size }
 .column, .main, .body { flex: 1; flex-direction: column }
-.column { display: flex; min-width: 0; min-height: 0 }
-.column > .bar {
-  flex: none; flex-wrap: nowrap; min-height: 0;
-  padding: env(safe-area-inset-top) 4px 13px;
-}
+.column { display: flex; min-width: 0; min-height: 0; container-type: inline-size }
 .tabsRow { display: flex; flex: none; padding: 14px 21px 10px }
 .shell, .rail, .bar { transition: background-color .2s }
 .rail {
@@ -83,9 +79,11 @@
   &:hover svg { color: var(--blue) }
 }
 .bar {
-  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: calc(14px + env(safe-area-inset-top)) 21px 14px; min-height: 68px;
+  display: flex; flex: none; gap: 10px; align-items: center;
+  padding: env(safe-area-inset-top) 4px 13px;
   h1 { font-size: 14px; font-weight: 550; letter-spacing: -.2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 }
+.heading { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px }
 .icon, .debug {
   display: flex; min-width: 32px; height: 32px; align-items: center; justify-content: center; color: var(--sub); border-radius: 99px;
   &:hover { background: var(--hover) }
@@ -95,16 +93,21 @@
   &[aria-pressed=true] { color: var(--blue); background: var(--hover) }
 }
 .title {
-  min-width: 0; margin-right: auto; flex-shrink: 1; padding: 8px 17px; border-radius: 99px; max-width: 55%;
+  min-width: 0; margin-right: auto; flex-shrink: 1; padding: 8px 17px; border-radius: 99px;
   color: var(--ink);
 }
-.themes {
+.themes, .history {
   flex-shrink: 0; display: flex; gap: 1px; align-items: center; padding: 4px; border-radius: 99px;
   button {
     width: 33px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: var(--sub);
-    &:hover { background: var(--hover) }
+    &:enabled:hover { background: var(--hover); color: var(--ink) }
     &[aria-pressed=true] { @include glass.selection; color: var(--blue) }
   }
+}
+.history button {
+  width: 35px; color: var(--ink);
+  &:disabled { opacity: .32 }
+  &:enabled:active { background: var(--sel) }
 }
 .preview { font-size: 11px; color: var(--sub); white-space: nowrap }
 .inspector, .mobileDebug {
@@ -124,9 +127,8 @@
 @media (max-width: 760px) {
   .shell { padding: 6px }
   .main { border-radius: 17px }
-  .column > .bar { padding: calc(3px + env(safe-area-inset-top)) 3px 9px }
+  .bar { padding: calc(3px + env(safe-area-inset-top)) 3px 9px; gap: 6px }
   .tabsRow { padding: 10px 10px 6px }
-  .bar { min-height: 60px; padding: calc(10px + env(safe-area-inset-top)) 11px 10px; gap: 6px }
   .icon, .debug { width: 36px; height: 38px; padding: 0 }
   .themes button { width: 30px; height: 30px }
   .debug span { display: none }
@@ -135,13 +137,19 @@
   .bar h1 { font-size: 13px }
 }
 @media (pointer: coarse) {
-  .icon, .debug, .themes button { min-width: 40px; height: 42px }
+  .icon, .debug, .themes button, .history button { min-width: 40px; height: 42px }
 }
 
+@container (max-width: 470px) {
+  .bar { flex-wrap: wrap; gap: 6px }
+  .heading { order: 1; flex-basis: 100% }
+  .themes { margin-left: auto }
+  .debug span { display: none }
+}
 @media (max-width: 404px) {
-  .bar { gap: 4px; padding-inline: 7px }
+  .bar { gap: 4px }
   .title { padding-inline: 10px }
-  .themes button { width: 28px; height: 28px; min-width: 28px }
+  .themes button, .history button { width: 34px; min-width: 34px }
 }
 @media (max-width: 355px) {
   .bar .preview { font-size: 10px }

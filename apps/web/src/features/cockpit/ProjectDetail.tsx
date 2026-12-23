@@ -87,13 +87,12 @@ export function ProjectDetail({ project }: { project: ProjectProgress }) {
 
   return <>
     <header className={s.heading}>
-      <h1>{project.name}</h1>
+      <span>{project.conversationCount} 个对话 · 最近活动 {activity(project.lastActivityAt)}</span>
       <button className={s.primary} onClick={() => {
         selectScope('project', id)
         navigate('/', { state: { reset: true } })
       }}><MessageSquarePlus size={16} />新对话</button>
     </header>
-    <p className={s.meta}>{project.conversationCount} 个对话 · 最近活动 {activity(project.lastActivityAt)}</p>
     <Glass material="frosted" className={s.glass}>
       <section className={s.detail} aria-label="项目进度">
         <div className={s.line}>

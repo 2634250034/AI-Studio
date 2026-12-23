@@ -40,7 +40,7 @@ export function ProjectsPage() {
   const visible = data.filter(project => matchesProject(query, project.name, project.path))
   return <div className={s.scroller}><div className={s.page}>
     <header className={s.tools}>
-      <h2>本地项目 <small>{visible.length}</small></h2>
+      <span>{query.trim() ? '找到' : '共'} {visible.length} 个项目</span>
       <div className={s.search}>
         <Search size={16} />
         <input type="search" aria-label="查找本地项目" placeholder="搜索名称或路径"

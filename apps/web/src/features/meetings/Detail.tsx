@@ -141,17 +141,14 @@ export function Detail({ meeting, onEdit, reload, generate, extractionTrace, ext
   }
 
   return <>
-    <header className={s.row}>
-      <h1>{meeting.title}</h1>
-      <button onClick={onEdit} disabled={extract.isPending}><Pencil size={15} />编辑</button>
-    </header>
-    <div className={s.metaRow}>
+    <header className={s.metaRow}>
       <span className={s.meta}>{dateTime(meeting.createdAt)}</span>
       <div className={s.switcher} role="group" aria-label="会议视角">
         {(Object.keys(roles) as Role[]).map(key =>
           <button key={key} aria-pressed={role === key} onClick={() => selectRole(key)}>{roles[key]}</button>)}
       </div>
-    </div>
+      <button onClick={onEdit} disabled={extract.isPending}><Pencil size={15} />编辑</button>
+    </header>
     <div className={s.tabs} role="group" aria-label="会议内容">
       {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key =>
         <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]}</button>)}

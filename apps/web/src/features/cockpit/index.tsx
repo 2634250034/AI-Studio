@@ -14,7 +14,6 @@ function Overview({ projects }: { projects: ProjectProgress[] }) {
   const { active, blocked, done, total, percent } = summarize(projects)
   return <>
     <header className={s.heading}>
-      <h1>项目驾驶舱</h1>
       <span>共 {projects.length} 个项目</span>
     </header>
     <Glass material="frosted" className={s.glass}>
@@ -70,11 +69,9 @@ export function Cockpit() {
     queryKey: ['projects', 'overview'], refetchOnWindowFocus: true, refetchInterval: 30_000,
     queryFn: ({ signal }) => api<ProjectProgress[]>('/api/projects/overview', { signal })
   })
-  useEffect(() => {
-    setTitle('驾驶舱')
-    setTrace(null)
-  }, [key, setTitle, setTrace])
   const project = query.data?.find(p => p.id === id)
+  useEffect(() => { setTitle(project?.name ?? (id ? '项目详情' : '驾驶舱')) }, [id, project?.name, setTitle])
+  useEffect(() => { setTrace(null) }, [key, setTrace])
   return <div className={s.scroll} key={id}>
     <div className={s.page}>
       {id && <Link className={s.back} to="/cockpit"><ChevronLeft size={15} />全部项目</Link>}
@@ -86,7 +83,7 @@ export function Cockpit() {
         : query.data.length ? <Overview projects={query.data} />
         : <div className={s.empty}>
           <FolderPlus size={32} />
-          <h1>项目驾驶舱</h1>
+          <h2>暂无项目</h2>
           <p>添加本地项目，记录任务和项目状态。</p>
           <button className={s.primary} onClick={() => navigate('/projects')}>添加本地项目</button>
         </div>}

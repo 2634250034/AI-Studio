@@ -6,6 +6,7 @@ import { CalendarDays, Folder, Gauge, LayoutDashboard, LogOut, MessagesSquare, M
 import { Glass, GlassSystemProvider } from 'open-glass-ui'
 import { Account } from './account'
 import { AuthGate } from './features/auth'
+import { HistoryControls } from './components/HistoryControls'
 import { useDockMotion } from './components/useDockMotion'
 import { ProjectHistory } from './components/ProjectHistory'
 import { api } from './api'
@@ -49,11 +50,13 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
   const library = useWorkspace(state => state.library)
   const show = useWorkspace(state => state.setLibrary)
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search, hash } = useLocation()
   function go(path: string) {
     dismiss()
+    const samePage = pathname === path && !search && !hash
+    if (samePage && path !== '/') return
     if (pathname !== path) useWorkspace.getState().setTrace(null)
-    navigate(path, { state: path === '/' ? { reset: true } : null })
+    navigate(path, { replace: samePage, state: path === '/' ? { reset: true } : null })
   }
   const actions = [
     ['新对话', SquarePen, '/'], ['驾驶舱', LayoutDashboard, '/cockpit'], ['会议', CalendarDays, '/meetings']
@@ -111,7 +114,7 @@ export function App() {
   </GlassSystemProvider>
 }
 
-function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): void }) {
+export function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): void }) {
   const { pathname } = useLocation()
   const workspace = workspaceRoute(pathname)
   const isMeeting = pathname.startsWith('/meetings')
@@ -161,8 +164,11 @@ function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): 
       setNavOpen(true)
       closeDebug()
     }}><PanelLeft size={18} /></button>}
-    <Glass className={styles.title} material="regular"><h1 title={title}>{title}</h1></Glass>
-    {health.data?.preview && <span className={styles.preview}>离线演示</span>}
+    <HistoryControls />
+    <div className={styles.heading}>
+      <Glass className={styles.title} material="regular"><h1 title={title}>{title}</h1></Glass>
+      {health.data?.preview && <span className={styles.preview}>离线演示</span>}
+    </div>
     <ThemePicker theme={theme} setTheme={setTheme} />
     {isMeeting && <button className={styles.debug} ref={debug} aria-pressed={debugOpen}
       onClick={toggleDebug} aria-label="Debug 运行详情"><PanelRight size={17} /><span>Debug</span></button>}
@@ -170,9 +176,9 @@ function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): 
   return <div className={styles.shell}>
       {!narrow && sidebar}
       <div className={styles.column}>
-        {workspace && bar}
+        {bar}
         <Glass role="main" material="frosted" className={styles.main}>
-          {workspace ? <div className={styles.tabsRow}><WorkspaceTabs /></div> : bar}
+          {workspace && <div className={styles.tabsRow}><WorkspaceTabs /></div>}
           {health.isError && <div className={styles.offline} role="alert">本地服务未连接
             <button onClick={async () => {
               const result = await health.refetch()

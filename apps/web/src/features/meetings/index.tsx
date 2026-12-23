@@ -24,7 +24,7 @@ function MeetingList() {
   const next = list.data?.nextOffset
   return <>
     <header className={s.row}>
-      <h1>我的会议</h1>
+      <span className={s.meta}>{list.data && `${offset || next != null ? '本页' : '共'} ${list.data.items.length} 条会议记录`}</span>
       <Link to="/meetings/new" className={s.primary}><Plus size={17} />录入会议</Link>
     </header>
     {list.isPending ? <p className={s.notice} role="status">正在读取会议…</p>
@@ -59,6 +59,7 @@ function MeetingList() {
 
 function MeetingPage({ id }: { id: string }) {
   const [editing, setEditing] = useState(false)
+  const setTitle = useWorkspace(state => state.setTitle)
   const location = useLocation()
   const navigation = useNavigationType()
   const query = useQuery({
@@ -66,6 +67,9 @@ function MeetingPage({ id }: { id: string }) {
     queryFn: ({ signal }) => api<Meeting>('/api/meetings/' + encodeURIComponent(id), { signal }),
     refetchOnWindowFocus: false, refetchOnReconnect: false, refetchOnMount: 'always',
   })
+  useEffect(() => {
+    setTitle(editing ? '编辑会议' : query.data?.title || '会议详情')
+  }, [editing, query.data?.title, setTitle])
   if (query.isFetching || query.isPending) return <p role="status" className={s.notice}>正在读取会议…</p>
   if (query.isError) return <div role="alert" className={s.notice}>{errorText(query.error)}
     <button onClick={() => query.refetch()}>重新加载</button></div>
@@ -86,9 +90,9 @@ export function Meetings() {
   const setTrace = useWorkspace(state => state.setTrace)
 
   useEffect(() => {
-    setTitle('会议')
+    if (!id) setTitle(create ? '录入会议' : '会议')
     setTrace(null)
-  }, [location.key, setTitle, setTrace])
+  }, [location.key, id, create, setTitle, setTrace])
 
   return <div className={s.scroll} key={location.key}>
     <div className={s.page}>
