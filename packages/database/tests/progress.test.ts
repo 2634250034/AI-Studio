@@ -42,6 +42,7 @@ it('adds progress in place to the previous schema, retaining all bindings, trigg
   const store = openDatabase(path, options)
   try {
     expect(store.progress.overview()).toEqual([{
+      defaultBotId: null, baselineBranch: null, protectLargeFiles: true,
       id: 'p', name: 'Name', path: 'local', createdAt: 5, conversationCount: 1,
       lastActivityAt: 20, status: 'planned', done: 0, total: 0, percent: null,
     }])

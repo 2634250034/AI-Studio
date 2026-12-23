@@ -7,6 +7,9 @@ export interface Repository {
   repository: true
   writable: boolean
   branch: string
+  large?: string[]
+  baselineBranch?: string | null
+  protectLargeFiles?: boolean
   head: string
   upstream: string
   ahead: number

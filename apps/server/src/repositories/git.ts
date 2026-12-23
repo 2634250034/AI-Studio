@@ -16,7 +16,7 @@ export function githubUrl(input: string) {
   return 'https://github.com/' + owner + '/' + name + '.git'
 }
 
-export async function git(cwd: string, args: string[], signal: AbortSignal) {
+export async function git(cwd: string, args: string[], signal: AbortSignal, maxBuffer = 2 * 1024 * 1024) {
   // Do not inherit shell credentials, local credential helpers, URL rewrites, Git hooks or askpass.
   const { stdout } = await run('git', [
     '--no-pager', '--no-replace-objects', '--literal-pathspecs',
@@ -27,7 +27,7 @@ export async function git(cwd: string, args: string[], signal: AbortSignal) {
     '-c', 'http.followRedirects=false', '-c', 'protocol.allow=never',
     '-c', 'protocol.https.allow=always', ...args
   ], {
-    cwd, signal, maxBuffer: 2 * 1024 * 1024,
+    cwd, signal, maxBuffer,
     env: {
       PATH: '/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin', HOME: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
@@ -37,11 +37,12 @@ export async function git(cwd: string, args: string[], signal: AbortSignal) {
   return stdout
 }
 
-export async function cloneGithub(url: string, directory: string, signal: AbortSignal) {
+export async function cloneGithub(url: string, directory: string, signal: AbortSignal, branch?: string | null) {
   const remote = githubUrl(url)
   try {
     await git(directory, ['clone', '--quiet', '--single-branch', '--no-tags', '--no-recurse-submodules',
-      '--template=', '--', remote, '.'], signal)
+      '--template=', ...(branch ? ['--branch', branch] : []), '--', remote, '.'], signal)
+    if (branch) await git(directory, ['--git-dir=.git', 'symbolic-ref', '--quiet', 'HEAD'], signal)
   } catch {
     throw new StudioError(signal.aborted ? 'IMPORT_TIMEOUT' : 'GITHUB_CLONE_FAILED')
   }

@@ -1,12 +1,13 @@
 import { Glass } from 'open-glass-ui'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ArrowUp, Bot, Brain, Cpu, Folder, ShieldCheck, Sparkles, Square, UserRound, Workflow } from 'lucide-react'
+import { ArrowUp, Bot, Brain, Cpu, Folder, ShieldCheck, Sparkles, Square, Workflow } from 'lucide-react'
 import { ContextMeter, estimateDraft } from './ContextMeter'
 import { Picker } from './Picker'
 import { effortNames } from './execution'
 import { useTraceSteps } from './ExecutionSteps'
-import type { Effort, ReviewMode, Role } from '@studio/shared'
-import { roleNames, type useChat } from './useChat'
+import type { Effort, ReviewMode } from '@studio/shared'
+import { animalImage } from '../bots/Avatar'
+import type { useChat } from './useChat'
 import styles from './chat.module.scss'
 
 interface Props {
@@ -18,7 +19,7 @@ interface Props {
 export function Composer({ chat, home, field }: Props) {
   const composing = useRef(false)
   const initialTop = useRef<number | null>(null)
-  const { draft, live, id, turns, role, settings } = chat
+  const { draft, live, id, turns, settings } = chat
   const { model, mode, project } = settings
   const locked = !!live || turns.at(-1)?.status === 'running' || chat.binding
   const disabled = !draft.trim() || !settings.ready || locked
@@ -71,10 +72,13 @@ export function Composer({ chat, home, field }: Props) {
           }}
         />
         <div className={styles.controls}>
-          <Picker name="角色" value={role} icon={<UserRound size={16} />} disabled={locked}
-            choices={(Object.keys(roleNames) as Role[]).map(value => ({ value, label: roleNames[value] }))}
-            hint={id ? '切换角色将开启新对话' : undefined}
-            className={styles.role} onChange={chat.changeRole} />
+          <Picker name="Bot" value={settings.botId ?? ''} className={styles.bot}
+            icon={settings.bot ? <img src={animalImage(settings.bot.avatar)} alt="" width="23" height="23" /> : <Bot size={17} />}
+            fallback={settings.fetchingBots ? '加载中' : '不可用'} disabled={locked || !project || mode !== 'project'}
+            hint={mode !== 'project' ? '普通对话' : !project ? '先选择项目' : id ? '切换 Bot 将新开会话' : '选择项目助手'}
+            choices={[{ value: '', label: '普通对话', hint: '直接使用模型' }, ...settings.bots.map(item => ({
+              value: item.id, label: item.name, hint: item.title, image: animalImage(item.avatar)
+            }))]} onChange={chat.changeBot} />
           <Picker name="Skill" value={settings.skill ?? ''} icon={<Sparkles size={16} />} disabled={locked}
             choices={[{ value: '', label: '自动匹配' }, ...settings.skills.map(item => ({
               value: item.name, label: item.name === 'meeting-notes' ? '会议整理' : item.name, hint: item.when
@@ -107,13 +111,6 @@ export function Composer({ chat, home, field }: Props) {
             hint={legacy ? '旧会话仅能绑定一次' : id ? '切换项目会新开对话' : undefined}
             onChange={next => legacy ? choose(next) : chat.changeScope('project', next)}
             addProject={settings.showProjects} />}
-          {mode === 'project' && project && (!!settings.bots.length || !!settings.botId) &&
-            <Picker name="Bot" value={settings.botId ?? ''} icon={<Bot size={15} />} className={styles.bot}
-              fallback={settings.fetchingBots ? '加载中' : '不可用'} disabled={locked}
-              hint={id ? '更换 Bot 将新开会话' : '选择项目助手'}
-              choices={[{ value: '', label: '普通对话' }, ...settings.bots.map(item => ({
-                value: item.id, label: item.name, hint: item.title
-              }))]} onChange={chat.changeBot} />}
           <Picker name="运行模式" value={mode === 'workflow' ? 'workflow' : 'project'}
             icon={<Workflow size={15} />} disabled={locked} className={styles.mode}
             choices={[{ value: 'project', label: '项目模式', hint: '对话绑定至本地项目' },

@@ -1,20 +1,25 @@
 import { useRef, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { FileUp, FolderOpen, FolderUp, Github } from 'lucide-react'
-import type { Project } from '@studio/shared'
+import type { BotChoice, Project, ProjectOptions } from '@studio/shared'
+import { animalImage } from '../bots/Avatar'
 import { api, ApiError } from '../../api'
 import s from './repositories.module.scss'
 
 const modes = { clone: 'GitHub 克隆', upload: '本地上传', directory: '本机目录' } as const
 const errors: Record<string, string> = {
+  BOT_UNAVAILABLE: '此 Bot 无法用于新项目，请重新选择。',
+  INVALID_BRANCH: '基线分支名称无效，请填写短分支名，例如 main 或 release/v1。',
+  GIT_INIT_FAILED: 'Git 初始化失败，请检查目录权限和 Git 安装。',
+  GIT_TOO_LARGE: '文件超出可安全检查的大小，请启用大文件保护或手动处理。',
   INVALID_PROJECT_PATH: '请填写服务器上可访问的目录绝对路径。',
   PROJECT_EXISTS: '目录已添加，请返回选择已有项目。',
   INVALID_GITHUB_URL: '请检查 GitHub 仓库地址，不能包含凭据、分支或查询参数。',
   PREVIEW_CLONE_DISABLED: '离线演示不连接 GitHub。可试用本地上传。',
   IMPORT_BUSY: '正在处理其他导入，请稍后再试。',
   IMPORT_TIMEOUT: '导入超时，请稍后再试。',
-  GITHUB_CLONE_FAILED: '克隆失败，请确认仓库公开、网络可用且服务器已安装 Git。',
-  UPLOAD_LIMIT: '最多 1000 个文件，单个文件不超过 10 MB，合计不超过 50 MB。',
+  GITHUB_CLONE_FAILED: '克隆失败，请确认仓库公开、基线分支存在、网络可用且服务器已安装 Git。',
+  UPLOAD_LIMIT: '最多 1000 个文件，合计不超过 50 MiB。',
   INVALID_UPLOAD: '请移除重复或不安全的文件后重试。',
   SENSITIVE_FILE: '检测到可能含有凭据的文件，已停止上传。请移除后重新选择。'
 }
@@ -31,7 +36,7 @@ function selection(files: FileList) {
     if (segments.some(part => blocked.test(part))) continue
     const path = (file.webkitRelativePath ? segments.slice(1) : segments).join('/')
     size += file.size
-    if (items.length >= 1000 || file.size > 10 * 1024 ** 2 || size > 50 * 1024 ** 2) {
+    if (items.length >= 1000 || size > 50 * 1024 ** 2) {
       return { items: [], skipped: 0, error: errors.UPLOAD_LIMIT }
     }
     items.push({ file, path })
@@ -48,6 +53,13 @@ interface Props {
 
 export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
   const [mode, setMode] = useState<keyof typeof modes>(preview ? 'upload' : 'clone')
+  const [botId, setBotId] = useState('')
+  const [initialize, setInitialize] = useState(false)
+  const [protect, setProtect] = useState(true)
+  const [branch, setBranch] = useState('')
+  const bots = useQuery({ queryKey: ['bots', 'assignable'],
+    queryFn: ({ signal }) => api<BotChoice[]>('/api/bots/assignable', { signal }) })
+  const bot = bots.data?.find(item => item.id === botId)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [path, setPath] = useState('')
@@ -58,14 +70,19 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
     retry: false,
     mutationFn: async () => {
       const title = name.trim()
+      const options: ProjectOptions = {
+        defaultBotId: botId || null, initializeGit: mode !== 'clone' && initialize,
+        baselineBranch: branch.trim() || null, protectLargeFiles: protect
+      }
       if (mode === 'directory') return api<Project>('/api/projects', {
-        method: 'POST', body: { name: title, path: path.trim() }
+        method: 'POST', body: { ...options, name: title, path: path.trim() }
       })
       if (mode === 'clone') return api<Project>('/api/projects/clone', {
-        method: 'POST', body: { name: title, url: url.trim() }
+        method: 'POST', body: { ...options, name: title, url: url.trim() }
       })
       const form = new FormData()
       form.append('name', title)
+      form.append('options', JSON.stringify(options))
       for (const entry of files.items) {
         if (credential.test(await entry.file.text())) throw new ApiError('SENSITIVE_FILE', 400)
         form.append('files', entry.file, encodeURIComponent(entry.path))
@@ -85,7 +102,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
     input.value = ''
   }
 
-  const canSubmit = name.trim() && (mode === 'clone' ? !preview && url.trim()
+  const canSubmit = name.trim() && (!botId || bot) && (mode === 'clone' ? !preview && url.trim()
     : mode === 'upload' ? !!files.items.length : admin && path.trim())
   const code = create.error instanceof ApiError ? create.error.code : ''
 
@@ -103,7 +120,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
     {mode === 'clone' && <>
       <label>公开仓库地址<input value={url} placeholder="https://github.com/owner/repo"
         required maxLength={256} disabled={preview || create.isPending} onChange={e => setUrl(e.target.value.trim())} /></label>
-      <p>{preview ? errors.PREVIEW_CLONE_DISABLED : '克隆公开仓库的默认分支并保留提交记录。请勿填写令牌或密码。'}</p>
+      <p>{preview ? errors.PREVIEW_CLONE_DISABLED : '克隆公开仓库并保留提交记录。请勿填写令牌或密码。'}</p>
     </>}
     {mode === 'directory' && <>
       <label>本机目录<input required value={path} maxLength={4096} placeholder="服务器上的绝对路径"
@@ -129,6 +146,32 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
         <ul>{files.items.map((entry, i) => <li key={i}>{entry.path}</li>)}</ul>
       </details>}
     </>}
+    <div className={s.settings}>
+      <label>默认 Bot
+        <span className={s.botField}>
+          {bot && <img src={animalImage(bot.avatar)} alt="" width="26" height="26" />}
+          <select disabled={create.isPending} value={botId} onChange={e => setBotId(e.target.value)}>
+            <option value="">不使用 Bot · 默认模型</option>
+            {bots.data?.map(item => <option key={item.id} value={item.id}>{item.name} · {item.title}</option>)}
+          </select>
+        </span>
+      </label>
+      <label>基线分支<input value={branch} maxLength={200} disabled={create.isPending}
+        placeholder={mode === 'clone' ? '仓库默认分支' : initialize ? 'main' : '可选，例如 main'}
+        onChange={e => setBranch(e.target.value)} /></label>
+    </div>
+    {bots.isError && <p role="alert">Bot 列表读取失败，仍可使用默认模型。<button type="button" onClick={() => bots.refetch()}>重试</button></p>}
+    {bot && <p>将授权此 Bot 参与新项目，项目记忆从空白开始。</p>}
+    <fieldset className={s.gitOptions} disabled={create.isPending}>
+      <label><input type="checkbox" disabled={mode === 'clone'} checked={mode !== 'clone' && initialize}
+        onChange={e => setInitialize(e.target.checked)} />
+        <span>初始化本地 Git<small>{mode === 'clone' ? '沿用克隆的 Git 仓库，基线留空时使用远端默认分支。'
+          : '仅在目录还没有仓库时创建，并首次提交可纳入的文件。已有仓库不切换分支。'}</small></span>
+      </label>
+      <label><input type="checkbox" checked={protect} onChange={e => setProtect(e.target.checked)} />
+        <span>大文件保护<small>提交时自动忽略并移出超过 10 MiB 的暂存文件，保留本地文件。</small></span>
+      </label>
+    </fieldset>
     {create.isError && <p role="alert">{errors[code] ?? '导入失败，请检查输入与服务连接。'}</p>}
     <footer>
       {onCancel && <button type="button" disabled={create.isPending} onClick={onCancel}>返回项目</button>}

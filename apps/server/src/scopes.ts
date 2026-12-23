@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import type { FastifyRequest } from 'fastify'
-import type { Store, Tool, User } from '@studio/shared'
+import { StudioError, type Store, type Tool, type User } from '@studio/shared'
 import { openDatabase } from '@studio/database'
 import { createRuntime, type ModelDependencies } from '@studio/ai-core'
 import { createMeetingService } from './meetings/service'
@@ -15,7 +15,21 @@ export function createScopes(base: Base, database: string, tools: Tool[], saniti
   const members = new Map<string, ReturnType<typeof create>>()
 
   function create(user: User) {
-    const workspace = base.store.forUser(user)
+    const store = base.store.forUser(user)
+    const assignable = () => {
+      const names = new Set(models.workspace(user).modelOptions.map(model => model.name))
+      return store.bots.assignable().filter(bot => bot.models.some(name => names.has(name)))
+    }
+    const workspace: Store = {
+      ...store,
+      bots: { ...store.bots, assignable },
+      addProject(name, path, options) {
+        if (options?.defaultBotId && !assignable().some(bot => bot.id === options.defaultBotId)) {
+          throw new StudioError('BOT_UNAVAILABLE')
+        }
+        return store.addProject(name, path, options)
+      }
+    }
     // The original meetings and role profiles belong to the administrator.
     const filename = createHash('sha256').update(user.id).digest('hex') + '.sqlite'
     const personalPath = database === ':memory:' ? database : join(dirname(database), 'people', filename)

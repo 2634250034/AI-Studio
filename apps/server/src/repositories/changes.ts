@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { lstat, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
-import { IdParam, StudioError, type Store } from '@studio/shared'
+import { IdParam, largeFileLimit, StudioError, type Store } from '@studio/shared'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { containsCredential, isAllowedPath, readablePath } from './files'
+import { authorArgs, excludeFiles } from './setup'
 import { git, githubUrl } from './git'
 
 interface Options {
@@ -49,10 +50,31 @@ async function validRepository(root: string) {
   return true
 }
 
+// Check the staged object, which can differ from the file currently on disk.
+async function largeEntries(root: string, staged: Change[]) {
+  const paths = staged.filter(entry => entry.staged !== 'D').map(entry => entry.file)
+  const large = new Set<string>()
+  for (let offset = 0; offset < paths.length; offset += 64) {
+    const batch = paths.slice(offset, offset + 64)
+    const result = await command(root, ['ls-files', '-z', '--format=%(objectsize) %(path)', '--', ...batch])
+    const rows = result.split('\0').filter(Boolean)
+    if (rows.length !== batch.length) throw new StudioError('GIT_STALE')
+    for (const row of rows) {
+      const space = row.indexOf(' ')
+      const size = Number(row.slice(0, space))
+      const file = row.slice(space + 1)
+      if (!batch.includes(file) || space < 1 || !Number.isSafeInteger(size)) throw new StudioError('GIT_STALE')
+      if (size > largeFileLimit) large.add(file)
+    }
+  }
+  return staged.filter(entry => large.has(entry.file))
+}
+
 async function readStatus(root: string, sanitize: Options['sanitize']) {
   const raw = await command(root, ['status', '--porcelain=v2', '-z', '--branch', '--no-renames',
     '--untracked-files=all', '--ignore-submodules=all'])
   const entries: Change[] = []
+  const stagedObjects = new Map<string, string>()
   let hidden = 0
   let blockedIndex = false
   let head = ''
@@ -86,19 +108,20 @@ async function readStatus(root: string, sanitize: Options['sanitize']) {
       blockedIndex ||= !!staged
       continue
     }
+    if (staged) stagedObjects.set(path, parts[4] + ':' + parts[7])
     entries.push({ file: path, staged, worktree, conflict: unmerged })
   }
   for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer']) {
     if (await exists(join(root, '.git', state))) conflict = true
   }
   return {
-    head, branch, upstream, ahead, behind, entries, hidden, blockedIndex, conflict,
+    head, branch, upstream, ahead, behind, entries, hidden, blockedIndex, conflict, stagedObjects,
     // Fetch changes upstream ahead/behind counts even when the working state is identical.
     revision: createHash('sha256').update(raw.split('\0').filter(value => !value.startsWith('# branch.ab ')).join('\0')).digest('hex')
   }
 }
 
-async function diffText(root: string, entry: Change, side: Side, sanitize: Options['sanitize']) {
+async function diffText(root: string, entry: Change, side: Side, sanitize: Options['sanitize'], staging = false) {
   if (!entry[side]) throw new StudioError('GIT_STALE')
   const args = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all']
   const untracked = side === 'worktree' && entry.worktree === '?'
@@ -108,14 +131,16 @@ async function diffText(root: string, entry: Change, side: Side, sanitize: Optio
   args.push(entry.file)
   let text = ''
   try {
-    text = await command(root, args)
+    text = staging
+      ? await git(root, ['--git-dir=.git', '--work-tree=.', ...args], AbortSignal.timeout(15000), 64 * 1024 * 1024)
+      : await command(root, args)
   } catch (e) {
     const error = e as { code?: number; stdout?: string }
     // --no-index reports a difference as exit code 1, with the patch on stdout.
     if (!untracked || error.code !== 1 || typeof error.stdout !== 'string') throw e
     text = error.stdout
   }
-  if (Buffer.byteLength(text) > maxDiff) throw new StudioError('GIT_TOO_LARGE')
+  if (!staging && Buffer.byteLength(text) > maxDiff) throw new StudioError('GIT_TOO_LARGE')
   if (containsCredential(text) || sanitize(text) !== text) throw new StudioError('GIT_PROTECTED')
   return text
 }
@@ -156,8 +181,11 @@ export function registerChanges(app: FastifyInstance, { scope, sanitize, canWrit
   const prefix = '/api/projects/:id/git/'
   async function perform(req: FastifyRequest, operation: 'status' | 'diff' | 'stage' | 'unstage' | 'commit' | 'pull') {
     const { id } = IdParam.parse(req.params)
-    const lookup = () => scope(req).listProjects().find(p => p.id === id)?.path
-    const root = lookup()
+    const project = () => scope(req).listProjects().find(p => p.id === id)
+    const lookup = () => project()?.path
+    const current = project()
+    const root = current?.path
+    const protect = current?.protectLargeFiles !== false
     if (!root) throw new StudioError('NOT_FOUND')
     const verify = () => {
       if (lookup() !== root) throw new StudioError('NOT_FOUND')
@@ -176,7 +204,13 @@ export function registerChanges(app: FastifyInstance, { scope, sanitize, canWrit
       }
       const status = await readStatus(root, sanitize)
       if (lookup() !== root) throw new StudioError('NOT_FOUND')
-      if (operation === 'status') return sanitize({ ...status, repository: true, writable: canWrite(root) })
+      if (operation === 'status') {
+        const { stagedObjects, ...view } = status
+        const large = protect && !status.conflict ? await largeEntries(root, status.entries.filter(e => e.staged)) : []
+        if (lookup() !== root) throw new StudioError('NOT_FOUND')
+        return sanitize({ ...view, repository: true, writable: canWrite(root), large: large.map(e => e.file),
+          baselineBranch: current?.baselineBranch ?? null, protectLargeFiles: protect })
+      }
       if (operation === 'diff') {
         const params = diffInput.parse(req.query)
         const entry = status.entries.find(item => item.file === params.file)
@@ -194,7 +228,12 @@ export function registerChanges(app: FastifyInstance, { scope, sanitize, canWrit
         const entry = status.entries.find(item => item.file === input.file)
         if (!entry) throw new StudioError('GIT_PROTECTED')
         if (operation === 'stage') {
-          await diffText(root, entry, 'worktree', sanitize)
+          if (protect && entry.worktree !== 'D' && (await lstat(join(root, entry.file))).size > largeFileLimit) {
+            verify()
+            if (entry.worktree === '?') await excludeFiles(join(root, '.git'), [entry.file])
+            return { ok: true, skipped: [entry.file] }
+          }
+          await diffText(root, entry, 'worktree', sanitize, true)
           verify()
           await command(root, ['add', '--', entry.file])
         } else {
@@ -214,14 +253,35 @@ export function registerChanges(app: FastifyInstance, { scope, sanitize, canWrit
         const names = (await command(root, [...index, '--name-only', '-z'])).split('\0').filter(Boolean)
         const checked = new Set(staged.map(entry => entry.file))
         if (names.length !== checked.size || names.some(name => !checked.has(name))) throw new StudioError('GIT_PROTECTED')
-        const patch = await command(root, index)
+        const large = protect ? await largeEntries(root, staged) : []
+        const skipped = large.map(entry => entry.file)
+        let expected = status
+        if (large.length) {
+          if ((await readStatus(root, sanitize)).revision !== status.revision) throw new StudioError('GIT_STALE')
+          verify()
+          await excludeFiles(join(root, '.git'), large.filter(e => e.staged === 'A').map(e => e.file))
+          for (let i = 0; i < skipped.length; i += 64) {
+            verify()
+            const paths = skipped.slice(i, i + 64)
+            await command(root, status.head ? ['restore', '--staged', '--', ...paths]
+              : ['update-index', '--force-remove', '--', ...paths])
+          }
+          expected = await readStatus(root, sanitize)
+          for (const file of skipped) checked.delete(file)
+          if (expected.head !== status.head || expected.branch !== status.branch || expected.conflict || expected.blockedIndex
+            || expected.stagedObjects.size !== checked.size
+            || [...checked].some(file => expected.stagedObjects.get(file) !== status.stagedObjects.get(file))) {
+            throw new StudioError('GIT_STALE')
+          }
+          if (!checked.size) return { ok: true, skipped, committed: false }
+        }
+        const patch = await git(root, ['--git-dir=.git', '--work-tree=.', ...index], AbortSignal.timeout(15000), 64 * 1024 * 1024)
         if (containsCredential(patch) || sanitize(patch) !== patch) throw new StudioError('GIT_PROTECTED')
         const fresh = await readStatus(root, sanitize)
-        if (status.revision !== fresh.revision || fresh.conflict) throw new StudioError('GIT_STALE')
+        if (expected.revision !== fresh.revision || fresh.conflict) throw new StudioError('GIT_STALE')
         verify()
-        const author = req.user.name.replace(/[<>\x00-\x1f\x7f]/g, '').trim().slice(0, 80) || 'AI Studio'
-        await command(root, ['-c', 'user.name=' + author, '-c', 'user.email=noreply@studio.invalid',
-          'commit', '--no-gpg-sign', '--no-status', '-m', input.message])
+        await command(root, [...authorArgs(req.user.name), 'commit', '--no-gpg-sign', '--no-status', '-m', input.message])
+        if (skipped.length) return { ok: true, skipped, committed: true }
       } else {
         await fastForward(root, status, sanitize, verify)
       }

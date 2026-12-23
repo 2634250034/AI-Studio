@@ -5,7 +5,7 @@ export const ConversationInput = z.strictObject({
   role: z.enum(['frontend', 'ui', 'backend'])
 })
 export const CreateConversation = z.discriminatedUnion('mode', [
-  ConversationInput.extend({ mode: z.literal('project'), projectId: z.uuid(), botId: z.uuid().optional() }),
+  ConversationInput.extend({ mode: z.literal('project'), projectId: z.uuid(), botId: z.uuid().nullable().optional() }),
   ConversationInput.extend({ mode: z.literal('workflow'), projectId: z.null().default(null) })
 ])
 export const ChatInput = z.strictObject({

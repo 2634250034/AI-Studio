@@ -23,6 +23,25 @@
   summary { font-size: 13px; color: var(--blue) }
   ul { margin: 4px 0; padding-left: 22px; max-height: 110px; overflow: auto; overflow-wrap: anywhere }
   input[hidden] { display: none }
+  .settings {
+    display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px;
+    label { margin: 0; min-width: 0 }
+    input, .botField {
+      display: flex; align-items: center; gap: 6px; height: 42px; min-width: 0;
+      padding: 8px 10px; background: var(--wash); border-radius: 11px; border: 1px solid var(--edge);
+      font-size: 14px;
+    }
+    .botField:focus-within { outline: 2px solid var(--blue) }
+    select { width: 100%; min-width: 0; border: 0; outline: none; color: var(--ink); background: none; font-size: 13px }
+  }
+  .gitOptions {
+    display: grid; gap: 12px; margin: 0; border: 1px solid var(--edge); padding: 14px;
+    border-radius: 16px; background: var(--tile); min-width: 0;
+    label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; margin: 0; font-weight: 550 }
+    input { flex: none; padding: 0; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--blue) }
+    small { display: block; font-size: 12px; line-height: 1.5; margin-top: 3px; font-weight: 400 }
+  }
+  @media (max-width: 450px) { .settings { grid-template-columns: 1fr } }
 }
 .history {
   margin-top: 30px; font-variant-numeric: tabular-nums;

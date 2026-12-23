@@ -26,13 +26,14 @@ export const BotIdentity = z.strictObject({
 })
 export const BotInput = BotIdentity.extend({
   enabled: z.boolean(),
+  allowNewProjects: z.boolean().optional(),
   models: names.min(1),
   defaultModel: z.string().min(1).max(256),
   skills: names,
   tools: names,
   projects: z.array(z.strictObject({ projectId: z.uuid(), memory: z.string().trim().max(4000) })).max(256)
 }).refine(b => b.models.includes(b.defaultModel) && new Set(b.projects.map(p => p.projectId)).size === b.projects.length
-  && (!b.enabled || b.projects.length > 0))
+  && (!b.enabled || b.allowNewProjects || b.projects.length > 0))
 
 export type BotInput = z.infer<typeof BotInput>
 export type BotIdentity = z.infer<typeof BotIdentity>
@@ -43,7 +44,9 @@ export interface BotDirectory {
   tools: string[]
   canManage: boolean
 }
+export type BotChoice = Pick<Bot, 'id' | 'name' | 'avatar' | 'title'>
 export interface BotRepository {
+  assignable(): (BotChoice & Pick<Bot, 'models'>)[]
   list(): Bot[]
   save(input: BotInput, update?: { id: string; revision: number }): Bot
   require(id: string, projectId: string): Bot

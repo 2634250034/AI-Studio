@@ -99,6 +99,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
     if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })
     if (err instanceof StudioError) {
       const statuses: Record<string, number> = {
+        INVALID_BRANCH: 400, GIT_INIT_FAILED: 500,
         BOT_UNAVAILABLE: 403, TOOL_FORBIDDEN: 403,
         INVALID_INPUT: 400, INVALID_CATALOG: 400, INVALID_MEMBER: 400, KEY_REQUIRED: 400, TEST_BUSY: 429,
         CONFIG_WRITE_FAILED: 500, MODEL_TEST_FAILED: 502,
@@ -126,7 +127,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
   if (web) registerWeb(app)
   const demo = playground && preview && localRoot ? seedWorkspace(localRoot, store) : null
   const workspace = (req: FastifyRequest) => scope(req).workspace
-  registerProjects(app, workspace, !!demo)
+  registerProjects(app, workspace, !!demo, sanitize)
   registerFiles(app, { scope: workspace, sanitize })
   registerChanges(app, { scope: workspace, sanitize, canWrite: path => !preview || path === demo?.path })
   registerRunners(app, {
@@ -178,8 +179,11 @@ export function createServer({ config, database, configRoot, provider, tools = [
   app.post('/api/conversations', async (req, reply) => {
     const input = CreateConversation.parse(req.body)
     const { role, mode, projectId } = input
-    const botId = input.mode === 'project' ? input.botId : undefined
-    const conversationId = scope(req).workspace.createConversation(role, { mode, projectId, botId })
+    const workspace = scope(req).workspace
+    const botId = input.mode === 'project'
+      ? (input.botId === undefined ? workspace.listProjects().find(p => p.id === projectId)?.defaultBotId : input.botId) ?? undefined
+      : undefined
+    const conversationId = workspace.createConversation(role, { mode, projectId, botId })
     return reply.code(201).send({ conversationId, role, mode, projectId, botId })
   })
   app.get('/api/conversations/:id', async req => {

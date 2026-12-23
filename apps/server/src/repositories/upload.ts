@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { FastifyRequest } from 'fastify'
-import { StudioError } from '@studio/shared'
+import { projectOptions, StudioError } from '@studio/shared'
 import { z } from 'zod'
 
 const MB = 1024 * 1024
@@ -9,7 +9,7 @@ const maxFiles = 1000
 const maxFile = 10 * MB
 const maxTotal = 50 * MB
 export const uploadLimits = {
-  fields: 1, fieldSize: 1024, files: maxFiles, parts: maxFiles + 1, fileSize: maxFile + 1
+  fields: 2, fieldSize: 2048, files: maxFiles, parts: maxFiles + 2, fileSize: maxTotal + 1
 }
 export const projectName = z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f]+$/)
 const blocked = /^(?:node_modules|dist|coverage|config(?:\..*)?\.json|id_(?:rsa|ecdsa|ed25519|dsa).*|credentials?.*|secrets?(?:\..*)?|.*\.(?:pem|key|p12|pfx|jks|keystore|env|db|sqlite\d?)(?:-.*)?)$/i
@@ -28,20 +28,23 @@ function destination(root: string, encoded: string) {
 export async function upload(request: FastifyRequest, root: string, signal: AbortSignal) {
   if (!request.isMultipart()) throw new StudioError('INVALID_UPLOAD')
   let name = ''
+  let options: ReturnType<typeof projectOptions.parse> | undefined
   let files = 0
   let total = 0
   try {
     for await (const part of request.parts({ preservePath: true })) {
       signal.throwIfAborted()
       if (part.type === 'field') {
-        if (part.fieldname !== 'name' || name || part.valueTruncated) throw new StudioError('INVALID_UPLOAD')
-        name = projectName.parse(part.value)
+        if (part.valueTruncated) throw new StudioError('INVALID_UPLOAD')
+        if (part.fieldname === 'name' && !name) name = projectName.parse(part.value)
+        else if (part.fieldname === 'options' && !options && !files) options = projectOptions.parse(JSON.parse(String(part.value)))
+        else throw new StudioError('INVALID_UPLOAD')
         continue
       }
       if (++files > maxFiles) throw new StudioError('UPLOAD_LIMIT')
       const contents = await part.toBuffer()
       total += contents.length
-      if (part.file.truncated || contents.length > maxFile || total > maxTotal) throw new StudioError('UPLOAD_LIMIT')
+      if (part.file.truncated || (!options && contents.length > maxFile) || total > maxTotal) throw new StudioError('UPLOAD_LIMIT')
       if (part.fieldname !== 'files' || !part.filename || credential.test(contents.toString('utf8'))) {
         throw new StudioError('INVALID_UPLOAD')
       }
@@ -57,5 +60,5 @@ export async function upload(request: FastifyRequest, root: string, signal: Abor
     throw new StudioError('INVALID_UPLOAD')
   }
   if (!name || !files) throw new StudioError('INVALID_UPLOAD')
-  return name
+  return { name, options: options ?? projectOptions.parse({}) }
 }

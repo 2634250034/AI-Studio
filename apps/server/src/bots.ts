@@ -16,6 +16,11 @@ export function registerBots(app: FastifyInstance, scope: Scope, models: ModelRe
       tools: [] }
   }
 
+  app.get('/api/bots/assignable', async req => {
+    return scope(req).workspace.bots.assignable()
+      .map(({ id, name, title, avatar }) => ({ id, name, title, avatar }))
+  })
+
   app.get('/api/bots', async (req): Promise<BotDirectory> => {
     const bots = scope(req).workspace.bots.list()
     const canManage = req.user.admin
