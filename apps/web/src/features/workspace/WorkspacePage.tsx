@@ -1,3 +1,4 @@
+import { GlassSelect } from '../../components/GlassSelect'
 import { lazy } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { FolderOpen, MessagesSquare } from 'lucide-react'
@@ -25,13 +26,13 @@ function Inspection({ page, chat }: { page: 'activity' | 'model'; chat: Chat }) 
   return <section className={s.inspect}>
     <header>
       <h2>{page === 'model' ? '模型调试' : 'AI 行为'}</h2>
-      <select aria-label="对话轮次" value={selected.id} onChange={event => {
-        const next = new URLSearchParams(params)
-        next.set('trace', event.target.value)
-        setParams(next, { replace: true })
-      }}>
-        {options.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select>
+      <GlassSelect label="对话轮次" variant="pill" className={s.turnPicker} value={selected.id}
+        icon={<MessagesSquare size={15} />} options={options.map(item => ({ value: item.id, label: item.label }))}
+        onChange={id => {
+          const next = new URLSearchParams(params)
+          next.set('trace', id)
+          setParams(next, { replace: true })
+        }} />
     </header>
     {page === 'activity'
       ? <Activity id={selected.id} execution={chat.live?.traceId === selected.id ? chat.live.execution : undefined} />

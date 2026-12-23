@@ -1,3 +1,4 @@
+import { GlassSelect } from '../../components/GlassSelect'
 import { useContext, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -53,10 +54,11 @@ function AccountRow({ account, active, pending, onSelect, onRefresh, onLogin, on
         {connected && ' · ' + account.models.length + ' 个模型'}</small>
       {connected && account.expiresAt && <small>令牌到期 {new Date(account.expiresAt).toLocaleString()} · 使用时自动续期</small>}</div>
     {connected ? <div className={s.userActions}>
-      <select aria-label={'选择模型 ' + account.label} value={model?.name ?? ''} onChange={e => setChoice(e.target.value)}>
-        {!model && <option value="">未发现模型</option>}
-        {account.models.map(m => <option key={m.name} value={m.name}>{m.label}</option>)}
-      </select>
+      <GlassSelect label={'账号模型 · ' + account.label} value={model?.name ?? ''} placeholder="未发现模型"
+        className={s.accountModel} disabled={pending} onChange={setChoice}
+        options={account.models.map(m => ({
+          value: m.name, label: m.label, icon: <ModelIcon brand={account.service === 'chatgpt' ? 'openai' : 'gemini'} />
+        }))} />
       <button className={s.primary} disabled={pending || !model || selected?.name === model.name}
         onClick={() => onSelect(model.name)}>{selected && model.name === selected.name ? '使用中' : '启用'}</button>
       <button title="刷新模型列表" aria-label="刷新模型列表" disabled={pending} onClick={onRefresh}><RefreshCw size={16} /></button>

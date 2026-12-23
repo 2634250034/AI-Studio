@@ -1,9 +1,10 @@
+import { GlassSelect } from '../../components/GlassSelect'
 import { Delivery } from './Delivery'
 import { CommitHistory } from '../repositories'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Check, ChevronDown, MessageSquarePlus, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Check, MessageSquarePlus, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
 import type { ProjectProgress, ProjectStatus, ProjectTask } from '@studio/shared'
 import { api } from '../../api'
@@ -97,13 +98,11 @@ export function ProjectDetail({ project }: { project: ProjectProgress }) {
       <section className={s.detail} aria-label="项目进度">
         <div className={s.line}>
           <div>{percent === null ? '暂无任务' : <><strong>{percent}%</strong> 已完成 {done} / {total}</>}</div>
-          <label className={s.status} data-state={status}>
-            {statusNames[status]}<ChevronDown size={14} />
-            <select aria-label="项目状态" value={status} disabled={changes.isPending}
-              onChange={e => save({ type: 'status', status: e.target.value as ProjectStatus })}>
-              {Object.entries(statusNames).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
-            </select>
-          </label>
+          <GlassSelect<ProjectStatus> label="项目状态" value={status} disabled={changes.isPending}
+            variant="pill" className={s.statusPicker} onChange={next => save({ type: 'status', status: next })}
+            options={(Object.keys(statusNames) as ProjectStatus[]).map(value => ({
+              value, label: statusNames[value], icon: <i className={s.dot} data-state={value} aria-hidden />
+            }))} />
         </div>
         {total > 0 && <progress value={done} max={total} aria-label="任务完成率" />}
         <p className={s.meta}>完成率按任务计算，项目状态由你单独设置。</p>

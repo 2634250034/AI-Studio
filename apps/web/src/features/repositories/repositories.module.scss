@@ -12,7 +12,7 @@
     flex: 1; border: 1px solid var(--edge); border-radius: 14px; min-height: 64px;
     color: var(--blue); white-space: nowrap; background: var(--tile);
   }
-  button, summary {
+  button:not([data-variant]), summary {
     border-radius: 99px; display: inline-flex; align-items: center; justify-content: center;
     font-size: 14px; gap: 6px; min-height: 36px; padding: 6px 12px; cursor: pointer;
     &:hover:not(:disabled) { background: var(--hover) }
@@ -26,13 +26,12 @@
   .settings {
     display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px;
     label { margin: 0; min-width: 0 }
-    input, .botField {
+    input {
       display: flex; align-items: center; gap: 6px; height: 42px; min-width: 0;
       padding: 8px 10px; background: var(--wash); border-radius: 11px; border: 1px solid var(--edge);
       font-size: 14px;
     }
-    .botField:focus-within { outline: 2px solid var(--blue) }
-    select { width: 100%; min-width: 0; border: 0; outline: none; color: var(--ink); background: none; font-size: 13px }
+    button[data-variant] { min-height: 42px }
   }
   .gitOptions {
     display: grid; gap: 12px; margin: 0; border: 1px solid var(--edge); padding: 14px;

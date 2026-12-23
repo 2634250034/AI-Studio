@@ -23,7 +23,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  strong, select {
+  strong {
     font-size: 14px;
     font-weight: 550;
     max-width: min(175px, 42cqi);
@@ -31,12 +31,7 @@
     white-space: nowrap;
     overflow: hidden;
   }
-  select {
-    padding: 7px;
-    background: var(--tile);
-    border-radius: 12px;
-    border: 1px solid var(--edge);
-  }
+  .command { max-width: min(215px, 48cqi) }
   .run {
     background: var(--cta);
     color: var(--on);
@@ -54,7 +49,7 @@
   &[data-state=error] { color: var(--danger) }
 }
 
-.toolbar button, .toolbar a, .empty button {
+.toolbar button:not(.command), .toolbar a, .empty button {
   text-decoration: none;
   display: inline-flex;
   align-items: center;

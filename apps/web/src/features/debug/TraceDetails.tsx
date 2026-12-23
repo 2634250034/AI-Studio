@@ -1,3 +1,4 @@
+import { GlassSelect } from '../../components/GlassSelect'
 import { useState, type ReactNode } from 'react'
 import { Activity, ChevronRight, Cpu, Layers, Sparkles, Wrench } from 'lucide-react'
 import { ModelIcon } from '../../components/ModelIcon'
@@ -117,11 +118,12 @@ export function Requests({ prompts, selected, onSelect }: {
   const body = prompt.data?.requestJson
   return <>
     <label className={css.caption}>请求记录
-      <select value={prompt.spanId} onChange={event => onSelect(event.target.value)}>
-        {prompts.map((s, i) => <option key={s.spanId} value={s.spanId}>
-          {i + 1} · 第 {s.step} 步 · {s.data ? purposes[s.data.purpose] + ' · 尝试 ' + s.data.attempt : statuses[s.status]}
-        </option>)}
-      </select>
+      <GlassSelect label="请求记录" className={css.requestPicker} value={prompt.spanId} onChange={onSelect}
+        options={prompts.map((item, i) => ({
+          value: item.spanId, icon: <Layers size={15} />,
+          label: (i + 1) + ' · 第 ' + item.step + ' 步 · ' + (item.data
+            ? purposes[item.data.purpose] + ' · 尝试 ' + item.data.attempt : statuses[item.status])
+        }))} />
     </label>
     {!prompt.data ? <p>{omitted(prompt)}</p> : !body ? <p>尚未采集到请求正文。</p> : <>
       <Metric label="模型" value={prompt.data.model} />

@@ -79,7 +79,7 @@ export function Composer({ chat, home, field }: Props) {
             fallback={settings.fetchingBots ? '加载中' : '不可用'} disabled={locked || !project || mode !== 'project'}
             hint={mode !== 'project' ? '普通对话' : !project ? '先选择项目' : id ? '切换 Bot 将新开会话' : '选择项目助手'}
             choices={[{ value: '', label: '普通对话', hint: '直接使用模型' }, ...settings.bots.map(item => ({
-              value: item.id, label: item.name, hint: item.title, image: animalImage(item.avatar)
+              value: item.id, label: item.name, hint: item.title, icon: <img src={animalImage(item.avatar)} width="26" height="26" alt="" />
             }))]} onChange={chat.changeBot} />
           <Picker name="Skill" value={settings.skill ?? ''} icon={<Sparkles size={16} />} disabled={locked}
             choices={[{ value: '', label: '自动匹配' }, ...settings.skills.map(item => ({
