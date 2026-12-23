@@ -13,7 +13,7 @@ const roles = { frontend: '前端', ui: '设计', backend: '后端' }
 
 interface Props {
   traceId: string | null
-  onClose: () => void
+  onClose?: () => void
 }
 
 export function DebugPanel(props: Props) {
@@ -53,9 +53,9 @@ function Inspector({ traceId, onClose }: Props) {
   }
   return <section className={css.panel} aria-label="运行详情">
     <div className={css.row}>
-      <h2>Debug</h2>
+      <h2>{onClose ? 'Debug' : 'Trace'}</h2>
       <span role="status">{trace && statuses[trace.status]}</span>
-      <button className={css.close} aria-label="关闭运行详情" onClick={onClose}><X size={17} /></button>
+      {onClose && <button className={css.close} aria-label="关闭运行详情" onClick={onClose}><X size={17} /></button>}
     </div>
     {!id ? <div className={css.empty}>
       <Activity size={23} />

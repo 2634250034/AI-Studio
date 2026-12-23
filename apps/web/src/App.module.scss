@@ -16,7 +16,7 @@
   background: color-mix(in srgb, var(--paper) 76%, transparent);
   z-index: -1;
 }
-.main { isolation: isolate }
+.main { isolation: isolate; container-type: inline-size }
 .main, .body { flex: 1; flex-direction: column }
 .shell, .rail, .bar { transition: background-color .2s }
 .rail {
@@ -57,7 +57,7 @@
   &:hover svg { color: var(--blue) }
 }
 .bar {
-  display: flex; gap: 10px; align-items: center; padding: calc(14px + env(safe-area-inset-top)) 21px 14px; min-height: 68px;
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: calc(14px + env(safe-area-inset-top)) 21px 14px; min-height: 68px;
   h1 { font-size: 14px; font-weight: 550; letter-spacing: -.2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 }
 .icon, .debug {
@@ -69,7 +69,7 @@
   &[aria-pressed=true] { color: var(--blue); background: var(--hover) }
 }
 .title {
-  min-width: 0; margin-right: auto; padding: 8px 17px; border-radius: 99px; max-width: 55%;
+  min-width: 0; margin-right: auto; flex-shrink: 1; padding: 8px 17px; border-radius: 99px; max-width: 55%;
   color: var(--ink);
 }
 .themes {
@@ -130,4 +130,17 @@
   > button { display: grid; place-content: center; width: 42px; min-height: 42px; padding: 0 }
   .accountRow { flex-direction: column; gap: 9px }
   .account { flex: none }
+}
+
+.bar:has(nav) {
+  flex-wrap: nowrap;
+  .title { flex: 0 1 auto; min-width: 0 }
+}
+@container (max-width: 700px) {
+  .bar:has(nav) { flex-wrap: wrap; gap: 7px; padding-bottom: 10px }
+  .bar:has(nav) .title { max-width: calc(100% - 225px) }
+}
+@container (max-width: 360px) {
+  .bar:has(nav) .preview { display: none }
+  .bar:has(nav) .title { max-width: calc(100% - 160px) }
 }

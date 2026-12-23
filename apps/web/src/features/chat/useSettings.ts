@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom'
 import { useLayoutEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { Binding, Effort, Project, ReviewMode, Role, WorkspaceInfo } from '@studio/shared'
@@ -32,7 +33,8 @@ export function resolveSettings(input: SettingsInput) {
 }
 
 export function useSettings(role: Role, binding?: Binding) {
-  const { mode, projectId, skill, setSkill, selectScope, showProjects,
+  const navigate = useNavigate()
+  const { mode, projectId, skill, setSkill, selectScope,
     modelName, depth, reviewMode, setModel, setDepth, setReview } = useWorkspace()
   const info = useQuery({
     queryKey: ['workspace'], queryFn: ({ signal }) => api<WorkspaceInfo>('/api/workspace', { signal })
@@ -49,7 +51,7 @@ export function useSettings(role: Role, binding?: Binding) {
     role, mode, projectId, binding, info: info.data, projects: projects.data ?? [], modelName, depth, skill, reviewMode
   })
   return {
-    ...settings, showProjects, selectScope, setDepth, setReview, setSkill,
+    ...settings, showProjects: () => navigate('/projects'), selectScope, setDepth, setReview, setSkill,
     setModel,
     failure: info.isError || (projects.isError && settings.mode !== 'workflow'),
     retry: () => { void info.refetch(); void projects.refetch() }

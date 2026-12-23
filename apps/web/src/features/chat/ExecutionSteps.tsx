@@ -19,7 +19,7 @@ export function useTraceSteps(traceId?: string, enabled = true) {
   })
 }
 
-function Review({ request }: { request: PendingReview }) {
+export function Review({ request }: { request: PendingReview }) {
   const [state, setState] = useState<'ready' | 'sending' | 'error'>('ready')
   async function decide(approved: boolean) {
     if (state === 'sending') return

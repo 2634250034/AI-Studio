@@ -45,6 +45,7 @@ export function useChat() {
   const [live, setLive] = useState<LiveTurn | null>(null)
   const [notice, setNotice] = useState('')
   const job = useRef<Job | null>(null)
+  const previousId = useRef(id)
   const current = !id || live?.id === id ? live : null
   const history = useQuery({
     queryKey: ['chat', id],
@@ -68,7 +69,18 @@ export function useChat() {
   }, [])
 
   useLayoutEffect(() => {
+    if (id) return
+    const query = new URLSearchParams(location.search)
+    if (query.has('project')) selectScope('project', query.get('project'))
+    else if (query.get('mode') === 'workflow') selectScope('workflow', null)
+  }, [id, location.search, selectScope])
+
+  useLayoutEffect(() => {
+    const changed = previousId.current !== id
+    previousId.current = id
     const state = location.state as { role?: Role; draft?: string; reset?: boolean; meeting?: boolean } | null
+    // A page change within a conversation must not cancel the stream or replace the draft.
+    if (!changed && !state?.reset && state?.draft === undefined) return
     // A freshly created conversation moves from / to /chat/:id during its own stream.
     if (job.current && id && job.current.id === id) return
     job.current?.controller.abort()
@@ -80,11 +92,14 @@ export function useChat() {
       setDraft(state.draft)
       setNewRole(state.role ?? 'frontend')
       if (state.meeting) setSkill('meeting-notes')
-      navigate('/', { replace: true, state: null })
+      navigate(location.pathname + location.search, { replace: true, state: null })
     } else if (id || state?.reset) {
       setDraft('')
       setSkill(null)
-      if (state?.reset) setNewRole('frontend')
+      if (state?.reset) {
+        setNewRole('frontend')
+        navigate(location.pathname + location.search, { replace: true, state: null })
+      }
     }
   }, [id, location.state, navigate, setSkill])
 
@@ -97,7 +112,10 @@ export function useChat() {
   function changeScope(mode: 'workflow' | 'project', projectId: string | null) {
     if (mode === settings.mode && projectId === (settings.project?.id ?? null)) return
     selectScope(mode, projectId)
-    if (id || job.current) navigate('/', { state: { draft, role } })
+    const query = mode === 'workflow' ? 'mode=workflow' : projectId ? 'project=' + projectId : ''
+    navigate('/workspace/chat' + (query ? '?' + query : ''), {
+      replace: !id, state: { draft, role }
+    })
   }
 
   async function bindLegacy(projectId: string) {

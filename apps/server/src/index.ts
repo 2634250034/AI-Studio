@@ -1,8 +1,12 @@
-import Fastify from 'fastify'
+import Fastify, { type FastifyRequest } from 'fastify'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { registerAuth } from './auth'
+import { registerChanges } from './repositories/changes'
+import { registerFiles } from './repositories/files'
+import { registerRunners } from './runners'
+import { seedWorkspace } from './demoProject'
 import { registerRepositories } from './repositories'
 import { administrator, createScopes } from './scopes'
 import { connectTools, createProvider, createRedactor, createSkillRegistry } from '@studio/ai-core'
@@ -26,6 +30,7 @@ interface Options {
   fixture?: true
   web?: boolean
   preview?: boolean
+  playground?: boolean
 }
 
 export async function createConfiguredServer(options: Options) {
@@ -40,7 +45,7 @@ export async function createConfiguredServer(options: Options) {
   }
 }
 
-export function createServer({ config, database, provider, tools = [], web = false, preview = false, fixture }: Options) {
+export function createServer({ config, database, provider, tools = [], web = false, preview = false, fixture, playground = false }: Options) {
   if (fixture && (web || preview || config.auth)) throw new Error('INVALID_FIXTURE')
   if (!fixture && !preview && !config.auth) throw new Error('AUTH_NOT_CONFIGURED')
   if (preview && database !== ':memory:') throw new Error('PREVIEW_REQUIRES_MEMORY')
@@ -80,15 +85,20 @@ export function createServer({ config, database, provider, tools = [], web = fal
     reply.header('X-Frame-Options', 'DENY')
     reply.header('Referrer-Policy', 'no-referrer')
   })
+  let isCurrentSession: (req: FastifyRequest) => boolean = () => true
   if (fixture) {
     app.addHook('onRequest', async req => { req.user = administrator })
   } else {
-    registerAuth(app, config.auth, preview, user => store.collaboration.upsertUser(user))
+    isCurrentSession = registerAuth(app, config.auth, preview, user => store.collaboration.upsertUser(user))
   }
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })
     if (err instanceof StudioError) {
       const statuses: Record<string, number> = {
+        GIT_READ_ONLY: 403, GIT_PROTECTED: 403, GIT_BUSY: 409, GIT_STALE: 409, GIT_DIRTY: 409,
+        GIT_CONFLICT: 409, GIT_NO_UPSTREAM: 409, GIT_NOT_REPOSITORY: 409, GIT_UNSAFE_REPO: 409,
+        GIT_FETCH_FAILED: 502, GIT_OPERATION_FAILED: 500, GIT_TOO_LARGE: 413, GIT_DIVERGED: 409,
+        PREVIEW_NOT_CONFIGURED: 403, PREVIEW_BUSY: 409, PREVIEW_UNSAFE: 400, PREVIEW_LIMIT: 429,
         UNAUTHORIZED: 401, FORBIDDEN: 403, INVALID_STAGE: 400, STAGE_CONFLICT: 409, OWNER_REQUIRED: 409,
         INVALID_GITHUB_URL: 400, PREVIEW_CLONE_DISABLED: 403, IMPORT_TIMEOUT: 504, GITHUB_CLONE_FAILED: 502,
         INVALID_UPLOAD: 400, UPLOAD_LIMIT: 413, IMPORT_FAILED: 500, GIT_HISTORY_FAILED: 502, IMPORT_BUSY: 429,
@@ -107,7 +117,18 @@ export function createServer({ config, database, provider, tools = [], web = fal
   })
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ code: 'NOT_FOUND' }))
   if (web) registerWeb(app)
-  registerProjects(app, req => scope(req).workspace)
+  const demo = playground && preview && localRoot ? seedWorkspace(localRoot, store) : null
+  const workspace = (req: FastifyRequest) => scope(req).workspace
+  registerProjects(app, workspace, !!demo)
+  registerFiles(app, { scope: workspace, sanitize })
+  registerChanges(app, { scope: workspace, sanitize, canWrite: path => !preview || path === demo?.path })
+  registerRunners(app, {
+    scope: workspace, sanitize, isCurrentSession,
+    commands: !preview ? config.previewCommands : demo ? [{
+      projectId: demo.id, name: '响应式网页', command: process.execPath,
+      args: ['server.mjs', '{host}', '{port}'], startupTimeoutMs: 10000, maxRuntimeMs: 1800000
+    }] : []
+  })
   registerRepositories(app, {
     root: localRoot ?? join(dirname(database), 'repositories'),
     scope: req => scope(req).workspace, sanitize, preview

@@ -1,0 +1,42 @@
+.empty {
+  flex: 1; margin: auto; text-align: center; display: grid; place-items: center; align-content: center;
+  padding: 28px; gap: 10px; color: var(--sub);
+  h2 { font-size: 20px; color: var(--ink) }
+  a { margin-top: 8px; padding: 10px 19px; background: var(--cta); color: var(--on); border-radius: 99px; text-decoration: none }
+  svg { color: var(--blue) }
+}
+.context {
+  display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: 13px;
+  padding: 4px 22px 12px; border-bottom: 1px solid var(--edge);
+  strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 500 }
+  a { margin-left: auto; flex: none; text-decoration: none; padding: 5px 8px }
+}
+.inspect {
+  width: 100%; max-width: 1024px; margin-inline: auto; padding: 14px clamp(16px,4cqi,42px) 0;
+  display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0;
+  header { display: flex; justify-content: space-between; align-items: center; gap: 15px; margin-bottom: 16px }
+  h2 { font-size: clamp(19px,3cqi,24px); letter-spacing: -.03em; flex-shrink: 0 }
+  select { max-width: 62%; font-size: 13px; border-radius: 18px; padding: 7px 13px; border: 1px solid var(--edge); background: var(--paper) }
+}
+.model { flex: 1; min-height: 0; border-radius: 18px 18px 0 0; background: var(--hover) }
+.timeline {
+  flex: 1; overflow: auto; padding-bottom: 28px;
+  ol { list-style: none; margin: 0; padding: 0 }
+  li { padding: 19px 0; border-top: 1px solid var(--edge) }
+  details { margin: 12px 0 0 82px; color: var(--sub); font-size: 13px }
+  summary { cursor: pointer }
+  pre { color: var(--ink); background: var(--wash); border-radius: 15px; padding: 15px; white-space: pre-wrap; overflow-wrap: anywhere }
+}
+.action,.review {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; overflow-wrap: anywhere;
+  svg { color: var(--blue) }
+  time, span { font-variant-numeric: tabular-nums; color: var(--sub); font-size: 12px }
+  time { width: 72px }
+  strong { font-weight: 550; flex: 1 }
+  span { margin-left: auto }
+}
+.review { margin: 12px 0 0 82px; font-size: 13px; color: var(--sub) }
+@container (max-width: 525px) {
+  .review,.timeline details { margin-left: 0 }
+  .action time { width: 100% }
+}

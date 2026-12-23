@@ -30,7 +30,7 @@ const stageParam = IdParam.extend({ index: z.coerce.number().int().min(0).max(4)
 const schedule = z.strictObject({ start: z.iso.date(), end: z.iso.date() })
 const grant = z.strictObject({ userId: z.string().min(1), enabled: z.boolean() })
 
-export function registerProjects(app: FastifyInstance, scope: (req: FastifyRequest) => Store) {
+export function registerProjects(app: FastifyInstance, scope: (req: FastifyRequest) => Store, restricted = false) {
   app.get('/api/projects', async req => scope(req).listProjects()
     .map(project => req.user.admin ? project : { ...project, path: '' }))
   app.get('/api/projects/overview', async req => scope(req).progress.overview()
@@ -80,7 +80,7 @@ export function registerProjects(app: FastifyInstance, scope: (req: FastifyReque
     return { ok: true }
   })
   app.post('/api/projects', async (req, reply) => {
-    if (!req.user.admin) throw new StudioError('FORBIDDEN')
+    if (restricted || !req.user.admin) throw new StudioError('FORBIDDEN')
     const { name, path } = project.parse(req.body)
     return reply.code(201).send(scope(req).addProject(name, await localDirectory(path)))
   })

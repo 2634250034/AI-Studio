@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 
 const value = z.string().trim().min(1).refine(v => !/^<.*>$/.test(v))
@@ -50,6 +51,15 @@ const auth = z.strictObject({
 
 export const ConfigSchema = z.strictObject({
   auth: auth.optional(),
+  previewCommands: z.array(z.strictObject({
+    projectId: z.uuid(),
+    name: value.max(48),
+    command: value.refine(path => isAbsolute(path) && !path.includes('\0')),
+    args: z.array(z.string().max(2048).refine(arg => !arg.includes('\0'))).max(48)
+      .refine(args => args.some(arg => arg.includes('{port}'))),
+    startupTimeoutMs: positive.max(120000).default(20000),
+    maxRuntimeMs: positive.max(86400000).default(3600000)
+  })).default([]),
   API_KEY: value,
   API_URL: endpoint,
   protocol: z.enum(['openai', 'anthropic']),
@@ -89,6 +99,14 @@ export const ConfigSchema = z.strictObject({
   const c = cfg.context
   if (c.compressionThresholdTokens + c.outputReserveTokens >= c.windowTokens) {
     ctx.addIssue({ code: 'custom', path: ['context'], message: '窗口须留出提示词空间' })
+  }
+  const commands = new Set<string>()
+  for (const [index, entry] of cfg.previewCommands.entries()) {
+    const key = entry.projectId + ':' + entry.name
+    if (commands.has(key) || entry.startupTimeoutMs >= entry.maxRuntimeMs) {
+      ctx.addIssue({ code: 'custom', path: ['previewCommands', index], message: '预览配置重复或超时设置错误' })
+    }
+    commands.add(key)
   }
   const models = new Set<string>()
   for (const [i, option] of cfg.modelOptions.entries()) {

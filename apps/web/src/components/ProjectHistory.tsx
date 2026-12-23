@@ -82,7 +82,7 @@ function HistoryGroup({ group, active, current, go }: GroupProps) {
 
 export function ProjectHistory({ go }: { go: Go }) {
   const projects = useProjects()
-  const current = useMatch('/chat/:id')?.params.id
+  const current = useMatch('/chat/:id/:tab?')?.params.id
   const mode = useWorkspace(state => state.mode)
   const projectId = useWorkspace(state => state.projectId)
   // Observe the chat's cached binding without initiating another history request.

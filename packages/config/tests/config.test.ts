@@ -77,3 +77,12 @@ it('requires a root origin and a password hash when enterprise authentication is
   }
   expect(() => parseConfig({ ...valid, auth: { ...auth, admin: { ...admin, passwordHash: 'plaintext' } } })).toThrow('CONFIG_INVALID')
 })
+
+it('accepts only administrator-defined preview commands with a port and unique project/name', () => {
+  const entry = { projectId: crypto.randomUUID(), name: 'web', command: process.execPath, args: ['app.js', '{port}'] }
+  expect(parseConfig({ ...valid, previewCommands: [entry] }).previewCommands[0].startupTimeoutMs).toBe(20000)
+  for (const list of [[entry, entry], [{ ...entry, command: 'node' }], [{ ...entry, args: [] }],
+    [{ ...entry, projectId: 'fake' }], [{ ...entry, maxRuntimeMs: 100 }]]) {
+    expect(() => parseConfig({ ...valid, previewCommands: list })).toThrow('CONFIG_INVALID')
+  }
+})
