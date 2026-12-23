@@ -222,12 +222,12 @@ export function createServer({ config, database, configRoot, provider, tools = [
     if (!trace) throw new StudioError('NOT_FOUND')
     return sanitize(trace)
   })
-  function taskStream(req: FastifyRequest, reply: FastifyReply, store: Store, taskId: string) {
+  function taskStream(req: FastifyRequest, reply: FastifyReply, store: Store, taskId: string, after = 0) {
     const raw = reply.raw
     const buffer = stream()
     let ended = false
     let requestId: string | undefined
-    let outSeq = 0
+    let outSeq = after
     let unsubscribe = () => {}
     function write(event: AgentEvent) {
       if (raw.destroyed || raw.writableEnded || ended) return
@@ -254,7 +254,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
     }
     reply.hijack()
     raw.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
-    try { unsubscribe = taskManager.subscribe(store, taskId, emit) }
+    try { unsubscribe = taskManager.subscribe(store, taskId, emit, after) }
     catch (error) { if (!raw.writableEnded) reply.raw.end(); throw error }
     raw.once('close', () => { unsubscribe(); buffer.close() })
   }
@@ -266,7 +266,9 @@ export function createServer({ config, database, configRoot, provider, tools = [
   })
   app.get('/api/tasks/:id/events', async (req, reply) => {
     const { id } = IdParam.parse(req.params)
-    return taskStream(req, reply, scope(req).workspace, id)
+    const after = Number((req.query as { after?: string }).after ?? 0)
+    if (!Number.isInteger(after) || after < 0) throw new StudioError('INVALID_INPUT')
+    return taskStream(req, reply, scope(req).workspace, id, after)
   })
   app.post('/api/chat', async (req, reply) => {
     const input = ChatInput.parse(req.body)

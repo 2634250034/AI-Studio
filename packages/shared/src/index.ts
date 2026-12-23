@@ -268,6 +268,7 @@ export interface GenerationTaskSummary {
   traceId: string | null
   status: GenerationTaskStatus
   text: string
+  answer: string
   model: string
   startedAtMs: number
   updatedAtMs: number

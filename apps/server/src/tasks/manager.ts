@@ -22,7 +22,7 @@ export class GenerationManager {
 
   get(store: Store, taskId: string) { return store.tasks.get(taskId) }
 
-  subscribe(store: Store, taskId: string, subscriber: Subscriber) {
+  subscribe(store: Store, taskId: string, subscriber: Subscriber, after = 0) {
     const record = store.tasks.get(taskId)
     if (!record) throw new StudioError('NOT_FOUND')
     const job = this.jobs.get(taskId)
@@ -30,7 +30,7 @@ export class GenerationManager {
       store.tasks.finish(taskId, 'failed', 'SERVER_RESTARTED')
       throw new StudioError('TASK_INTERRUPTED')
     }
-    for (const [index, event] of record.events.entries()) subscriber(event, index + 1)
+    for (const [index, event] of record.events.slice(after).entries()) subscriber(event, index + after + 1)
     if (!job || record.status === 'succeeded' || record.status === 'failed' || record.status === 'cancelled') {
       subscriber(null, record.events.length)
       return () => {}

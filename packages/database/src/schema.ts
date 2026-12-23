@@ -267,6 +267,7 @@ export const generationTasks = sqliteTable('generation_tasks', {
   traceId: text('trace_id'),
   status: text('status', { enum: ['queued', 'running', 'succeeded', 'failed', 'cancelled'] }).notNull(),
   text: text('text').notNull(),
+  answer: text('answer').notNull().default(''),
   model: text('model').notNull(),
   events: text('events', { mode: 'json' }).$type<import('@studio/shared').AgentEvent[]>().notNull(),
   errorCode: text('error_code'),

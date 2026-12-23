@@ -41,12 +41,13 @@ function parseFrame(frame: string): ChatEvent | null {
   }
 }
 
-export async function readChatStream(body: ReadableStream<Uint8Array>, onEvent: (event: ChatEvent) => void) {
+export async function readChatStream(body: ReadableStream<Uint8Array>, onEvent: (event: ChatEvent) => void,
+  options: { startSeq?: number; traceId?: string } = {}) {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-  let traceId: string | undefined
-  let seq = 0
+  let traceId: string | undefined = options.traceId
+  let seq = options.startSeq ?? 0
   try {
     for (;;) {
       const { done, value } = await reader.read()

@@ -22,8 +22,12 @@ it('continues a generation after the first subscriber disconnects and replays ev
   unsubscribe()
   await new Promise(resolve => setTimeout(resolve, 60))
   expect(store.tasks.get(task.taskId)?.status).toBe('succeeded')
+  expect(store.tasks.get(task.taskId)?.answer).toBe('done')
   const replay: string[] = []
   manager.subscribe(store, task.taskId, event => { if (event) replay.push(event.type) })
   expect(replay).toEqual(['trace.start', 'message.delta', 'trace.end'])
+  const resumed: string[] = []
+  manager.subscribe(store, task.taskId, event => { if (event) resumed.push(event.type) }, 1)
+  expect(resumed).toEqual(['message.delta', 'trace.end'])
   expect(first).toContain('trace.start')
 })

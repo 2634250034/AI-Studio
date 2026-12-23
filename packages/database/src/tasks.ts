@@ -7,7 +7,7 @@ import type { createAccess } from './collaboration'
 export function createTaskRepository(db: BetterSQLite3Database, access: ReturnType<typeof createAccess>, sanitize: <T>(value: T) => T): TaskRepository {
   const summary = (row: typeof generationTasks.$inferSelect): GenerationTaskSummary => sanitize({
     taskId: row.taskId, conversationId: row.conversationId, traceId: row.traceId,
-    status: row.status, text: row.text, model: row.model,
+    status: row.status, text: row.text, answer: row.answer, model: row.model,
     startedAtMs: row.startedAtMs, updatedAtMs: row.updatedAtMs, endedAtMs: row.endedAtMs,
     ...(row.errorCode ? { errorCode: row.errorCode } : {})
   })
@@ -21,7 +21,7 @@ export function createTaskRepository(db: BetterSQLite3Database, access: ReturnTy
       const now = Date.now()
       const row = db.insert(generationTasks).values({
         taskId: input.taskId, conversationId, traceId: null, status: 'queued', text: sanitize(input.text),
-        model: sanitize(input.model), events: [], startedAtMs: now, updatedAtMs: now, endedAtMs: null, errorCode: null
+        model: sanitize(input.model), answer: '', events: [], startedAtMs: now, updatedAtMs: now, endedAtMs: null, errorCode: null
       }).returning().get()
       return summary(row)
     },
@@ -32,7 +32,7 @@ export function createTaskRepository(db: BetterSQLite3Database, access: ReturnTy
       const events = [...row.events, safeEvent] as AgentEvent[]
       const next = db.update(generationTasks).set({
         traceId: row.traceId ?? safeEvent.traceId, status: row.status === 'queued' ? 'running' : row.status,
-        events: sanitize(events), text: safeEvent.type === 'message.delta' ? sanitize(row.text + safeEvent.text) : row.text, updatedAtMs: Date.now()
+        events: sanitize(events), answer: safeEvent.type === 'message.delta' ? sanitize(row.answer + safeEvent.text) : row.answer, updatedAtMs: Date.now()
       }).where(and(eq(generationTasks.taskId, taskId), eq(generationTasks.status, row.status))).returning().get()
       if (!next) throw new StudioError('VERSION_CONFLICT')
       return { ...summary(next), events: sanitize(events) }

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import type { GenerationTaskSummary, Role } from '@studio/shared'
+import type { GenerationTaskRecord, GenerationTaskSummary, Role } from '@studio/shared'
 import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
 import { workspaceUrl } from '../workspace/routes'
@@ -118,25 +118,45 @@ export function useChat() {
   }, [id, location.state, navigate, setSkill])
 
   async function resumeTask(task: GenerationTaskSummary) {
-    if (!id || job.current || task.status !== 'running') return
+    if (!id || job.current || (task.status !== 'running' && task.status !== 'queued')) return
+    const record = await api<GenerationTaskRecord>('/api/tasks/' + encodeURIComponent(task.taskId)).catch(() => null)
     const active: Job = { id, taskId: task.taskId, controller: new AbortController() }
     job.current = active
     const { signal } = active.controller
-    setLive({ id, question: task.text, answer: '', status: 'running', taskId: task.taskId, execution: { steps: [], startedAt: Date.now() } })
+    setLive({ id, question: task.text, answer: record?.answer ?? task.answer, status: 'running', taskId: task.taskId, execution: { steps: [], startedAt: Date.now() } })
+    let after = record?.events.length ?? 0
+    let traceId = task.traceId ?? undefined
+    let retries = 0
     try {
-      const response = await fetch('/api/tasks/' + encodeURIComponent(task.taskId) + '/events', { headers: { Accept: 'text/event-stream' }, signal })
-      if (!response.ok || !response.body) throw new Error('TASK_STREAM_FAILED')
-      await readChatStream(response.body, event => {
-        if (job.current !== active || signal.aborted) return
-        if (event.type === 'message.delta') setLive(old => old && { ...old, answer: old.answer + event.text })
-        else if (event.type === 'trace.start') setLive(old => old && { ...old, traceId: event.traceId })
-        else if (event.type === 'file.changed') setLive(old => old && { ...old, changes: [...(old.changes ?? []), event.change] })
-        else if (event.type === 'error') setNotice(messages[event.code] ?? '生成失败，请查看本轮详情。')
-        else setLive(old => old && { ...old, execution: advance(old.execution, event) })
-      })
+      for (;;) {
+        signal.throwIfAborted()
+        try {
+          const query = after ? '?after=' + after : ''
+          const response = await fetch('/api/tasks/' + encodeURIComponent(task.taskId) + '/events' + query, { headers: { Accept: 'text/event-stream' }, signal })
+          if (!response.ok || !response.body) throw new Error('TASK_STREAM_FAILED')
+          await readChatStream(response.body, event => {
+            after = Math.max(after, event.seq)
+            if (event.type === 'trace.start') traceId = event.traceId
+            if (job.current !== active || signal.aborted) return
+            if (event.type === 'message.delta') setLive(old => old && { ...old, answer: old.answer + event.text })
+            else if (event.type === 'trace.start') setLive(old => old && { ...old, traceId: event.traceId })
+            else if (event.type === 'file.changed') setLive(old => old && { ...old, changes: [...(old.changes ?? []), event.change] })
+            else if (event.type === 'error') setNotice(messages[event.code] ?? '生成失败，请查看本轮详情。')
+            else setLive(old => old && { ...old, execution: advance(old.execution, event) })
+          }, { startSeq: after, traceId })
+          break
+        } catch {
+          const state = await api<GenerationTaskSummary>('/api/tasks/' + encodeURIComponent(task.taskId), { signal }).catch(() => null)
+          if (!state || (state.status !== 'running' && state.status !== 'queued') || retries >= 5) {
+            if (!signal.aborted) setNotice('连接中断，后台任务状态已保留。')
+            break
+          }
+          await new Promise(resolve => setTimeout(resolve, Math.min(5000, 250 * 2 ** retries++)))
+        }
+      }
       await client.invalidateQueries({ queryKey: ['chat', id] })
     } catch {
-      if (!signal.aborted) setNotice('页面已重新连接，后台任务仍在继续。')
+      if (!signal.aborted) setNotice('连接中断，后台任务仍在继续。')
     } finally {
       if (job.current === active) { job.current = null; setLive(null) }
     }
@@ -276,6 +296,14 @@ export function useChat() {
       })
       await queue.finish(signal)
     } catch {
+      if (!signal.aborted && active.taskId) {
+        const task = await api<GenerationTaskSummary>('/api/tasks/' + encodeURIComponent(active.taskId), { signal }).catch(() => null)
+        if (task && (task.status === 'running' || task.status === 'queued')) {
+          job.current = null
+          await resumeTask(task)
+          return
+        }
+      }
       failure = signal.aborted ? '已停止生成。' : '连接中断，请核对历史记录后再试。'
     } finally {
       queue.flush()
