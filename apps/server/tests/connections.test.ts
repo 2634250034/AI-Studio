@@ -100,6 +100,7 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
     expect((await call('PUT', 'connections/selection', { name })).statusCode).toBe(200)
     const workspace = await call('GET', 'workspace')
     expect(workspace.json<WorkspaceInfo>().main).toBe(name)
+    expect(workspace.json<WorkspaceInfo>().modelOptions[0].brand).toBe(google ? 'gemini' : 'openai')
     const { conversationId } = (await call('POST', 'conversations', { mode: 'workflow', role: 'ui' })).json()
     const reply = await call('POST', 'chat', { conversationId, text: 'sample' })
     expect(reply.body).toContain('trace.end')

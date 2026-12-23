@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Glass } from 'open-glass-ui'
 import { BotInput, botTemplates, type Bot, type BotDirectory, type Project, type WorkspaceInfo } from '@studio/shared'
+import { ModelIcon } from '../../components/ModelIcon'
 import { api, ApiError } from '../../api'
 import { Avatar } from './Avatar'
 import s from './bots.module.scss'
@@ -119,7 +120,7 @@ export function BotEditor({ bot, directory, projects, info }: Options) {
         <div className={s.options}>
           {(admin ? [...models, ...missingModels] : draft.models).map(name =>
             <label key={name}><input type="checkbox" checked={draft.models.includes(name)} onChange={() => chooseModel(name)} />
-              {display(name)}{missingModels.includes(name) && '（不可用）'}</label>)}
+              <ModelIcon brand={info.modelOptions.find(m => m.name === name)?.brand} size={16} />{display(name)}{missingModels.includes(name) && '（不可用）'}</label>)}
         </div>
         {admin && <Link to="/admin/models">打开模型中心</Link>}
       </>}

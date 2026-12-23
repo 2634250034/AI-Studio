@@ -5,6 +5,7 @@ import { ArrowUpRight, Check, ExternalLink, KeyRound, RefreshCw, Unplug } from '
 import * as Dialog from '@radix-ui/react-dialog'
 import { Glass } from 'open-glass-ui'
 import type { Connections, LoginService, PersonalAccount } from '@studio/shared'
+import { ModelIcon } from '../../components/ModelIcon'
 import { Account } from '../../account'
 import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
@@ -47,7 +48,7 @@ function AccountRow({ account, active, pending, onSelect, onRefresh, onLogin, on
   const model = account.models.find(m => m.name === choice) ?? selected ?? account.models[0]
   const connected = account.status === 'connected'
   return <div className={s.connection}>
-    <div><strong>{account.label}</strong>
+    <div><strong className={s.accountName}><ModelIcon brand={account.service === 'chatgpt' ? 'openai' : 'google'} />{account.label}</strong>
       <small>{connected ? selected ? '当前使用' : '已连接' : account.status === 'expired' ? '需重新授权' : '已断开'}
         {connected && ' · ' + account.models.length + ' 个模型'}</small>
       {connected && account.expiresAt && <small>令牌到期 {new Date(account.expiresAt).toLocaleString()} · 使用时自动续期</small>}</div>
@@ -135,18 +136,18 @@ export function ConnectionsPage() {
     </Glass>}
     <div className={s.signins}>
       <Glass material="regular" className={s.signin}>
-        <h3>ChatGPT</h3><p>符合条件的 Plus 或 Pro 账号可以授权使用套餐。额度与其他应用共享。</p>
+        <h3><ModelIcon brand="openai" size={24} />ChatGPT</h3><p>符合条件的 Plus 或 Pro 账号可以授权使用套餐。额度与其他应用共享。</p>
         {!data.preview && !data.chatgpt && <p>请通过本机 127.0.0.1 的正式服务授权。</p>}
         <a href={usage} target="_blank" rel="noreferrer">管理套餐用量 <ExternalLink size={13} /></a>
         <button className={s.primary} disabled={pending || (!data.chatgpt && !data.preview)} onClick={() => login('chatgpt')}>
           {data.preview ? '模拟 ChatGPT 授权' : 'Continue with ChatGPT'}<ArrowUpRight size={15} /></button>
       </Glass>
       <Glass material="regular" className={s.signin}>
-        <h3>Gemini</h3><p>使用 Google Cloud 项目的 API 额度和计费。授权将请求云平台访问权限。</p>
+        <h3><ModelIcon brand="gemini" size={24} />Gemini</h3><p>使用 Google Cloud 项目的 API 额度和计费。授权将请求云平台访问权限。</p>
         {!data.preview && !data.google && <p>需管理员配置 Google OAuth 客户端和项目。</p>}
         <a href="https://ai.google.dev/gemini-api/docs/oauth" target="_blank" rel="noreferrer">查看配置说明 <ExternalLink size={13} /></a>
         <button className={s.secondary} disabled={pending || (!data.google && !data.preview)} onClick={() => login('google')}>
-          {data.preview ? '模拟 Google 授权' : '使用 Google 账号登录'}<ArrowUpRight size={15} /></button>
+          <ModelIcon brand="google" size={17} />{data.preview ? '模拟 Google 授权' : '使用 Google 账号登录'}<ArrowUpRight size={15} /></button>
       </Glass>
     </div>
     <div className={s.keyGuide}><KeyRound size={18} /><p>Claude 和 DeepSeek 通过官方 API Key 接入，按 API 用量计费。</p>

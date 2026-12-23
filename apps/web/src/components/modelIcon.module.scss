@@ -1,0 +1,5 @@
+.mark { flex: none; object-fit: contain; vertical-align: middle }
+:global(:root[data-theme=dark]) .mark[data-brand=openai] { filter: invert(1) }
+@media (prefers-color-scheme: dark) {
+  :global(:root[data-theme=system]) .mark[data-brand=openai] { filter: invert(1) }
+}

@@ -12,6 +12,7 @@ interface Choice<T extends string> {
   label: string
   hint?: string
   image?: string
+  icon?: ReactNode
 }
 
 interface Props<T extends string> {
@@ -118,6 +119,7 @@ export function Picker<T extends string>({
         {hint && <Menu.Label className={styles.hint}>{hint}</Menu.Label>}
         <Menu.RadioGroup value={value} onValueChange={next => onChange(next as T)}>
           {choices.map(choice => <Menu.RadioItem key={choice.value} value={choice.value}>
+            {choice.icon}
             {choice.image && <img src={choice.image} width="26" height="26" alt="" />}
             <div>{choice.label}{choice.hint && <small>{choice.hint}</small>}</div>
             <Menu.ItemIndicator><Check size={15} /></Menu.ItemIndicator>

@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
-import { Box, Check, CirclePlus, Cpu, FlaskConical, Pencil, Plus, Search, Server, Star, Trash2, X } from 'lucide-react'
+import { Check, CirclePlus, FlaskConical, Pencil, Plus, Search, Server, Star, Trash2, X } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
-import type { AccountInfo, ApiPreset, ModelCenter, ModelEntry } from '@studio/shared'
+import { modelBrand, type AccountInfo, type ApiPreset, type ModelCenter, type ModelEntry } from '@studio/shared'
+import { ModelIcon } from '../../components/ModelIcon'
 import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
 import { AccountForm, ModelForm, type AccountDraft } from './Editor'
@@ -130,7 +131,7 @@ export function CatalogView({ data, section, initial = '', go }: {
         <span>前往授权中心</span></Link>}
       {section && <div className={s.shortcuts}>{(Object.keys(presets) as ApiPreset[]).map(key =>
         <button key={key} disabled={pending} onClick={() => open({ type: 'provider', preset: key })}>
-          <span className={s.logo} data-brand={key}>{presets[key].name[0]}</span>
+          <span className={s.logo}><ModelIcon brand={key} size={24} /></span>
           <span>{presets[key].name}<small>API Key</small></span><Plus size={15} />
         </button>)}</div>}
       <div className={s.accounts}>
@@ -138,10 +139,11 @@ export function CatalogView({ data, section, initial = '', go }: {
           const assigned = models.filter(m => m.providerId === p.id)
           const active = assigned.find(m => m.name === defaultModel)
           const first = active ?? assigned.find(m => enabled(m, providers))
+          const brand = p.preset ?? modelBrand(p.name) ?? modelBrand(first?.modelId ?? '')
           return <Glass key={p.id} material="regular" className={s.provider} data-selected={!!active}>
             <button className={s.accountButton} onClick={() => go ? go(p.id) : setSelected(selected === p.id ? '' : p.id)}>
-              <span className={s.logo} data-brand={p.preset}>{p.id === 'system' ? <Server size={19} /> :
-                p.preset ? presets[p.preset].name[0] : <Cpu size={19} />}</span>
+              <span className={s.logo}>{p.id === 'system' && !brand ? <Server size={19} /> :
+                <ModelIcon brand={brand} size={24} />}</span>
               <span><strong>{p.name}</strong><small>{p.preset ? presets[p.preset].name : p.protocol === 'openai' ? 'OpenAI 兼容' : 'Anthropic'}
                 {' · '}{p.enabled ? assigned.length + ' 个模型' : '已停用'}</small></span>
             </button>
@@ -183,7 +185,7 @@ export function CatalogView({ data, section, initial = '', go }: {
           const active = enabled(m, providers)
           const preferred = defaultModel === m.name
           return <div className={s.row} key={m.name}>
-            <div className={s.identity}><Box size={19} /><span><strong>{m.name}</strong><small>{account.name} · {m.modelId}</small></span></div>
+            <div className={s.identity}><ModelIcon brand={account.preset ?? modelBrand(m.modelId)} size={21} /><span><strong>{m.name}</strong><small>{account.name} · {m.modelId}</small></span></div>
             <div className={s.meta}><span>{m.windowTokens.toLocaleString()} tokens</span>
               <small>{!account.enabled ? '供应商已停用' : m.members === null ? '所有成员' : m.members.length ? m.members.length + ' 名成员及管理员' : '仅管理员'}</small></div>
             <div className={s.actions}>

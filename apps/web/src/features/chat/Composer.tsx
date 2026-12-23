@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom'
 import { Glass } from 'open-glass-ui'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ArrowUp, Bot, Brain, Cpu, Folder, ShieldCheck, Sparkles, Square, Workflow } from 'lucide-react'
+import { ArrowUp, Bot, Brain, Folder, ShieldCheck, Sparkles, Square, Workflow } from 'lucide-react'
+import { ModelIcon } from '../../components/ModelIcon'
 import { ContextMeter, estimateDraft } from './ContextMeter'
 import { Picker } from './Picker'
 import { effortNames } from './execution'
@@ -84,10 +85,10 @@ export function Composer({ chat, home, field }: Props) {
             choices={[{ value: '', label: '自动匹配' }, ...settings.skills.map(item => ({
               value: item.name, label: item.name === 'meeting-notes' ? '会议整理' : item.name, hint: item.when
             }))]} className={styles.skill} onChange={name => settings.setSkill(name || null)} />
-          <Picker name="模型" value={model?.name ?? ''} icon={<Cpu size={16} />}
+          <Picker name="模型" value={model?.name ?? ''} icon={<ModelIcon brand={model?.brand} />}
             disabled={locked || !settings.models.length} fallback="选择模型"
             choices={settings.models.map(item => ({
-              value: item.name, label: item.displayName ?? item.name, hint: item.windowTokens.toLocaleString() + ' tokens'
+              value: item.name, icon: <ModelIcon brand={item.brand} />, label: item.displayName ?? item.name, hint: item.windowTokens.toLocaleString() + ' tokens'
             }))} className={styles.model} onChange={settings.setModel} />
           <Picker<Effort> name="思考深度" value={settings.effort} icon={<Brain size={16} />}
             disabled={locked || !model || model.efforts.length < 2}

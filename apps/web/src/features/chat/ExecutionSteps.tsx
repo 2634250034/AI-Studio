@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Brain, Check, ChevronRight, Cpu, Plug, ShieldCheck, Sparkles, X } from 'lucide-react'
-import type { Trace } from '@studio/shared'
+import { ModelIcon } from '../../components/ModelIcon'
+import { modelBrand, type Trace } from '@studio/shared'
 import { api } from '../../api'
 import { toolNames, traceExecution, type Execution, type PendingReview } from './execution'
 import s from './steps.module.scss'
@@ -60,8 +61,9 @@ export function ExecutionSteps({ traceId, live }: { traceId?: string; live?: Exe
       info?.steps.length ? <ol>
         {info.steps.map((step, index) => {
           const Icon = icons[step.kind]
+          const brand = step.kind === 'model' ? modelBrand(step.text) : undefined
           return <li key={index} data-error={step.failed}>
-            <Icon size={14} /><span>{step.text}</span>
+            {brand ? <ModelIcon brand={brand} size={14} /> : <Icon size={14} />}<span>{step.text}</span>
             {step.detail && <span className={step.kind === 'summary' ? s.summary : s.detail}>{step.detail}</span>}
           </li>
         })}

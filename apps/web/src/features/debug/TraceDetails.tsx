@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Activity, ChevronRight, Cpu, Layers, Sparkles, Wrench } from 'lucide-react'
-import type { Span, SpanData, Trace } from '@studio/shared'
+import { ModelIcon } from '../../components/ModelIcon'
+import { modelBrand, type Span, type SpanData, type Trace } from '@studio/shared'
 import { cost, pretty, time, unavailable, type Inspection } from './inspect'
 import css from './panel.module.scss'
 
@@ -67,10 +68,11 @@ function Entry({ span, children }: { span: Span; children: ReactNode }) {
   const [label, Icon] = stages[span.kind]
   const name = span.kind === 'ToolCall' || span.kind === 'SkillActivation' ? span.data?.name
     : span.kind === 'LLMGeneration' ? span.data?.model : undefined
+  const brand = span.kind === 'LLMGeneration' && name ? modelBrand(name) : undefined
   const failed = span.status === 'failed' || span.status === 'cancelled'
   return <details className={css.entry} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>
-      <Icon className={css.icon} aria-hidden="true" />
+      {brand ? <ModelIcon brand={brand} size={16} /> : <Icon className={css.icon} aria-hidden="true" />}
       <span>{label}{name && <small>{name}</small>}
         {failed && <small className={css.warning}>{statuses[span.status]}</small>}
       </span>
