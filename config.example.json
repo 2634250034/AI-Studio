@@ -18,6 +18,7 @@
   "previewCommands": [],
   "modelOptions": [],
   "modelCenter": null,
+  "modelAuth": {},
   "reviewDefault": "auto",
   "quota": { "monthlyTokens": null, "provider": null },
   "context": {

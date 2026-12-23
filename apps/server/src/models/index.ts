@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { createProvider, createRedactor } from '@studio/ai-core'
 import { parseConfig, type RuntimeConfig } from '@studio/config'
 import { AccountInfo, Catalog, StudioError, type Bot, type ModelCenter, type ModelEntry, type Provider, type User } from '@studio/shared'
+import { createConnections, type PersonalModel } from '../connections'
+import { discover, discovery, endpoints } from './presets'
 import { modelNetwork } from './network'
 import { persistCenter } from './persist'
 
@@ -16,7 +18,7 @@ const update = Catalog.extend({
 
 function initial(config: RuntimeConfig): Center {
   return config.modelCenter ?? {
-    defaultModel: config.models.main,
+    defaultModel: config.models.main || null,
     providers: [],
     models: config.modelOptions.map(({ name, efforts, windowTokens }) => ({
       providerId: 'system', name, modelId: name, enabled: true, members: null, windowTokens,
@@ -33,34 +35,47 @@ interface Options {
 }
 
 export function createModelCenter({ config, root, preview, provider }: Options) {
+  const personal = createConnections(config, preview, root)
   let center = initial(config)
   let revision = randomUUID()
   let saving = false
-  let redactor = createRedactor(config)
+  let version = personal.version()
+  let redactor = createRedactor(config, personal.secrets())
+  function currentRedactor() {
+    if (version !== personal.version()) {
+      version = personal.version()
+      redactor = createRedactor(config, personal.secrets())
+    }
+    return redactor
+  }
   const active = new Set<{ scrub: typeof redactor.sanitize }>()
   const network = modelNetwork()
   // Keep old credentials masked while a stream started before a key rotation is still running.
   function sanitize<T>(value: T): T {
-    let result = redactor.sanitize(value)
+    let result = currentRedactor().sanitize(value)
     for (const item of active) if (item.scrub !== redactor.sanitize) result = item.scrub(result)
     return result
   }
   function stream() {
-    const item = { scrub: redactor.sanitize }
+    const item = { scrub: currentRedactor().sanitize }
     active.add(item)
     return { ...redactor.stream(), close: () => active.delete(item) }
   }
 
-  function visible(user: User) {
-    return center.models.filter(m => m.enabled && (user.admin || m.members === null || m.members.includes(user.id))
+  function visible(user: User): (ModelEntry | PersonalModel)[] {
+    const shared = center.models.filter(m => m.enabled && (user.admin || m.members === null || m.members.includes(user.id))
       && (m.providerId === 'system' || center.providers.some(p => p.id === m.providerId && p.enabled)))
+    return [...shared, ...personal.models(user.id)]
   }
 
   function workspace(user: User, models = visible(user)) {
-    const main = models.find(m => m.name === center.defaultModel) ?? models[0]
+    const active = personal.selected(user.id)
+    const main = active ? models.find(m => m.name === active)
+      : models.find(m => m.name === center.defaultModel) ?? models.find(m => !('source' in m))
     return {
       main: main?.name ?? '',
       modelOptions: models.map(m => ({
+        ...('source' in m ? { source: m.source, displayName: m.displayName } : {}),
         name: m.name, windowTokens: m.windowTokens, efforts: ['default' as const, ...m.efforts]
       }))
     }
@@ -71,7 +86,7 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
     if (!account && model.providerId !== 'system') throw new StudioError('INVALID_MODEL')
     const connection = account && !preview ? account : config
     const settings = {
-      ...config, API_URL: connection.API_URL, API_KEY: connection.API_KEY, protocol: connection.protocol,
+      ...config, personalOnly: false, API_URL: connection.API_URL, API_KEY: connection.API_KEY, protocol: connection.protocol,
       context: test ? { ...config.context, outputReserveTokens: 64 } : config.context,
       pricingUsdPerMillion: model.price ? { [model.modelId]: model.price } : {}
     }
@@ -84,6 +99,10 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
     const name = requested ?? (bot ? available.find(m => m.name === bot.defaultModel)?.name ?? available[0]?.name : main)
     const model = available.find(m => m.name === name)
     if (!model) throw new StudioError('INVALID_MODEL')
+    if ('source' in model) {
+      return { config: { ...config, modelOptions, models: { ...config.models, main: name, compressor: name } },
+        provider: personal.provider(user.id, model) }
+    }
     const run = connect(model)
     const account = center.providers.find(p => p.id === model.providerId)
     const selected = revision
@@ -104,16 +123,17 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
     return { config: runtime, provider: dispatch }
   }
 
-  function register(app: FastifyInstance, users: () => User[]) {
+  function register(app: FastifyInstance, users: () => User[], isCurrent: (req: FastifyRequest) => boolean) {
+    personal.register(app, isCurrent)
     app.addHook('onClose', async () => network.close())
     const admin = (req: FastifyRequest) => {
       if (!req.user.admin) throw new StudioError('FORBIDDEN')
     }
     function summary(): ModelCenter {
       return sanitize({
-        revision, preview, reserve: config.context.outputReserveTokens, systemProtocol: config.protocol,
+        revision, preview, systemDisabled: !!config.personalOnly, reserve: config.context.outputReserveTokens, systemProtocol: config.protocol,
         members: users().filter(user => !user.admin), defaultModel: center.defaultModel, models: center.models,
-        providers: center.providers.map(({ id, protocol, name, enabled }) => ({ id, protocol, name, enabled }))
+        providers: center.providers.map(({ id, protocol, name, enabled, preset }) => ({ id, protocol, name, enabled, preset }))
       })
     }
 
@@ -121,6 +141,19 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
       admin(req)
       return summary()
     })
+    app.post('/api/admin/models/discover', async req => {
+      admin(req)
+      const { preset, key, id } = discovery.parse(req.body)
+      if (preview) {
+        if (key) throw new StudioError('INVALID_INPUT')
+        return { models: ['Demo Pro', 'Demo Lite'] }
+      }
+      const previous = center.providers.find(p => p.id === id && p.preset === preset && p.API_URL === endpoints[preset])
+      const secret = key ?? previous?.API_KEY
+      if (!secret) throw new StudioError('KEY_REQUIRED')
+      return { models: sanitize(await discover(preset, secret, network.send)) }
+    })
+
     app.put('/api/admin/models', async req => {
       admin(req)
       const body = update.parse(req.body)
@@ -133,15 +166,23 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
           if (p.API_KEY || p.API_URL) throw new StudioError('INVALID_INPUT')
           return { ...p, API_KEY: 'demo-placeholder', API_URL: 'https://demo.invalid' }
         }
+        if (p.preset) {
+          if (p.API_URL || (!p.API_KEY && (prev?.preset !== p.preset || prev.API_URL !== endpoints[p.preset]))) {
+            throw new StudioError('KEY_REQUIRED')
+          }
+          return { ...p, protocol: p.preset === 'claude' ? 'anthropic' : 'openai',
+            API_URL: endpoints[p.preset], API_KEY: p.API_KEY ?? prev?.API_KEY }
+        }
         if (p.API_URL !== undefined && !p.API_KEY) throw new StudioError('KEY_REQUIRED')
         if (!prev && (!p.API_KEY || !p.API_URL)) throw new StudioError('KEY_REQUIRED')
         return { ...p, API_KEY: p.API_KEY ?? prev?.API_KEY, API_URL: p.API_URL ?? prev?.API_URL }
       })
+      if (body.models.some(m => m.name.startsWith('personal/'))) throw new StudioError('INVALID_CATALOG')
       let next: RuntimeConfig
       try {
         next = parseConfig({ ...config, modelCenter: { providers, models: body.models, defaultModel: body.defaultModel } })
       } catch { throw new StudioError('INVALID_CATALOG') }
-      const nextRedactor = createRedactor(next)
+      const nextRedactor = createRedactor(next, personal.secrets())
       const labels = [...providers.map(p => p.name), ...body.models.flatMap(m => [m.name, m.modelId])]
       if (labels.some(s => nextRedactor.sanitize(s) !== s || sanitize(s) !== s)) throw new StudioError('INVALID_CATALOG')
       saving = true

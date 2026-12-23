@@ -2,11 +2,13 @@ import type { RuntimeConfig } from '@studio/config'
 import { StudioError, type Provider } from '@studio/shared'
 import { anthropic } from './anthropic'
 import { openai } from './openai'
+import { responses } from './responses'
 import { generationSchema, measure } from './common'
 
-export function createProvider(config: RuntimeConfig, send: typeof fetch = fetch): Provider {
-  const generate = config.protocol === 'openai' ? openai : anthropic
+export function createProvider(config: RuntimeConfig, send: typeof fetch = fetch, mode?: 'responses' | 'google'): Provider {
+  const generate = mode === 'responses' ? responses : config.protocol === 'openai' ? openai : anthropic
   return async input => {
+    if (config.personalOnly) throw new StudioError('SYSTEM_MODEL_REQUIRED')
     const { signal, model, onRequest, onDelta } = input
     let startedAt = 0
     let ttftMs: number | null = null
@@ -26,7 +28,9 @@ export function createProvider(config: RuntimeConfig, send: typeof fetch = fetch
         const response = await send(request)
         if (!response.ok) {
           const transient = [408, 429, 500, 502, 503, 504].includes(response.status)
-          failure = new StudioError('PROVIDER_HTTP_ERROR', transient)
+          failure = mode && response.status === 429 ? new StudioError('ACCOUNT_LIMIT')
+            : mode && [401, 403].includes(response.status) ? new StudioError('ACCOUNT_EXPIRED')
+            : new StudioError('PROVIDER_HTTP_ERROR', transient)
         }
         return response
       } catch {

@@ -2,9 +2,11 @@ import { z } from 'zod'
 import type { User } from './collaboration'
 
 const label = z.string().trim().min(1).max(256).refine(s => !/[\u0000-\u001f]/.test(s))
+export const ApiPreset = z.enum(['openai', 'claude', 'gemini', 'deepseek'])
+export type ApiPreset = z.infer<typeof ApiPreset>
 const providerId = z.union([z.uuid(), z.literal('system')])
 export const AccountInfo = z.strictObject({
-  id: z.uuid(), name: label, protocol: z.enum(['openai', 'anthropic']), enabled: z.boolean()
+  preset: ApiPreset.optional(), id: z.uuid(), name: label, protocol: z.enum(['openai', 'anthropic']), enabled: z.boolean()
 })
 export const ModelEntry = z.strictObject({
   providerId, name: label, modelId: label, enabled: z.boolean(),
@@ -27,8 +29,26 @@ export type AccountInfo = z.infer<typeof AccountInfo>
 export type Catalog = z.infer<typeof Catalog>
 export interface ModelCenter extends Catalog {
   revision: string
+  systemDisabled?: boolean
   systemProtocol: AccountInfo['protocol']
   members: User[]
   reserve: number
   preview: boolean
+}
+
+export type LoginService = 'chatgpt' | 'google'
+export interface PersonalAccount {
+  id: string
+  service: LoginService
+  label: string
+  models: { name: string; modelId: string; label: string }[]
+  status: 'connected' | 'expired' | 'signedOut'
+  expiresAt: number | null
+}
+export interface Connections {
+  preview: boolean
+  chatgpt: boolean
+  google: boolean
+  selected: string | null
+  accounts: PersonalAccount[]
 }

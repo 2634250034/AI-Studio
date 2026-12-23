@@ -7,7 +7,7 @@ import { authorization, exchange, providers, type Provider } from './oauth'
 import { verifyPassword } from './password'
 
 declare module 'fastify' {
-  interface FastifyRequest { user: User }
+  interface FastifyRequest { user: User; sessionRevision?: string }
 }
 
 const sessionTTL = 8 * 3600
@@ -114,6 +114,7 @@ export function registerAuth(
     const session = current(req)
     if (!session) return reply.code(401).send({ code: 'AUTH_REQUIRED' })
     req.user = session.user
+    req.sessionRevision = session.revision
   })
 
   app.get('/api/auth/session', async req => {

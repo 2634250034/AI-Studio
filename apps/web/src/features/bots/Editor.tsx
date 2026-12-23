@@ -36,6 +36,7 @@ export function BotEditor({ bot, directory, projects, info }: Options) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const admin = directory.canManage
+  const display = (name: string) => info.modelOptions.find(m => m.name === name)?.displayName ?? name
   const models = info.modelOptions.map(m => m.name)
   const skills = info.skills.map(skill => skill.name)
   const missingModels = draft.models.filter(name => !models.includes(name))
@@ -113,12 +114,12 @@ export function BotEditor({ bot, directory, projects, info }: Options) {
         <p>成员只能使用自己和 Bot 同时获授权的模型。默认模型不可用时，将使用双方均可用的首个模型。</p>
         <label>默认模型<select value={draft.defaultModel} onChange={e => change({ defaultModel: e.target.value })}>
           {!draft.models.length && <option value="">请先分配模型</option>}
-          {draft.models.map(name => <option key={name}>{name}</option>)}
+          {draft.models.map(name => <option key={name} value={name}>{display(name)}</option>)}
         </select></label>
         <div className={s.options}>
           {(admin ? [...models, ...missingModels] : draft.models).map(name =>
             <label key={name}><input type="checkbox" checked={draft.models.includes(name)} onChange={() => chooseModel(name)} />
-              {name}{missingModels.includes(name) && '（不可用）'}</label>)}
+              {display(name)}{missingModels.includes(name) && '（不可用）'}</label>)}
         </div>
         {admin && <Link to="/admin/models">打开模型中心</Link>}
       </>}

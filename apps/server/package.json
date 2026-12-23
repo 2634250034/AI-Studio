@@ -12,6 +12,7 @@
     "@studio/shared": "workspace:*",
     "fastify": "^5.6.0",
     "ipaddr.js": "2.5.0",
+    "jose": "6.3.1",
     "undici": "^7.30.5",
     "zod": "^4.2.1"
   }

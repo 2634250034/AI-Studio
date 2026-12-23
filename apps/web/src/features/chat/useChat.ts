@@ -10,6 +10,9 @@ import { advance, type Execution } from './execution'
 import { loadHistory, type Turn } from './history'
 
 const messages: Record<string, string> = {
+  ACCOUNT_EXPIRED: '个人授权已失效，请在授权中心重新登录。',
+  ACCOUNT_LIMIT: '当前账号额度或速率达到限制，请检查用量后重试。',
+  LOGIN_NOT_CONFIGURED: '该授权方式尚未配置，请检查授权中心。',
   BOT_UNAVAILABLE: 'Bot 已停用、授权已变化或不可用，请刷新后重试。',
   INVALID_MODEL: '该模型已不可用，请刷新后重新选择。',
   INVALID_EFFORT: '模型不支持当前思考深度，请选择默认。',

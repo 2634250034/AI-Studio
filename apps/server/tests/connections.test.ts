@@ -1,0 +1,266 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { SignJWT, generateKeyPair } from 'jose'
+import { parseConfig, loader } from '@studio/config'
+import type { Connections, WorkspaceInfo } from '@studio/shared'
+import { createServer } from '../src'
+import { hashPassword } from '../src/auth/password'
+import { setupStudio } from '../src/models/setup'
+import { createVault } from '../src/connections/vault'
+import { begin } from '../src/connections/oauth'
+
+const keys = vi.hoisted(() => ({ publicKey: undefined as CryptoKey | undefined }))
+vi.mock('jose', async load => {
+  const original = await load<typeof import('jose')>()
+  return { ...original, createRemoteJWKSet: () => async () => keys.publicKey }
+})
+const password = 'test-only-passphrase'
+const origin = 'http://127.0.0.1:8787'
+const headers = { host: '127.0.0.1:8787', origin }
+const client = 'issued-client'
+const credentials = { protocol: 'openai', API_URL: 'https://test.invalid', API_KEY: 'mock-credential', models: { main: 'base' } }
+let privateKey: CryptoKey
+let passwordHash: string
+beforeAll(async () => {
+  passwordHash = await hashPassword(password)
+  const pair = await generateKeyPair('RS256')
+  privateKey = pair.privateKey
+  keys.publicKey = pair.publicKey
+})
+afterEach(() => vi.unstubAllGlobals())
+
+async function idToken(nonce: string, google: boolean) {
+  return new SignJWT({ nonce, email: 'example@example.invalid' }).setProtectedHeader({ alg: 'RS256' })
+    .setIssuer(google ? 'https://accounts.google.com' : 'https://auth.openai.com').setSubject('sample')
+    .setAudience(client).setIssuedAt().setExpirationTime('1h').sign(privateKey)
+}
+
+async function setup() {
+  const root = await mkdtemp(join(tmpdir(), 'studio-personal-'))
+  const config = parseConfig({
+    trace: { enabled: true, logLevel: 'silent' }, personalOnly: true, auth: { publicOrigin: origin, admin: { username: 'test', passwordHash } },
+    modelAuth: { google: { clientId: client, clientSecret: 'client-secret', projectId: 'demo-project' } }
+  })
+  const app = createServer({ config, database: ':memory:', configRoot: root })
+  const auth = await app.inject({ method: 'POST', url: '/api/auth/admin', headers, payload: { username: 'test', password } })
+  const cookie = String(auth.headers['set-cookie']).split(';')[0]
+  const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', route: string, payload?: object) =>
+    app.inject({ method, url: '/api/' + route, headers: { ...headers, cookie }, payload })
+  const start = async (service = 'chatgpt', id?: string) => {
+    const response = await call('POST', 'connections/start', { service, id })
+    return new URL(response.json().url)
+  }
+  const finish = (url: URL, service = 'chatgpt', issued = client) => call('GET', 'connections/' + service +
+    '/callback?code=sample&state=' + url.searchParams.get('state') + (issued ? '&client_id=' + issued : ''))
+  const close = async () => { await app.close(); await rm(root, { recursive: true, force: true }) }
+  return { config, root, call, start, finish, close }
+}
+
+it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat, and clears tokens on disconnect', async service => {
+  const { call, root, start, finish, close } = await setup()
+  try {
+    const google = service === 'google'
+    const url = await start(service)
+    expect(url.searchParams.get('client_id')).toBe(google ? client : 'dynamic_agent_client')
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256')
+    expect(url.searchParams.get('redirect_uri')).toBe(origin + '/api/connections/' + service + '/callback')
+    const signed = await idToken(url.searchParams.get('nonce')!, google)
+    const token = 'secret-user-token'
+    const calls: Request[] = []
+    const scope = url.searchParams.get('scope')
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init)
+      calls.push(req)
+      if (req.url.endsWith('/revoke')) return new Response('')
+      if (req.url.endsWith('/token')) return Response.json({
+        token_type: 'Bearer', scope, access_token: token, refresh_token: 'mock-refresh', id_token: signed, expires_in: 3600
+      })
+      if (req.url.includes('/models')) return Response.json({ models: google ? [
+        { name: 'models/gemini-test', supportedGenerationMethods: ['generateContent'] }, { name: 'models/other' }
+      ] : [{ visibility: 'list', slug: 'gpt-test', display_name: 'Test' }, { visibility: 'hide', slug: 'hidden' }] })
+      const events = google ? [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }] : [
+        { type: 'response.output_text.delta', delta: 'ok' },
+        { type: 'response.completed', response: { output: [], usage: { input_tokens: 2, output_tokens: 1 } } }
+      ]
+      return new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('') + 'data: [DONE]\n\n',
+        { headers: { 'Content-Type': 'text/event-stream' } })
+    })
+    const blocked = await call('POST', 'meetings', { title: 'private', rawMinutes: 'sample' })
+    expect(blocked.json().code).toBe('SYSTEM_MODEL_REQUIRED')
+    expect((await call('GET', 'meetings')).json().items).toHaveLength(0)
+    const redirect = await finish(url, service, google ? '' : client)
+    expect(redirect.headers.location).toBe('/connections?result=' + (google ? 'connected' : 'welcome'))
+    expect((await finish(url, service)).headers.location).toBe('/connections?result=invalid')
+    const stored = (await call('GET', 'connections')).json<Connections>()
+    const account = stored.accounts[0]
+    expect(account.models).toHaveLength(1)
+    const name = account.models[0].name
+    expect((await call('PUT', 'connections/selection', { name })).statusCode).toBe(200)
+    const workspace = await call('GET', 'workspace')
+    expect(workspace.json<WorkspaceInfo>().main).toBe(name)
+    const { conversationId } = (await call('POST', 'conversations', { mode: 'workflow', role: 'ui' })).json()
+    const reply = await call('POST', 'chat', { conversationId, text: 'sample' })
+    expect(reply.body).toContain('trace.end')
+    const traceId = JSON.parse(reply.body.split('data: ')[1].split('\n')[0]).traceId
+    const trace = await call('GET', 'traces/' + traceId)
+    expect(calls).toHaveLength(3)
+    expect(calls[2].headers.get('authorization')).toBe('Bearer ' + token)
+    if (google) expect(calls[2].headers.get('x-goog-user-project')).toBe('demo-project')
+    else {
+      expect(calls[2].url).toBe('https://api.openai.com/v1/responses')
+      const body = await calls[2].json()
+      expect(body).toMatchObject({ store: false, stream: true, model: 'gpt-test', instructions: expect.any(String) })
+      expect(body).not.toHaveProperty('max_output_tokens')
+    }
+    for (const secret of [signed, token, 'client-secret', 'mock-refresh']) {
+      expect(JSON.stringify(stored) + workspace.body + reply.body + trace.body).not.toContain(secret)
+    }
+    const file = join(root, 'data', '.model-accounts.json')
+    expect((await stat(file)).mode & 0o777).toBe(0o600)
+    expect(createVault(root).find('admin', account.id).grant?.access).toBe(token)
+    expect((await call('DELETE', 'connections/' + account.id)).json()).toEqual({ revoked: true })
+    expect(await readFile(file, 'utf8')).not.toContain(token)
+    expect((await call('POST', 'chat', { conversationId, text: 'test', model: name })).statusCode).toBe(400)
+    expect((await start(service, account.id)).searchParams.get('client_id')).toBe(client)
+  } finally { await close() }
+})
+
+it('rejects invalid state, cancelled consent, missing plan scope, and a token with a different nonce', async () => {
+  const { call, start, finish, close } = await setup()
+  try {
+    const signed = await idToken('different', false)
+    const exchange = vi.fn(async () => Response.json({
+      token_type: 'Bearer', scope: 'openid profile email', access_token: 'secret', id_token: signed,
+      refresh_token: 'renewable', expires_in: 3600
+    }))
+    vi.stubGlobal('fetch', exchange)
+    const first = await start()
+    const cancel = await call('GET', 'connections/chatgpt/callback?error=access_denied&state=' + first.searchParams.get('state'))
+    expect(cancel.headers.location).toBe('/connections?result=cancelled')
+    expect((await finish(first)).headers.location).toBe('/connections?result=invalid')
+    expect(exchange).not.toHaveBeenCalled()
+    expect((await finish(await start())).headers.location).toBe('/connections?result=scope')
+    const next = await start()
+    exchange.mockResolvedValueOnce(Response.json({
+      token_type: 'Bearer', scope: next.searchParams.get('scope'), access_token: 'secret', id_token: signed,
+      refresh_token: 'renewable', expires_in: 3600
+    }))
+    expect((await finish(next)).headers.location).toBe('/connections?result=failed')
+    expect((await call('GET', 'connections')).json().accounts).toEqual([])
+  } finally { await close() }
+})
+
+it('separates simulated accounts by signed-in user and never opens a live login from the demo', async () => {
+  const app = createServer({ config: parseConfig(credentials), database: ':memory:', preview: true })
+  try {
+    async function session(as: string) {
+      const login = await app.inject({ method: 'POST', url: '/api/auth/preview', headers, payload: { as } })
+      const cookie = String(login.headers['set-cookie']).split(';')[0]
+      return (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) =>
+        app.inject({ method, url: '/api/' + url, payload, headers: { ...headers, cookie } })
+    }
+    const alice = await session('admin')
+    const bob = await session('member')
+    expect((await alice('POST', 'connections/start', { service: 'chatgpt' })).statusCode).toBe(400)
+    await alice('POST', 'connections/simulate', { service: 'chatgpt' })
+    const account = (await alice('GET', 'connections')).json<Connections>().accounts[0]
+    const name = account.models[0].name
+    expect((await bob('GET', 'connections')).json().accounts).toEqual([])
+    expect((await bob('GET', 'workspace')).body).not.toContain(name)
+    expect((await bob('PUT', 'connections/selection', { name })).statusCode).toBe(400)
+    expect((await bob('DELETE', 'connections/' + account.id)).statusCode).toBe(404)
+  } finally { await app.close() }
+})
+
+it('supports local onboarding without any system API key and refuses remote ChatGPT registration', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'personal-onboarding-'))
+  try {
+    const answers = ['', 'operator', password, password]
+    expect(await setupStudio(root, async () => answers.shift()!, true)).toBe(true)
+    const cfg = await loader.load(root)
+    expect(cfg.personalOnly).toBe(true)
+    expect(cfg.API_KEY).toBe('')
+    expect(() => begin({ ...cfg, auth: { ...cfg.auth!, publicOrigin: 'https://example.invalid' } },
+      'chatgpt', 'urn:uuid:example')).toThrow('LOGIN_NOT_CONFIGURED')
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('rotates a private refresh token once for concurrent requests, never on the shared transport', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'model-renew-'))
+  const vault = createVault(root)
+  const id = crypto.randomUUID()
+  const config = parseConfig({ ...credentials, auth: { publicOrigin: origin, admin: { username: 'test', passwordHash } } })
+  vault.replace({
+    id, owner: 'admin', service: 'chatgpt', client, subject: 'same-user', email: '', expired: false,
+    models: [{ slug: 'my-model', label: 'Sample' }], grant: {
+      access: 'expired-access', refresh: 'old-session', expires: 1, scopes: ['chatgpt.tokens.use.direct', 'resource.invoke'], idToken: 'mock-id'
+    }
+  })
+  const { createConnections } = await import('../src/connections')
+  const personal = createConnections(config, false, root)
+  const dispatch = personal.provider('admin', personal.models('admin')[0])
+  const sent: Request[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, options: RequestInit) => {
+    const req = new Request(input, options)
+    sent.push(req)
+    if (req.url.endsWith('/token')) return Response.json({
+      access_token: 'renewed-access', refresh_token: 'rotated-session', expires_in: 3600, token_type: 'Bearer'
+    })
+    return new Response('data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}}\n\n',
+      { headers: { 'Content-Type': 'text/event-stream' } })
+  })
+  const run = () => dispatch({
+    model: 'my-model', signal: AbortSignal.timeout(4000), onDelta: () => {}, onRequest: async () => {},
+    layers: ['role', { skills: [], tools: [] }, { profile: null, skills: [] }, {
+      snapshot: null, roleAnchor: null, messages: [{ role: 'user', id: 'u', text: 'hello' }]
+    }]
+  })
+  try {
+    await Promise.all([run(), run()])
+    expect(sent.filter(r => r.url.endsWith('/token'))).toHaveLength(1)
+    expect(sent.filter(r => r.headers.get('authorization') === 'Bearer renewed-access')).toHaveLength(2)
+    expect(createVault(root).find('admin', id).grant?.refresh).toBe('rotated-session')
+    expect(personal.models('other')).toEqual([])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('uses pinned vendor origins for preset discovery, keeps key-only configuration, and prevents endpoint substitution', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'studio-vendor-'))
+  await setupStudio(root, (() => {
+    const answers = ['', 'test', password, password]
+    return async () => answers.shift()!
+  })(), true)
+  const app = createServer({ config: await loader.load(root), database: ':memory:', configRoot: root })
+  const auth = await app.inject({ method: 'POST', url: '/api/auth/admin', headers, payload: { username: 'test', password } })
+  const cookie = String(auth.headers['set-cookie']).split(';')[0]
+  const send = (url: string, method: 'GET' | 'POST' | 'PUT', payload?: object) =>
+    app.inject({ url: '/api/admin/models' + url, method, payload, headers: { ...headers, cookie } })
+  const calls: Request[] = []
+  const key = 'secret-only-for-preset'
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    calls.push(new Request(input, init))
+    return Response.json({ data: [{ id: 'gemini-model' }] })
+  })
+  try {
+    for (const preset of ['claude', 'gemini', 'deepseek', 'openai']) {
+      const res = await send('/discover', 'POST', { preset, key })
+      expect(res.json().models).toEqual(['gemini-model'])
+      expect(res.body).not.toContain(key)
+    }
+    expect(calls.map(r => new URL(r.url).hostname)).toEqual([
+      'api.anthropic.com', 'generativelanguage.googleapis.com', 'api.deepseek.com', 'api.openai.com'
+    ])
+    expect(calls[0].headers.get('x-api-key')).toBe(key)
+    const center = (await send('', 'GET')).json()
+    const account = { id: crypto.randomUUID(), name: 'Demo', protocol: 'openai', preset: 'deepseek', enabled: true, API_KEY: key }
+    const payload = { revision: center.revision, defaultModel: null, models: [], providers: [account] }
+    const bad = await send('', 'PUT', { ...payload, providers: [{ ...account, API_URL: 'https://wrong.invalid' }] })
+    expect(bad.statusCode).toBe(400)
+    const ok = await send('', 'PUT', payload)
+    expect(ok.statusCode).toBe(200)
+    expect(ok.body).not.toContain(key)
+    expect((await loader.load(root)).modelCenter?.providers[0].API_URL).toBe('https://api.deepseek.com')
+  } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
+})

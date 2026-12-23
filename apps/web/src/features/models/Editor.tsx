@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { AccountInfo, ModelEntry, type ModelCenter } from '@studio/shared'
+import { api } from '../../api'
+import { Presets, presets, type Choice } from './Presets'
 import s from './models.module.scss'
 
 export type AccountDraft = AccountInfo & { API_KEY?: string; API_URL?: string }
@@ -9,16 +11,42 @@ interface FormProps {
   pending: boolean
 }
 
-export function AccountForm({ data, entry, save, pending, error }: FormProps & {
+export function AccountForm({ data, entry, save, pending, error, initial }: FormProps & {
+  initial?: Choice
   entry?: AccountInfo
-  save(account: AccountDraft): void
+  save(account: AccountDraft, model?: ModelEntry): void
 }) {
+  const [choice, setChoice] = useState<Choice | undefined>(entry ? entry.preset ?? 'custom' : initial)
+  const [models, setModels] = useState<string[]>([])
+  const [modelId, setModelId] = useState('')
+  const [fetching, setFetching] = useState(false)
+  const keyInput = useRef<HTMLInputElement>(null)
+  const preset = choice && choice !== 'custom' ? choice : undefined
+  const vendor = preset && presets[preset]
   const [invalid, setInvalid] = useState('')
+  async function discover() {
+    if (!preset || fetching) return
+    const key = keyInput.current?.value.trim()
+    if (!key && !entry && !data.preview) return setInvalid('请先填写 API Key。')
+    setInvalid('')
+    setFetching(true)
+    try {
+      const result = await api<{ models: string[] }>('/api/admin/models/discover', {
+        method: 'POST', body: { preset, key: key || undefined, id: entry?.id }
+      })
+      setModels(result.models)
+      if (!result.models.includes(modelId) && result.models.length) setModelId(result.models[0])
+      if (!result.models.length) setInvalid('未发现可用模型，请手动输入模型 ID。')
+    } catch { setInvalid('模型列表读取失败，请检查密钥或手动填写模型 ID。') }
+    finally { setFetching(false) }
+  }
+  if (!choice) return <Presets choose={setChoice} />
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const account = AccountInfo.safeParse({
-      id: entry?.id ?? crypto.randomUUID(), name: fields.get('name'), protocol: fields.get('protocol'),
+      id: entry?.id ?? crypto.randomUUID(), name: fields.get('name'), preset,
+      protocol: preset ? (preset === 'claude' ? 'anthropic' : 'openai') : fields.get('protocol'),
       enabled: fields.has('enabled')
     })
     if (!account.success) return setInvalid('请填写名称和协议。')
@@ -32,23 +60,49 @@ export function AccountForm({ data, entry, save, pending, error }: FormProps & {
     if (url) draft.API_URL = url
     if (key) draft.API_KEY = key
     setInvalid('')
-    save(draft)
+    const modelId = String(fields.get('modelId') ?? '').trim()
+    if (!modelId) return save(draft)
+    const name = draft.name + ' · ' + modelId
+    if (name.length > 256 || data.models.some(m => m.name === name)) return setInvalid('请检查模型 ID 长度或重复名称。')
+    save(draft, {
+      name, modelId, providerId: draft.id, windowTokens: Math.max(32768, data.reserve + 1),
+      enabled: true, efforts: [], members: []
+    })
   }
   return <form onSubmit={submit} className={s.form} autoComplete="off">
-    <label>供应商或账号名称<input required maxLength={64} name="name" placeholder="例如 研发团队" defaultValue={entry?.name} /></label>
-    <label>请求协议<select name="protocol" defaultValue={entry?.protocol ?? 'openai'}>
+    <div className={s.toolbar}><strong>{vendor?.name ?? '自定义配置'}</strong>
+      {!entry && <button type="button" disabled={fetching} onClick={() => {
+        setModels([]); setModelId(''); setChoice(undefined); setInvalid('')
+      }}>更换预设</button>}
+    </div>
+    <label>供应商或账号名称<input required maxLength={64} name="name" placeholder="例如 研发团队" defaultValue={entry?.name ?? vendor?.name} /></label>
+    {!preset && <label>请求协议<select name="protocol" defaultValue={entry?.protocol ?? 'openai'}>
       <option value="openai">OpenAI 兼容</option>
       <option value="anthropic">Anthropic</option>
-    </select></label>
+    </select></label>}
     {data.preview ? <p>演示连接只使用本机模拟服务，无需输入真实地址和密钥。</p> : <>
-      <label>请求地址<input name="url" type="url" required={!entry} maxLength={1024}
-        placeholder={entry ? '已配置，留空保留原地址' : 'HTTPS 服务根地址或 API 基础路径'} /></label>
-      <label>API Key<input name="secret" type="password" autoComplete="new-password" minLength={8}
+      {!preset && <label>请求地址<input name="url" type="url" required={!entry} maxLength={1024}
+        placeholder={entry ? '已配置，留空保留原地址' : 'HTTPS 服务根地址或 API 基础路径'} /></label>}
+      <label>API Key<input name="secret" ref={keyInput} type="password" autoComplete="new-password" minLength={8}
         maxLength={4096} required={!entry} placeholder={entry ? '已配置，留空保留原密钥' : '输入服务商提供的密钥'} /></label>
-      <p>仅支持公网 HTTPS 域名。地址和密钥保存到服务端配置，保存后不可查看。更换地址时需重新输入密钥。</p>
+      {vendor ? <p>使用官方地址，按 API 计费。<a target="_blank" rel="noreferrer" href={vendor.key}>获取 API Key</a></p>
+        : <p>仅支持公网 HTTPS 域名。更换地址时需重新输入密钥。</p>}
+    </>}
+    {!entry && <>
+      <label>首个模型 ID（可选）{models.length
+        ? <select name="modelId" value={modelId} onChange={e => setModelId(e.target.value)}>
+            <option value="">稍后添加</option>
+            {models.map(name => <option key={name}>{name}</option>)}
+          </select>
+        : <input name="modelId" maxLength={180} value={modelId} onChange={e => setModelId(e.target.value)}
+            placeholder="可稍后在模型管理中添加" />}</label>
+      {preset && <button className={s.secondary} type="button" disabled={fetching} onClick={discover}>
+        {fetching ? '正在获取…' : '获取可用模型'}</button>}
+      {!!models.length && <button type="button" onClick={() => setModels([])}>手动填写模型 ID</button>}
+      <p>首个模型默认仅管理员可用，其他成员需在模型管理中分配。</p>
     </>}
     <label className={s.check}><input type="checkbox" name="enabled" defaultChecked={entry?.enabled ?? true} />启用此连接</label>
-    <Submit error={invalid || error} pending={pending} />
+    <Submit error={invalid || error} pending={pending || fetching} />
   </form>
 }
 
@@ -64,6 +118,23 @@ export function ModelForm({ data, entry, providerId, save, pending, error }: For
   providerId: string
   save(model: ModelEntry): void
 }) {
+  const [account, setAccount] = useState(entry?.providerId ?? providerId)
+  const [available, setAvailable] = useState<string[]>([])
+  const [fetching, setFetching] = useState(false)
+  const source = data.providers.find(item => item.id === account)
+  async function loadModels() {
+    if (!source?.preset) return
+    setFetching(true)
+    setInvalid('')
+    try {
+      const result = await api<{ models: string[] }>('/api/admin/models/discover', {
+        method: 'POST', body: { id: account, preset: source.preset }
+      })
+      setAvailable(result.models)
+      if (!result.models.length) setInvalid('未发现模型，请手动填写。')
+    } catch { setInvalid('无法读取模型列表，可手动填写模型 ID。') }
+    finally { setFetching(false) }
+  }
   const [access, setAccess] = useState(entry?.members === null ? 'all' : entry?.members.length ? 'selected' : 'admin')
   const [invalid, setInvalid] = useState('')
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -84,14 +155,25 @@ export function ModelForm({ data, entry, providerId, save, pending, error }: For
     save(model.data)
   }
   return <form className={s.form} onSubmit={submit}>
-    <label>供应商<select name="providerId" defaultValue={entry?.providerId ?? providerId}>
-      <option value="system">系统连接</option>
+    <label>供应商<select name="providerId" value={account} disabled={fetching} onChange={event => {
+      setAccount(event.target.value)
+      setAvailable([])
+    }}>
+      {!data.systemDisabled && <option value="system">系统连接</option>}
       {data.providers.map(p => <option key={p.id} value={p.id}>{p.name}{!p.enabled && '（已停用）'}</option>)}
     </select></label>
     <div className={s.pair}>
       <label>显示名称<input name="name" required maxLength={256} defaultValue={entry?.name} placeholder="对话选择器中的名称" /></label>
-      <label>模型 ID<input name="modelId" required maxLength={256} defaultValue={entry?.modelId} placeholder="服务商的模型标识" /></label>
+      <label>模型 ID{available.length
+        ? <select name="modelId" required defaultValue={entry?.modelId ?? ''}>
+            <option value="">请选择模型</option>
+            {available.map(id => <option key={id}>{id}</option>)}
+          </select>
+        : <input name="modelId" required maxLength={256} defaultValue={entry?.modelId} placeholder="服务商的模型标识" />}</label>
     </div>
+    {source?.preset && <button type="button" className={s.secondary} disabled={fetching}
+      onClick={() => available.length ? setAvailable([]) : loadModels()}>
+      {fetching ? '读取中…' : available.length ? '手动填写模型 ID' : '获取可用模型'}</button>}
     <label>上下文窗口（Token）<input name="window" type="number" min={data.reserve + 1} max={100_000_000} required
       defaultValue={entry?.windowTokens ?? Math.max(32768, data.reserve + 1)} /></label>
     <fieldset><legend>可选思考深度</legend>
@@ -114,6 +196,6 @@ export function ModelForm({ data, entry, providerId, save, pending, error }: For
         <label key={key}>{title}<input type="number" min={0} step="any" key={key} name={key} defaultValue={entry?.price?.[key]} /></label>)}</div>
     </details>
     <label className={s.check}><input name="enabled" type="checkbox" defaultChecked={entry?.enabled ?? true} />启用模型</label>
-    <Submit error={invalid || error} pending={pending} />
+    <Submit error={invalid || error} pending={pending || fetching} />
   </form>
 }

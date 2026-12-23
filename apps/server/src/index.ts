@@ -99,6 +99,8 @@ export function createServer({ config, database, configRoot, provider, tools = [
     if (err instanceof ZodError) return reply.code(400).send({ code: 'INVALID_INPUT' })
     if (err instanceof StudioError) {
       const statuses: Record<string, number> = {
+        ACCOUNT_EXPIRED: 403, LOGIN_NOT_CONFIGURED: 400, ACCOUNT_LIMIT: 429, ACCOUNT_STORE_FAILED: 500,
+        SYSTEM_MODEL_REQUIRED: 400, MODEL_LIST_FAILED: 502,
         INVALID_BRANCH: 400, GIT_INIT_FAILED: 500,
         BOT_UNAVAILABLE: 403, TOOL_FORBIDDEN: 403,
         INVALID_INPUT: 400, INVALID_CATALOG: 400, INVALID_MEMBER: 400, KEY_REQUIRED: 400, TEST_BUSY: 429,
@@ -141,8 +143,8 @@ export function createServer({ config, database, configRoot, provider, tools = [
     root: localRoot ?? join(dirname(database), 'repositories'),
     scope: req => scope(req).workspace, sanitize, preview
   })
-  registerMeetingRoutes(app, scope, sanitize)
-  models.register(app, () => store.collaboration.users())
+  registerMeetingRoutes(app, scope, sanitize, config.personalOnly)
+  models.register(app, () => store.collaboration.users(), isCurrentSession)
   const quota = createQuotaReader(store, config.quota)
   app.get('/api/quota', async req => {
     if (!req.user.admin) throw new StudioError('FORBIDDEN')
