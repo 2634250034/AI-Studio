@@ -2,9 +2,9 @@
   display: grid; gap: 2px; min-width: 0;
   > button, .row { display: flex; align-items: center; gap: 11px; width: 100%; min-width: 0 }
   > button {
-    min-height: 36px; padding: 6px 12px; border-radius: 11px; text-align: left; font-weight: 500;
+    min-height: 36px; padding: 6px 12px; border-radius: 99px; text-align: left; font-weight: 500;
     &:hover { background: var(--hover) }
-    > span:not(.row) { margin-left: auto; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums }
+    > span:not(.row, [data-dock-label]) { margin-left: auto; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums }
   }
   svg { width: 17px; height: 17px }
   .row svg:last-child { width: 14px; margin-left: auto; color: var(--faint) }

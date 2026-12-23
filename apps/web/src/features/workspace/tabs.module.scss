@@ -1,3 +1,5 @@
+@use '../../styles/glass';
+
 .tabs {
   border-radius: 99px;
   display: flex;
@@ -22,13 +24,13 @@
     text-decoration: none;
     transition: background-color .18s, color .18s;
     &:hover { background: var(--hover); color: var(--ink) }
-    &[aria-current] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 5px var(--glow), 0 0 0 1px var(--edge); svg { color: var(--blue) } }
+    &[aria-current] { @include glass.selection; svg { color: var(--blue) } }
   }
 }
 @container (max-width: 910px) {
   .tabs a { padding: 0 11px; svg { display: none } }
 }
 @container (max-width: 700px) {
-  .tabs { order: 5; width: 100%; a { flex: 1; padding-inline: 6px } }
+  .tabs { width: 100%; a { flex: 1; padding-inline: 6px } }
 }
 @media (pointer: coarse) { .tabs a { min-height: 40px } }

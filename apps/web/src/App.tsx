@@ -6,6 +6,7 @@ import { CalendarDays, Folder, Gauge, LayoutDashboard, LogOut, MessagesSquare, M
 import { Glass, GlassSystemProvider } from 'open-glass-ui'
 import { Account } from './account'
 import { AuthGate } from './features/auth'
+import { useDockMotion } from './components/useDockMotion'
 import { ProjectHistory } from './components/ProjectHistory'
 import { api } from './api'
 import { useWorkspace } from './workspace'
@@ -44,6 +45,8 @@ interface NavProps {
 
 function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
   const { user, logout } = useContext(Account)!
+  const rail = useDockMotion(folded)
+  const library = useWorkspace(state => state.library)
   const show = useWorkspace(state => state.setLibrary)
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -55,21 +58,21 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
   const actions = [
     ['新对话', SquarePen, '/'], ['驾驶舱', LayoutDashboard, '/cockpit'], ['会议', CalendarDays, '/meetings']
   ] as const
-  return <Glass as="nav" material="regular" className={styles.rail} aria-label="工作区" data-folded={folded}>
+  return <Glass ref={rail} as="nav" material="regular" className={styles.rail} aria-label="工作区" data-folded={folded}>
     <header><img src="/orb.svg" alt="" width="30" height="30" />{!folded && 'AI Studio'}
       <button onClick={collapse} aria-label={folded ? '展开导航' : '收起导航'}
         title={folded ? '展开导航' : '收起导航'} className={styles.icon}>
         {folded ? <PanelLeftOpen size={18} /> : <PanelLeft size={17} />}
       </button>
     </header>
-    {actions.map(([label, Icon, path]) => <button key={path} aria-label={label} title={label}
-      aria-current={(path === '/' ? pathname === path : pathname.startsWith(path)) ? 'page' : undefined}
-      onClick={() => go(path)}><Icon size={18} />{!folded && label}</button>)}
+    {actions.map(([label, Icon, path]) => <button data-dock key={path} aria-label={label} title={label}
+      aria-current={(path === '/' ? pathname === path || pathname.startsWith('/workspace/') : pathname.startsWith(path)) ? 'page' : undefined}
+      onClick={() => go(path)}><Icon size={18} />{!folded && <span data-dock-label>{label}</span>}</button>)}
     {folded ? <>
-      <button title="Skills" aria-label="Skills" onClick={() => show('skills')}><Sparkles size={18} /></button>
-      <button title="本地项目" aria-label="本地项目" onClick={() => go('/projects')}><Folder size={18} /></button>
-      {user.admin && <button title="剩余额度" aria-label="剩余额度" onClick={() => show('quota')}><Gauge size={18} /></button>}
-      <button title="展开项目对话" aria-label="展开项目对话" onClick={collapse}><MessagesSquare size={18} /></button>
+      <button data-dock aria-pressed={library === 'skills'} title="Skills" aria-label="Skills" onClick={() => show('skills')}><Sparkles size={18} /></button>
+      <button data-dock aria-current={pathname === '/projects' ? 'page' : undefined} title="本地项目" aria-label="本地项目" onClick={() => go('/projects')}><Folder size={18} /></button>
+      {user.admin && <button data-dock aria-pressed={library === 'quota'} title="剩余额度" aria-label="剩余额度" onClick={() => show('quota')}><Gauge size={18} /></button>}
+      <button data-dock title="展开项目对话" aria-label="展开项目对话" onClick={collapse}><MessagesSquare size={18} /></button>
     </> : <>
       <Resources dismiss={dismiss} />
       <ProjectHistory go={go} />
@@ -153,43 +156,46 @@ function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: Theme): 
   const inspector = <Suspense fallback={<div className={styles.loading}>加载详情…</div>}>
     <DebugPanel traceId={traceId} onClose={() => { closeDebug(); debug.current?.focus() }} />
   </Suspense>
+  const bar = <header className={styles.bar}>
+    {narrow && <button ref={menu} className={styles.icon} aria-label="展开导航" onClick={() => {
+      setNavOpen(true)
+      closeDebug()
+    }}><PanelLeft size={18} /></button>}
+    <Glass className={styles.title} material="regular"><h1 title={title}>{title}</h1></Glass>
+    {health.data?.preview && <span className={styles.preview}>离线演示</span>}
+    <ThemePicker theme={theme} setTheme={setTheme} />
+    {isMeeting && <button className={styles.debug} ref={debug} aria-pressed={debugOpen}
+      onClick={toggleDebug} aria-label="Debug 运行详情"><PanelRight size={17} /><span>Debug</span></button>}
+  </header>
   return <div className={styles.shell}>
       {!narrow && sidebar}
-      <Glass role="main" material="frosted" className={styles.main}>
-        <header className={styles.bar}>
-          {narrow && <button ref={menu} className={styles.icon} aria-label="展开导航" onClick={() => {
-            setNavOpen(true)
-            closeDebug()
-          }}><PanelLeft size={18} /></button>}
-          {workspace && <WorkspaceTabs />}
-          <Glass className={styles.title} material="regular"><h1 title={title}>{title}</h1></Glass>
-          {health.data?.preview && <span className={styles.preview}>离线演示</span>}
-          <ThemePicker theme={theme} setTheme={setTheme} />
-          {isMeeting && <button className={styles.debug} ref={debug} aria-pressed={debugOpen}
-            onClick={toggleDebug} aria-label="Debug 运行详情"><PanelRight size={17} /><span>Debug</span></button>}
-        </header>
-        {health.isError && <div className={styles.offline} role="alert">本地服务未连接
-          <button onClick={async () => {
-            const result = await health.refetch()
-            if (result.isSuccess) void client.invalidateQueries({ queryKey: ['conversations'] })
-          }}>重新连接</button></div>}
-        <div className={styles.body}>
-          <Suspense fallback={<div className={styles.loading}>加载中…</div>}>
-            <Routes>
-              <Route path="/" element={<Chat />} />
-              <Route path="/chat/:id/:tab?" element={<Chat />} />
-              <Route path="/workspace/:tab" element={<Chat />} />
-              <Route path="/projects" element={<ProjectsPage />} />
-              <Route path="/cockpit" element={<Cockpit />} />
-              <Route path="/cockpit/:id" element={<Cockpit />} />
-              <Route path="/meetings" element={<Meetings />} />
-              <Route path="/meetings/new" element={<Meetings />} />
-              <Route path="/meetings/:id" element={<Meetings />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </Suspense>
-        </div>
-      </Glass>
+      <div className={styles.column}>
+        {workspace && bar}
+        <Glass role="main" material="frosted" className={styles.main}>
+          {workspace ? <div className={styles.tabsRow}><WorkspaceTabs /></div> : bar}
+          {health.isError && <div className={styles.offline} role="alert">本地服务未连接
+            <button onClick={async () => {
+              const result = await health.refetch()
+              if (result.isSuccess) void client.invalidateQueries({ queryKey: ['conversations'] })
+            }}>重新连接</button></div>}
+          <div className={styles.body}>
+            <Suspense fallback={<div className={styles.loading}>加载中…</div>}>
+              <Routes>
+                <Route path="/" element={<Chat />} />
+                <Route path="/chat/:id/:tab?" element={<Chat />} />
+                <Route path="/workspace/:tab" element={<Chat />} />
+                <Route path="/projects" element={<ProjectsPage />} />
+                <Route path="/cockpit" element={<Cockpit />} />
+                <Route path="/cockpit/:id" element={<Cockpit />} />
+                <Route path="/meetings" element={<Meetings />} />
+                <Route path="/meetings/new" element={<Meetings />} />
+                <Route path="/meetings/:id" element={<Meetings />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </div>
+        </Glass>
+      </div>
       {!narrow && debugOpen && <Glass as="aside" material="regular" className={styles.inspector} aria-label="运行详情">{inspector}</Glass>}
       {narrow && <Dialog.Root open={navOpen || debugOpen} onOpenChange={open => {
         if (!open) { setNavOpen(false); closeDebug() }

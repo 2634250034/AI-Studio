@@ -41,13 +41,18 @@ export function Resources({ dismiss }: { dismiss(): void }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const show = useWorkspace(state => state.setLibrary)
+  const library = useWorkspace(state => state.library)
   const failed = isError ? '读取失败' : '…'
   return <div className={s.links}>
-    <button onClick={() => { dismiss(); show('skills') }}><Sparkles />Skills
+    <button data-dock aria-pressed={library === 'skills'} onClick={() => { dismiss(); show('skills') }}>
+      <Sparkles /><span data-dock-label>Skills</span>
       <span>{info ? info.skills.length + (info.meetingSkills?.length ?? 0) : '—'}</span></button>
-    <button aria-current={pathname === '/projects' ? 'page' : undefined} onClick={() => { dismiss(); navigate('/projects') }}><Folder />本地项目<span>{projects?.length ?? '—'}</span></button>
-    {admin && <button className={s.credit} onClick={() => { dismiss(); show('quota') }}>
-      <span className={s.row}><Gauge />剩余额度<ChevronRight /></span>
+    <button data-dock aria-current={pathname === '/projects' ? 'page' : undefined}
+      onClick={() => { dismiss(); navigate('/projects') }}>
+      <Folder /><span data-dock-label>本地项目</span><span>{projects?.length ?? '—'}</span>
+    </button>
+    {admin && <button className={s.credit} aria-pressed={library === 'quota'} onClick={() => { dismiss(); show('quota') }}>
+      <span className={s.row} data-dock><Gauge /><span data-dock-label>剩余额度</span><ChevronRight /></span>
       <span className={s.quotaRow}>服务商余额<b>{quota ? providerAmount(quota) : failed}</b></span>
       <span className={s.quotaRow}>本月 Token<b>{quota ? localAmount(quota) : failed}</b></span>
       {quota?.local.budget && <progress aria-label="本月剩余 Token" value={quota.local.remaining ?? 0} max={quota.local.budget} />}
