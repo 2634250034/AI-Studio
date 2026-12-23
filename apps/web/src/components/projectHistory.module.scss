@@ -29,29 +29,38 @@
   p, .retry { font-size: 12px; padding: 8px; color: var(--faint) }
   .retry { color: var(--blue) }
 }
-.folder {
-  font-weight: 500;
-  color: var(--ink);
-  span {
+[data-history-dock] {
+  --dock: 0;
+  --spread: 0px;
+  > span {
+    flex: 1;
+    min-width: 0;
+    margin-inline-end: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    flex: 1;
+    pointer-events: none;
+    transform-origin: left center;
+    transform: translate(calc(6px * var(--dock)), var(--spread)) scale(calc(1 + .075 * var(--dock)));
+  }
+}
+.folder {
+  font-weight: 500;
+  color: var(--ink);
+  .icon {
+    pointer-events: none;
+    transform: translate(calc(1px * var(--dock)), var(--spread)) scale(calc(1 + .42 * var(--dock)));
   }
   small { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums }
   .chevron { color: var(--faint); transition: transform .18s ease }
   &[aria-expanded=true] .chevron { transform: rotate(90deg) }
-  &[aria-expanded=true] svg:nth-of-type(2) { color: var(--blue) }
+  &[aria-expanded=true] .icon { color: var(--blue) }
 }
 .children {
   border-left: 1px solid var(--edge);
   margin: 2px 0 6px 15px;
   padding: 0 3px 0 9px;
   .item {
-    display: block;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
     padding-inline: 12px;
     border-radius: 99px;
     background: color-mix(in srgb, var(--tile) 44%, transparent);

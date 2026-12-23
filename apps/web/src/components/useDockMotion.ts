@@ -21,28 +21,45 @@ export function useDockMotion(folded: boolean) {
       if (!media.matches || !nav) return
       const { gsap } = await import('gsap')
       if (current !== version) return
-      const items = Array.from(nav.querySelectorAll<HTMLElement>('[data-dock]'))
       const cursor = { y: 0, amount: 0 }
-      let centres: number[] = []
+      const centres = new Map<HTMLElement, number>()
+      let inside = false
+      function clear(item: HTMLElement) {
+        item.style.removeProperty('--dock')
+        item.style.removeProperty('--spread')
+      }
+      // Read stationary button bounds, including rows added by expansion or pagination.
+      const measure = () => {
+        const list = nav.querySelector('[data-dock-list]')?.getBoundingClientRect()
+        const previous = new Set(centres.keys())
+        centres.clear()
+        nav.querySelectorAll<HTMLElement>('[data-dock], [data-history-dock]').forEach(item => {
+          const box = item.getBoundingClientRect()
+          if (!box.height) return
+          if (list && item.hasAttribute('data-history-dock') && (box.bottom <= list.top || box.top >= list.bottom)) return
+          centres.set(item, box.top + box.height / 2)
+          previous.delete(item)
+        })
+        previous.forEach(clear)
+      }
       function draw() {
-        items.forEach((item, i) => {
-          const distance = centres[i] - cursor.y
+        centres.forEach((centre, item) => {
+          const distance = centre - cursor.y
           const strength = cursor.amount * dockWeight(distance)
+          if (!strength) {
+            if (item.style.getPropertyValue('--dock')) clear(item)
+            return
+          }
           item.style.setProperty('--dock', String(strength))
           item.style.setProperty('--spread', (distance * strength * (folded ? 0.23 : 0.1)) + 'px')
         })
       }
       const follow = gsap.quickTo(cursor, 'y', { duration: 0.13, ease: 'power2.out', onUpdate: draw })
       const amplify = gsap.quickTo(cursor, 'amount', { duration: 0.22, ease: 'power2.out', onUpdate: draw })
-      let inside = false
       function move(event: PointerEvent) {
         if (event.pointerType !== 'mouse') return
-        // Measure the untransformed hit targets so magnification never moves the hover centre.
-        centres = items.map(item => {
-          const box = item.getBoundingClientRect()
-          return box.top + box.height / 2
-        })
         if (!inside) {
+          measure()
           inside = true
           follow(event.clientY, event.clientY)
           amplify(1)
@@ -53,22 +70,29 @@ export function useDockMotion(folded: boolean) {
         inside = false
         amplify(0)
       }
+      function refresh() {
+        if (!inside) return
+        measure()
+        draw()
+      }
+      const changes = new MutationObserver(refresh)
+      changes.observe(nav, { childList: true, subtree: true })
       nav.addEventListener('pointermove', move)
       nav.addEventListener('pointerleave', reset)
       nav.addEventListener('pointercancel', reset)
-      nav.addEventListener('scroll', reset)
+      nav.addEventListener('scroll', refresh, true)
+      window.addEventListener('resize', refresh)
       window.addEventListener('blur', reset)
       dispose = () => {
         nav.removeEventListener('pointermove', move)
         nav.removeEventListener('pointerleave', reset)
         nav.removeEventListener('pointercancel', reset)
-        nav.removeEventListener('scroll', reset)
+        changes.disconnect()
+        nav.removeEventListener('scroll', refresh, true)
+        window.removeEventListener('resize', refresh)
         window.removeEventListener('blur', reset)
         gsap.killTweensOf(cursor)
-        items.forEach(item => {
-          item.style.removeProperty('--dock')
-          item.style.removeProperty('--spread')
-        })
+        centres.forEach((_, item) => clear(item))
       }
     }
 
