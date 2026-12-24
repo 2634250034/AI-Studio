@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Check, ChevronRight, Sparkles, Store, X } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { Role } from '@studio/shared'
 import { api, ApiError } from '../../api'
 import type { useChat } from './useChat'
@@ -25,7 +26,6 @@ export function SkillBar({ chat }: { chat: ReturnType<typeof useChat> }) {
     onSuccess: () => { setInstallOpen(false); void client.invalidateQueries({ queryKey: ['skills-catalog'] }) }
   })
   const items = catalog.data ?? []
-  if (!items.length && !catalog.isPending) return null
   return <>
     <div className={s.skillBar} aria-label="可用 Skills">
       <div className={s.skillScroller}>
@@ -33,7 +33,7 @@ export function SkillBar({ chat }: { chat: ReturnType<typeof useChat> }) {
           onClick={() => { chat.settings.setSkill(item.name); setSelected(item) }} title={item.when}>
           <Sparkles size={15} /><span>{item.name}</span>{settings.skill === item.name && <Check size={14} />}
         </button>)}
-        <button className={s.skillStore} onClick={() => setSelected(items[0] ?? null)}><Store size={15} />技能商店<ChevronRight size={14} /></button>
+        <Link className={s.skillStore} to="/skills"><Store size={15} />技能商店<ChevronRight size={14} /></Link>
       </div>
     </div>
     <Dialog.Root open={!!selected} onOpenChange={open => { if (!open) { setSelected(null); setInstallOpen(false) } }}>
