@@ -3,7 +3,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { z } from 'zod'
 import type { RuntimeConfig } from '@studio/config'
 import { StudioError, type LoginService } from '@studio/shared'
-import type { Grant, Registration } from './vault'
+import { personalEffort, type Grant, type Registration } from './vault'
 
 export const resource = 'https://api.openai.com/v1'
 export const geminiRoot = 'https://generativelanguage.googleapis.com/v1beta'
@@ -135,6 +135,7 @@ export async function revoke(account: Registration) {
 }
 
 const slug = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
+const reasoningLevel = z.object({ effort: personalEffort })
 export async function listPersonal(config: RuntimeConfig, account: Registration): Promise<Registration['models']> {
   const { service, grant } = account
   if (!grant) throw new StudioError('ACCOUNT_EXPIRED')
@@ -154,6 +155,12 @@ export async function listPersonal(config: RuntimeConfig, account: Registration)
     if (service === 'chatgpt' ? m.visibility !== 'list' : !id.startsWith('gemini-') ||
       !Array.isArray(m.supportedGenerationMethods) || !m.supportedGenerationMethods.includes('generateContent')) return []
     const label = service === 'chatgpt' ? m.display_name : m.displayName
-    return [{ slug: id, label: typeof label === 'string' ? label.slice(0, 160) : id }]
+    const levels = service === 'chatgpt' && Array.isArray(m.supported_reasoning_levels)
+      ? m.supported_reasoning_levels : []
+    const efforts = [...new Set(levels.flatMap(level => {
+      const parsed = reasoningLevel.safeParse(level)
+      return parsed.success ? [parsed.data.effort] : []
+    }))]
+    return [{ slug: id, label: typeof label === 'string' ? label.slice(0, 160) : id, efforts }]
   }).slice(0, 100)
 }

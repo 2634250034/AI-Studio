@@ -5,13 +5,16 @@ import { StudioError } from '@studio/shared'
 import { z } from 'zod'
 
 const text = z.string().min(1)
+export const personalEffort = z.enum(['low', 'medium', 'high'])
 const grant = z.object({
   access: text, refresh: text, idToken: text, expires: z.number(), scopes: z.array(text)
 })
 const registration = z.object({
   id: z.uuid(), owner: text, service: z.enum(['chatgpt', 'google']), client: text, subject: text,
   email: z.string(), grant: grant.nullable(), expired: z.boolean(),
-  models: z.array(z.object({ slug: text.max(128), label: text.max(160) }))
+  models: z.array(z.object({
+    slug: text.max(128), label: text.max(160), efforts: z.array(personalEffort).optional()
+  }))
 })
 const schema = z.object({
   host: z.string().regex(/^urn:uuid:/), accounts: z.array(registration), selected: z.record(z.string(), text)

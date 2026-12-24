@@ -79,7 +79,10 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
       })
       if (req.url.includes('/models')) return Response.json({ models: google ? [
         { name: 'models/gemini-test', supportedGenerationMethods: ['generateContent'] }, { name: 'models/other' }
-      ] : [{ visibility: 'list', slug: 'gpt-test', display_name: 'Test' }, { visibility: 'hide', slug: 'hidden' }] })
+      ] : [{
+        visibility: 'list', slug: 'gpt-test', display_name: 'Test',
+        supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'high' }, { effort: 'unknown' }]
+      }, { visibility: 'hide', slug: 'hidden' }] })
       const events = google ? [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }] : [
         { type: 'response.output_text.delta', delta: 'ok' },
         { type: 'response.completed', response: { output: [], usage: { input_tokens: 2, output_tokens: 1 } } }
@@ -101,8 +104,9 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
     const workspace = await call('GET', 'workspace')
     expect(workspace.json<WorkspaceInfo>().main).toBe(name)
     expect(workspace.json<WorkspaceInfo>().modelOptions[0].brand).toBe(google ? 'gemini' : 'openai')
+    expect(workspace.json<WorkspaceInfo>().modelOptions[0].efforts).toEqual(google ? ['default'] : ['default', 'low', 'high'])
     const { conversationId } = (await call('POST', 'conversations', { mode: 'workflow', role: 'ui' })).json()
-    const reply = await call('POST', 'chat', { conversationId, text: 'sample' })
+    const reply = await call('POST', 'chat', { conversationId, text: 'sample', effort: google ? 'default' : 'high' })
     expect(reply.body).toContain('trace.end')
     const traceId = JSON.parse(reply.body.split('data: ')[1].split('\n')[0]).traceId
     const trace = await call('GET', 'traces/' + traceId)
@@ -113,6 +117,7 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
       expect(calls[2].url).toBe('https://api.openai.com/v1/responses')
       const body = await calls[2].json()
       expect(body).toMatchObject({ store: false, stream: true, model: 'gpt-test', instructions: expect.any(String) })
+      expect(body.reasoning).toEqual({ effort: 'high' })
       expect(body).not.toHaveProperty('max_output_tokens')
     }
     for (const secret of [signed, token, 'client-secret', 'mock-refresh']) {
