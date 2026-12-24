@@ -59,7 +59,7 @@ async function setup() {
 }
 
 it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat, and clears tokens on disconnect', async service => {
-  const { call, root, start, finish, close } = await setup()
+  const { config, call, root, start, finish, close } = await setup()
   try {
     const google = service === 'google'
     const url = await start(service)
@@ -80,7 +80,7 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
       if (req.url.includes('/models')) return Response.json({ models: google ? [
         { name: 'models/gemini-test', supportedGenerationMethods: ['generateContent'] }, { name: 'models/other' }
       ] : [{
-        visibility: 'list', slug: 'gpt-test', display_name: 'Test',
+        visibility: 'list', slug: 'gpt-test', display_name: 'Test', context_window: 272000, max_context_window: 872000,
         supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'high' }, { effort: 'unknown' }]
       }, { visibility: 'hide', slug: 'hidden' }] })
       const events = google ? [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }] : [
@@ -105,9 +105,15 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
     expect(workspace.json<WorkspaceInfo>().main).toBe(name)
     expect(workspace.json<WorkspaceInfo>().modelOptions[0].brand).toBe(google ? 'gemini' : 'openai')
     expect(workspace.json<WorkspaceInfo>().modelOptions[0].efforts).toEqual(google ? ['default'] : ['default', 'low', 'high'])
+    const windowTokens = google ? 16384 : 272000
+    const inputBudget = windowTokens - config.context.outputReserveTokens
+    expect(workspace.json<WorkspaceInfo>().modelOptions[0]).toMatchObject({
+      windowTokens, inputBudget, compressionAt: Math.floor(inputBudget * config.context.compressionThresholdRatio)
+    })
     const { conversationId } = (await call('POST', 'conversations', { mode: 'workflow', role: 'ui' })).json()
     const reply = await call('POST', 'chat', { conversationId, text: 'sample', effort: google ? 'default' : 'high' })
     expect(reply.body).toContain('trace.end')
+    expect(reply.body).toContain('"limit":' + windowTokens)
     const traceId = JSON.parse(reply.body.split('data: ')[1].split('\n')[0]).traceId
     const trace = await call('GET', 'traces/' + traceId)
     expect(calls).toHaveLength(3)

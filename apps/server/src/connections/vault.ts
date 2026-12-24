@@ -13,7 +13,8 @@ const registration = z.object({
   id: z.uuid(), owner: text, service: z.enum(['chatgpt', 'google']), client: text, subject: text,
   email: z.string(), grant: grant.nullable(), expired: z.boolean(),
   models: z.array(z.object({
-    slug: text.max(128), label: text.max(160), efforts: z.array(personalEffort).optional()
+    slug: text.max(128), label: text.max(160), efforts: z.array(personalEffort).optional(),
+    windowTokens: z.int().positive().optional()
   }))
 })
 const schema = z.object({

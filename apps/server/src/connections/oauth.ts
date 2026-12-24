@@ -136,6 +136,7 @@ export async function revoke(account: Registration) {
 
 const slug = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
 const reasoningLevel = z.object({ effort: personalEffort })
+const contextWindow = z.int().positive()
 export async function listPersonal(config: RuntimeConfig, account: Registration): Promise<Registration['models']> {
   const { service, grant } = account
   if (!grant) throw new StudioError('ACCOUNT_EXPIRED')
@@ -161,6 +162,10 @@ export async function listPersonal(config: RuntimeConfig, account: Registration)
       const parsed = reasoningLevel.safeParse(level)
       return parsed.success ? [parsed.data.effort] : []
     }))]
-    return [{ slug: id, label: typeof label === 'string' ? label.slice(0, 160) : id, efforts }]
+    const window = contextWindow.safeParse(service === 'chatgpt' ? m.context_window : undefined)
+    return [{
+      slug: id, label: typeof label === 'string' ? label.slice(0, 160) : id, efforts,
+      ...(window.success ? { windowTokens: window.data } : {})
+    }]
   }).slice(0, 100)
 }

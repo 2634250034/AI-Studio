@@ -44,7 +44,9 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
   function models(owner: string): PersonalModel[] {
     return accounts(owner).filter(a => a.grant && allowed(a.service)).flatMap(a => a.models.map(m => ({
       providerId: a.id, name: modelName(a.id, m.slug), modelId: m.slug, enabled: true, members: [owner],
-      windowTokens: config.context.windowTokens, efforts: m.efforts ?? [], source: a.service,
+      windowTokens: m.windowTokens && m.windowTokens > config.context.outputReserveTokens
+        ? m.windowTokens : config.context.windowTokens,
+      efforts: m.efforts ?? [], source: a.service,
       displayName: m.label + ' · ' + (a.service === 'chatgpt' ? 'ChatGPT' : 'Gemini') + ' ' + a.id.slice(0, 6)
     })))
   }
