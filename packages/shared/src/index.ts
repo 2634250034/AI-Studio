@@ -23,6 +23,7 @@ export interface WorkspaceInfo {
     brand?: import('./models').ApiPreset
     source?: import('./models').LoginService
     displayName?: string
+    label?: string
     efforts: Effort[]
     windowTokens: number
     maxInputTokens?: number

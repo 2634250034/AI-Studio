@@ -7,6 +7,11 @@
   padding: 0 clamp(15px, 4vw, 55px) max(20px, env(safe-area-inset-bottom));
 }
 
+.welcome, .list, .composer textarea {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none }
+}
+
 
 .welcome {
   isolation: isolate;

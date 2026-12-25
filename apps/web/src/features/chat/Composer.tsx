@@ -92,7 +92,7 @@ export function Composer({ chat, home, field }: Props) {
           <Picker name="模型" value={model?.name ?? ''} icon={<ModelIcon brand={model?.brand} />}
             disabled={locked || !settings.models.length} fallback="选择模型"
             choices={settings.models.map(item => ({
-              value: item.name, icon: <ModelIcon brand={item.brand} />, label: item.displayName ?? item.name, hint: item.windowTokens.toLocaleString() + ' tokens'
+              value: item.name, icon: <ModelIcon brand={item.brand} />, label: item.label ?? item.displayName ?? item.name, hint: item.windowTokens.toLocaleString() + ' tokens'
             }))} className={styles.model} onChange={settings.setModel} />
           <Picker<Effort> name="思考深度" value={settings.effort} icon={<Brain size={16} />}
             disabled={locked || !model || model.efforts.length < 2}

@@ -78,7 +78,7 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
         const brand = 'source' in m ? (m.source === 'chatgpt' ? 'openai' as const : 'gemini' as const)
           : center.providers.find(p => p.id === m.providerId)?.preset ?? modelBrand(m.modelId)
         return {
-          ...('source' in m ? { source: m.source, displayName: m.displayName } : {}),
+          ...('source' in m ? { source: m.source, displayName: m.displayName, label: m.label } : {}),
           ...(brand && { brand }),
           name: m.name, windowTokens: m.windowTokens, maxInputTokens: m.maxInputTokens,
           ...contextBudget(config.context, m), efforts: ['default' as const, ...m.efforts]

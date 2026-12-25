@@ -27,6 +27,7 @@ function summary(a: Registration): PersonalAccount {
 
 export interface PersonalModel extends ModelEntry {
   source: LoginService
+  label: string
   displayName: string
 }
 
@@ -46,7 +47,7 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
       providerId: a.id, name: modelName(a.id, m.slug), modelId: m.slug, enabled: true, members: [owner],
       windowTokens: m.windowTokens && m.windowTokens > config.context.outputReserveTokens
         ? m.windowTokens : config.context.windowTokens,
-      efforts: m.efforts ?? [], source: a.service,
+      efforts: m.efforts ?? [], source: a.service, label: m.label,
       displayName: m.label + ' · ' + (a.service === 'chatgpt' ? 'ChatGPT' : 'Gemini') + ' ' + a.id.slice(0, 6)
     })))
   }
