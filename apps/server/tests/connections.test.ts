@@ -79,7 +79,7 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
         token_type: 'Bearer', scope, access_token: token, refresh_token: 'mock-refresh', id_token: signed, expires_in: 3600
       })
       if (new URL(req.url).pathname.endsWith('/models')) return Response.json({ models: google ? [
-        { name: 'models/gemini-test', supportedGenerationMethods: ['generateContent'] }, { name: 'models/other' }
+        { name: 'models/gemini-4-helium', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }
       ] : [{
         visibility: 'list', slug: 'gpt-test', display_name: 'Test', context_window: 272000, max_context_window: 872000,
         supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'high' }, { effort: 'unknown' }]
@@ -122,7 +122,7 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
     if (google) {
       expect(calls[2].headers.get('x-goog-user-project')).toBe('demo-project')
       expect(calls[2].headers.has('x-goog-api-key')).toBe(false)
-      expect(calls[2].url).toContain('/v1beta/models/gemini-test:streamGenerateContent')
+      expect(calls[2].url).toContain('/v1beta/models/gemini-4-helium:streamGenerateContent')
       expect(trace.body).toContain('systemInstruction')
     } else {
       expect(calls[2].url).toBe('https://api.openai.com/v1/responses')
@@ -290,7 +290,7 @@ it.each(['google', 'chatgpt'] as const)('recovers %s legacy flags and retries on
   const scopes = new URL(begin(config, service, 'host').url).searchParams.get('scope')!.split(' ')
   createVault(root).replace({
     id, owner: 'admin', service, client, subject: 'subject', email: '', expired: true,
-    models: [{ slug: 'my-model', label: 'Sample' }], grant: {
+    models: [{ slug: service === 'google' ? 'gemini-4-helium' : 'my-model', label: 'Sample' }], grant: {
       access: 'old', refresh: 'keep-me', idToken: 'mock-id', scopes, expires: Date.now() + 3600000
     }
   })
@@ -362,7 +362,7 @@ it('retries catalog failures without discarding a working Google login or a cach
       }
       const status = statuses.shift()
       if (status !== 200) return Response.json({}, { status })
-      return Response.json({ models: [{ name: 'models/gemini-test', supportedGenerationMethods: ['generateContent'] }] })
+      return Response.json({ models: [{ name: 'models/gemini-4-helium', supportedGenerationMethods: ['generateContent'] }] })
     })
     await finish(url, 'google', '')
     const account = async () => (await call('GET', 'connections')).json<Connections>().accounts[0]

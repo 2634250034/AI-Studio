@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { RuntimeConfig } from '@studio/config'
 import { createProvider } from '@studio/ai-core'
 import { IdParam, StudioError, type Connections, type LoginService, type ModelEntry, type PersonalAccount, type Provider } from '@studio/shared'
-import { begin, exchange, geminiRoot, hasGoogleModelScopes, listPersonal, renew, resource, revoke, serviceInput, type Attempt } from './oauth'
+import { begin, exchange, geminiRoot, googleChatModels, hasGoogleModelScopes, isGoogleChatModel, listPersonal, renew, resource, revoke, serviceInput, type Attempt } from './oauth'
 import { createVault, type Registration } from './vault'
 
 const callback = z.object({
@@ -17,13 +17,18 @@ const modelName = (id: string, slug: string) => 'personal/' + id + '/' + slug
 const needsConsent = (account: Registration) => account.service === 'google' &&
   !!account.grant && !hasGoogleModelScopes(account.grant.scopes)
 
+function visibleModels(account: Registration, preview: boolean) {
+  if (preview || account.service !== 'google') return account.models
+  return googleChatModels.flatMap(id => account.models.filter(model => model.slug === id))
+}
+
 function summary(a: Registration, preview: boolean): PersonalAccount {
   const short = a.id.slice(0, 6)
   const label = (a.service === 'chatgpt' ? 'ChatGPT' : 'Gemini') + ' · ' + (a.email || '个人账号') + ' · ' + short
   return {
     id: a.id, service: a.service, label, expiresAt: a.grant?.expires ?? null,
     status: !a.grant ? 'signedOut' : a.invalidGrant || (!preview && needsConsent(a)) ? 'expired' : 'connected',
-    models: a.grant ? a.models.map(m => ({ name: modelName(a.id, m.slug), modelId: m.slug, label: m.label })) : []
+    models: a.grant ? visibleModels(a, preview).map(m => ({ name: modelName(a.id, m.slug), modelId: m.slug, label: m.label })) : []
   }
 }
 
@@ -42,10 +47,18 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
   const google = !!root && !!config.modelAuth?.google
   const allowed = (service: LoginService) => preview || (service === 'chatgpt' ? chatgpt : google)
   const accounts = (owner: string) => vault.read().accounts.filter(a => a.owner === owner)
-  const selected = (owner: string) => vault.read().selected[owner] ?? null
+  function selected(owner: string) {
+    const saved = vault.read().selected[owner]
+    if (!saved || preview) return saved ?? null
+    const [, id, slug] = saved.split('/')
+    const account = accounts(owner).find(a => a.id === id)
+    if (account?.service !== 'google' || isGoogleChatModel(slug)) return saved
+    const replacement = visibleModels(account, preview)[0]
+    return replacement ? modelName(account.id, replacement.slug) : null
+  }
 
   function models(owner: string): PersonalModel[] {
-    return accounts(owner).filter(a => a.grant && (preview || !needsConsent(a)) && allowed(a.service)).flatMap(a => a.models.map(m => ({
+    return accounts(owner).filter(a => a.grant && (preview || !needsConsent(a)) && allowed(a.service)).flatMap(a => visibleModels(a, preview).map(m => ({
       providerId: a.id, name: modelName(a.id, m.slug), modelId: m.slug, enabled: true, members: [owner],
       windowTokens: m.windowTokens && m.windowTokens > config.context.outputReserveTokens
         ? m.windowTokens : config.context.windowTokens,
@@ -124,7 +137,7 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
   function provider(owner: string, model: PersonalModel): Provider {
     return input => authorized(owner, model.providerId, async (account, retry) => {
       input.signal.throwIfAborted()
-      if (!account.models.some(m => m.slug === model.modelId)) throw new StudioError('INVALID_MODEL')
+      if (!visibleModels(account, preview).some(m => m.slug === model.modelId)) throw new StudioError('INVALID_MODEL')
       if (preview) return createProvider(config)({ ...input, model: model.modelId })
       const googleAccount = account.service === 'google'
       const settings: RuntimeConfig = {

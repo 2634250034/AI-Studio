@@ -7,6 +7,8 @@ import { personalEffort, type Grant, type Registration } from './vault'
 
 export const resource = 'https://api.openai.com/v1'
 export const geminiRoot = 'https://generativelanguage.googleapis.com/v1beta'
+export const googleChatModels = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-4-neon'] as const
+export const isGoogleChatModel = (id: string) => googleChatModels.some(model => model === id)
 const cloudScope = 'https://www.googleapis.com/auth/cloud-platform'
 const geminiScope = 'https://www.googleapis.com/auth/generative-language.retriever'
 const googleModelScopes = [cloudScope, geminiScope]
@@ -170,8 +172,7 @@ export async function listPersonal(config: RuntimeConfig, account: Registration)
   return models.flatMap(m => {
     const id = service === 'chatgpt' ? m.slug : String(m.name).replace(/^models\//, '')
     if (!slug.safeParse(id).success || typeof id !== 'string') return []
-    if (service === 'chatgpt' ? m.visibility !== 'list' : !id.startsWith('gemini-') ||
-      /-(tts|image|transcribe|computer-use|nano-banana)(-|$)/i.test(id) ||
+    if (service === 'chatgpt' ? m.visibility !== 'list' : !isGoogleChatModel(id) ||
       !Array.isArray(m.supportedGenerationMethods) || !m.supportedGenerationMethods.includes('generateContent')) return []
     const label = service === 'chatgpt' ? m.display_name : m.displayName
     const levels = service === 'chatgpt' && Array.isArray(m.supported_reasoning_levels)
