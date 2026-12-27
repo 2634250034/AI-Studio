@@ -85,6 +85,13 @@
       "when": 1798016169038,
       "tag": "0011_trusted_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798366298555,
+      "tag": "0012_project_execution",
+      "breakpoints": true
     }
   ]
 }

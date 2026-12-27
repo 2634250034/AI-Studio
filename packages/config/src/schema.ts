@@ -90,6 +90,13 @@ const schema = z.strictObject({
     maxInputTokens: positive.optional(),
     efforts: z.array(z.enum(['default', 'low', 'medium', 'high'])).default([])
   })).default([]),
+  terminal: z.strictObject({
+    enabled: z.boolean().default(true),
+    timeoutMs: positive.max(600000).default(90000),
+    backgroundMs: positive.max(86400000).default(3600000),
+    maxOutputChars: positive.max(100000).default(12000),
+    maxProcesses: positive.max(16).default(4)
+  }).prefault({}),
   projectReviewDefault: z.enum(['manual', 'readonly', 'auto']).default('manual'),
   checkCommands: z.array(z.strictObject({
     projectId: z.uuid(), name, command: value.refine(path => isAbsolute(path) && !path.includes('\0')),

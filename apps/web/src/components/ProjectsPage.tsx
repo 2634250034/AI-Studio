@@ -1,9 +1,11 @@
 import { useContext, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowUpRight, Check, Folder, MessageCircle, Plus, Search, X } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
+import { executionLabels, executionMode, type ReviewMode } from '@studio/shared'
+import { GlassSelect } from './GlassSelect'
 import type { Project, ProjectProgress } from '@studio/shared'
 import { Account } from '../account'
 import { ProjectImport } from '../features/repositories'
@@ -12,6 +14,21 @@ import { useWorkspace } from '../workspace'
 import { matchesProject } from './projectSearch'
 import { statusNames } from '../features/cockpit/status'
 import s from './library.module.scss'
+
+function Permission({ project }: { project: Project }) {
+  const client = useQueryClient()
+  const update = useMutation({
+    mutationFn: (mode: ReviewMode) => api('/api/projects/' + project.id + '/execution', { method: 'PUT', body: { mode } }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['projects'] })
+  })
+  return <div style={{ margin: '0 18px 12px' }}>
+    <GlassSelect label={project.name + '开发权限'} placeholder="沿用原有权限" value={project.executionMode ?? ''}
+      options={executionMode.options.map(value => ({ value, label: executionLabels[value],
+        hint: value === 'auto' ? '模型和 Bot 可自动改删文件、执行命令' : undefined }))}
+      disabled={update.isPending} onChange={value => update.mutate(executionMode.parse(value))} />
+    {update.isError && <small role="alert">权限更新失败，请重试</small>}
+  </div>
+}
 
 export function ProjectsPage() {
   const { data, refetch, isError } = useQuery({
@@ -66,6 +83,7 @@ export function ProjectsPage() {
           </span>
           <progress aria-label={item.name + '任务完成情况'} max={item.total || 1} value={item.done} />
         </button>
+        {admin && !preview && <Permission project={item} />}
         <Link to={'/cockpit/' + item.id}>项目详情<ArrowUpRight size={14} /></Link>
       </Glass>)}
     </div>

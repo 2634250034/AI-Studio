@@ -141,3 +141,9 @@
     span:last-child { color: var(--danger); }
   }
 }
+.steps li.command > button { display: grid; place-items: center; color: var(--blue); cursor: pointer; padding: 0 }
+.output {
+  grid-column: 1 / -1; min-width: 0; color: var(--sub); font-size: 12px;
+  pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 }
+  button { color: var(--blue); cursor: pointer }
+}

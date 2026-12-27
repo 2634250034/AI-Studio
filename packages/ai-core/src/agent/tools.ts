@@ -26,6 +26,7 @@ export function createToolset(tools: Tool[]) {
     }
     const started = Date.now()
     const span = await tracer.startSpan(parent, 'ToolCall', step, data)
+    const terminalId = name === 'run_terminal' ? span.spanId : undefined
     const message = { id: randomUUID(), role: 'tool', callId } as const
     let paths: string[] = []
     let errorCode: string | undefined
@@ -45,7 +46,7 @@ export function createToolset(tools: Tool[]) {
       }
       signal.throwIfAborted()
       if (tool.commandPreview) data.command = tool.commandPreview(input.data)
-      emit({ ...event, type: 'tool.start', command: data.command })
+      emit({ ...event, terminalId, type: 'tool.start', command: data.command })
       const result = await interruptible(signal, () => tool.execute(input.data, signal, { traceId: parent.traceId, spanId: span.spanId }))
       const json = z.json().safeParse(result)
       if (!json.success) throw new StudioError('INVALID_TOOL_OUTPUT')
@@ -70,7 +71,7 @@ export function createToolset(tools: Tool[]) {
       signal.throwIfAborted()
       return { ...message, result: { code: outcome.code, paths, ...(hint && { hint }) }, isError: true }
     } finally {
-      emit({ ...event, type: 'tool.end', command: data.command, passed: data.passed, isError: data.isError, errorCode, durationMs: Math.max(0, Date.now() - started) })
+      emit({ ...event, terminalId, type: 'tool.end', command: data.command, passed: data.passed, isError: data.isError, errorCode, durationMs: Math.max(0, Date.now() - started) })
     }
   }
   return { index, invoke }

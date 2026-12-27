@@ -6,6 +6,7 @@ import { createRedactor, createRuntime } from '@studio/ai-core'
 import { parseConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
 import type { AgentEvent, Provider, ReviewMode, Store, ToolCall } from '@studio/shared'
+import { createTerminals, supported } from '../src/workspace/terminal'
 import { createWorkspaceTools } from '../src/workspace'
 import { digest } from '../src/workspace/edits'
 import { createServer } from '../src'
@@ -59,7 +60,7 @@ async function run(calls: [string, ToolCall['arguments']][], review?: ReviewMode
   const events: AgentEvent[] = []
   const provider = model(calls.map(([name, args], i) => ({ name, arguments: args, callId: String(i) })))
   const runtime = createRuntime({ store, config, provider, projectTools: (projectId, conversationId) =>
-    createWorkspaceTools({ store, projectId, conversationId, sanitize, checks: [
+    createWorkspaceTools({ store, projectId, conversationId, sanitize, terminals: createTerminals(config.terminal, ':memory:'), checks: [
       { projectId, name: 'check', command: process.execPath, args: ['--version'], timeoutMs: 5000 }
     ] }) })
   await runtime.run({
@@ -273,4 +274,74 @@ it('allows protected project files only when the project was explicitly trusted'
     checks: [] }).filter(tool => tool.name === 'read_file')
   const result = await read.execute({ path: '.env', offset: 0 }, AbortSignal.timeout(1000), { traceId: crypto.randomUUID(), spanId: crypto.randomUUID() })
   expect(result).toMatchObject({ path: '.env', text: 'SERVICE_TOKEN=local-secret\n' })
+})
+
+it('enforces project permission ceilings even when the chat asks for auto', async () => {
+  store.setExecutionMode(projectId, 'manual')
+  expect(store.progress.overview()[0].executionMode).toBe('manual')
+  const denied = await run([['apply_patch', edit]], 'auto', () => false)
+  expect(denied.outputs[0].result).toMatchObject({ code: 'TOOL_REJECTED' })
+  store.setExecutionMode(projectId, 'readonly')
+  const result = await run([['apply_patch', edit], ['run_terminal', { command: 'true' }]], 'auto')
+  expect(result.outputs.every(m => m.isError)).toBe(true)
+  expect(readFileSync(join(root, path), 'utf8')).toBe(initial)
+})
+
+it.runIf(supported && process.env.STUDIO_TEST_SANDBOX)('executes real project tools and confines child processes', async () => {
+  store.setExecutionMode(projectId, 'auto')
+  writeFileSync(join(folder, 'outside'), 'private')
+  writeFileSync(join(root, '.env'), 'private')
+  symlinkSync(join(folder, 'outside'), join(root, 'escape'))
+  const { events, outputs } = await run([
+    ['run_terminal', { command: 'echo hello > test.txt && node -p "require(\'fs\').readFileSync(\'test.txt\',\'utf8\').trim()"' }],
+    ['run_terminal', { command: 'cat .env; cat escape; echo changed > ../outside' }]
+  ])
+  expect(events.some(e => e.type === 'review.requested')).toBe(false)
+  expect(outputs[0].result).toMatchObject({ stdout: 'hello\n', passed: true, exitCode: 0 })
+  expect(outputs[1].result).toMatchObject({ stdout: '', passed: false })
+  expect(readFileSync(join(folder, 'outside'), 'utf8')).toBe('private')
+})
+
+it.runIf(supported && process.env.STUDIO_TEST_SANDBOX)('lets an assigned worker use the project terminal and the lead accept the result', async () => {
+  store.setExecutionMode(projectId, 'auto')
+  const bot = store.bots.save({
+    name: 'Dev', avatar: 'product', title: '开发', department: '技术', duties: '测试', style: '简洁',
+    models: ['test', 'worker'], defaultModel: 'test', skills: [], tools: [], projects: [{ projectId, memory: '' }],
+    enabled: true, collaboration: { criteria: '测试通过' }
+  })
+  const id = store.createConversation('frontend', { mode: 'project', projectId, botId: bot.id })
+  const terminals = createTerminals(config.terminal, ':memory:')
+  const requests: Parameters<Provider>[0][] = []
+  const replies = ['{"tasks":["验证"]}', '', '已验证', '{"passed":true,"reason":"成功","answer":"已完成"}']
+  const runtime = createRuntime({
+    store, config: parseConfig({ ...config, modelOptions: [...config.modelOptions, { name: 'worker' }] }),
+    projectTools: (projectId, conversationId) => createWorkspaceTools({ store, projectId, conversationId, sanitize, terminals, checks: [] }),
+    provider: async request => {
+      requests.push(request)
+      const text = replies.shift()!
+      const response = await model(text ? [] : [{ name: 'run_terminal', callId: 'dev', arguments: { command: 'echo verified > result.txt' } }])(request)
+      return { ...response, text }
+    }
+  })
+  const events: AgentEvent[] = []
+  await runtime.run({ conversationId: id, signal: AbortSignal.timeout(9000), text: '验证', emit: e => events.push(e) })
+  expect(events.at(-1)?.type).toBe('trace.end')
+  expect(requests.map(r => r.model)).toEqual(['test', 'worker', 'worker', 'test'])
+  expect(requests[1].layers[1].tools.some(t => t.name === 'run_terminal')).toBe(true)
+  expect(requests.at(-1)?.layers[1].tools).toEqual([])
+  expect(readFileSync(join(root, 'result.txt'), 'utf8')).toBe('verified\n')
+  terminals.close()
+})
+
+it.runIf(supported && process.env.STUDIO_TEST_SANDBOX)('stops background process groups and captures output', async () => {
+  const terminals = createTerminals(config.terminal, ':memory:')
+  const id = crypto.randomUUID()
+  try {
+    const first = await terminals.run({ root, projectId, conversationId, store, sanitize, verify() {} },
+      { command: 'echo ready; sleep 20', background: true }, id, AbortSignal.timeout(4000))
+    expect(first).toMatchObject({ running: true, stdout: 'ready\n' })
+    terminals.stopProject(projectId)
+    await expect.poll(() => terminals.lookup(id).read().running).toBe(false)
+    expect(terminals.lookup(id).read().passed).toBe(false)
+  } finally { terminals.close() }
 })

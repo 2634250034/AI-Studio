@@ -57,6 +57,19 @@ async function largeEntries(root: string, staged: Change[]) {
   for (let offset = 0; offset < paths.length; offset += 64) {
     const batch = paths.slice(offset, offset + 64)
     const result = await command(root, ['ls-files', '-z', '--format=%(objectsize) %(path)', '--', ...batch])
+      .catch(async error => {
+        // Apple Git 2.39 understands --format but lacks the objectsize atom.
+        if (!/bad ls-files format: %\(objectsize\)|unknown option .format/.test(error.stderr ?? '')) throw error
+        const index = await command(root, ['ls-files', '-z', '--stage', '--', ...batch])
+        const rows: string[] = []
+        for (const entry of index.split('\0').filter(Boolean)) {
+          const match = /^\d+ ([a-f0-9]{40,64}) 0\t(.+)$/s.exec(entry)
+          if (!match || !batch.includes(match[2])) throw new StudioError('GIT_STALE')
+          const bytes = (await command(root, ['cat-file', '-s', match[1]])).trim()
+          rows.push(bytes + ' ' + match[2])
+        }
+        return rows.join('\0')
+      })
     const rows = result.split('\0').filter(Boolean)
     if (rows.length !== batch.length) throw new StudioError('GIT_STALE')
     for (const row of rows) {

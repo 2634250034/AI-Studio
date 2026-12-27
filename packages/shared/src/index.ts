@@ -14,6 +14,7 @@ export interface Project {
   defaultBotId?: string | null
   baselineBranch?: string | null
   protectLargeFiles?: boolean
+  executionMode?: ReviewMode | null
   trusted?: boolean
 }
 export interface WorkspaceInfo {
@@ -199,6 +200,7 @@ export interface Store {
   getBinding(id: string): Binding | null
   bindProject(id: string, projectId: string): void
   listProjects(): Project[]
+  setExecutionMode(id: string, mode: ReviewMode): void
   addProject(name: string, path: string, options?: import('./projectOptions').ProjectOptions): Project
   tokenUsage(fromMs: number, toMs: number): { used: number; unknown: number }
   listConversations(offset: number, limit: number, filter?: { projectId?: string; mode?: 'workflow' | 'legacy' }): import('./http').ConversationListItem[]
@@ -228,7 +230,7 @@ export class StudioError extends Error {
 export type AgentEvent = { traceId: string } & (
   | { type: 'trace.start' | 'trace.end' }
   | { type: 'message.delta'; text: string; requestId?: string }
-  | { type: 'tool.start' | 'tool.end'; command?: string; passed?: boolean; name: string; callId: string; source?: ToolSource; isError?: boolean; errorCode?: string; durationMs?: number }
+  | { type: 'tool.start' | 'tool.end'; terminalId?: string; command?: string; passed?: boolean; name: string; callId: string; source?: ToolSource; isError?: boolean; errorCode?: string; durationMs?: number }
   | { type: 'context.updated'; stage?: BotStage; requestId: string; durationMs: number; attempt: number; effort: Effort; used: number; limit: number; model: string }
   | { type: 'skill.activated'; name: string }
   | { type: 'review.requested'; requestId: string; callId: string; name: string; source: ToolSource; arguments: Json }

@@ -11,6 +11,7 @@ export interface Step {
   detail?: string
   failed?: boolean
   durationMs?: number
+  terminalId?: string
   command?: string
   callId?: string
 }
@@ -71,15 +72,15 @@ export function advance(state: Execution, event: ChatEvent): Execution {
     case 'skill.activated': return next({ kind: 'skill', text: 'Skill · ' + event.name })
     case 'reasoning.summary': return next({ kind: 'summary', text: '推理摘要', detail: event.text })
     case 'tool.start': return {
-      ...next({ kind: 'tool', callId: event.callId, command: event.command, text: event.command ?? toolNames[event.source] + ' · ' + event.name, detail: '执行中' }),
+      ...next({ kind: 'tool', callId: event.callId, terminalId: event.terminalId, command: event.command, text: event.command ?? toolNames[event.source] + ' · ' + event.name, detail: '执行中' }),
       stageAt: now
     }
     case 'tool.end': {
       const index = state.steps.findLastIndex(step => step.callId === event.callId && step.detail === '执行中')
       const step: Step = {
-        kind: 'tool', command: event.command, text: event.command ?? toolNames[event.source] + ' · ' + event.name,
+        kind: 'tool', terminalId: event.terminalId, command: event.command, text: event.command ?? toolNames[event.source] + ' · ' + event.name,
         durationMs: event.durationMs, callId: event.callId,
-        detail: event.isError ? fileErrorMessage(event.errorCode) ?? '未完成' : event.passed === false ? '未通过' : '已完成', failed: event.isError || event.passed === false
+        detail: event.isError ? fileErrorMessage(event.errorCode) ?? '未完成' : event.passed === false ? '未通过' : event.terminalId && event.passed == null ? '已启动后台任务' : '已完成', failed: event.isError || event.passed === false
       }
       return index < 0 ? next(step) : { ...state, steps: state.steps.map((s, i) => i === index ? step : s) }
     }
@@ -120,8 +121,8 @@ export function traceExecution(trace: Trace): Execution {
       const issue = failed && source === 'builtin' ? fileErrorMessage(span.code) : undefined
       const detail = decision === 'rejected' ? '已拒绝' : failed ? issue ?? '未完成'
         : span.status === 'running' ? '执行中' : decision === 'approved' ? '已批准并完成' : '已完成'
-      steps.push({ kind: 'tool', command, text: command ?? title + ' · ' + (name ?? '详情已关闭'),
-        detail: passed === false ? '未通过' : detail, failed: failed || passed === false, durationMs })
+      steps.push({ kind: 'tool', terminalId: name === 'run_terminal' ? span.spanId : undefined, command, text: command ?? title + ' · ' + (name ?? '详情已关闭'),
+        detail: passed === false ? '未通过' : name === 'run_terminal' && !failed && span.status !== 'running' && passed == null ? '已启动后台任务' : detail, failed: failed || passed === false, durationMs })
     }
   }
   const { input, output, firstTextMs, generations } = inspect(trace)

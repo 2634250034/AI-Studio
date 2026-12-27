@@ -104,7 +104,9 @@ export async function generate(
           type: 'usage.updated', requestId: ref.requestId, traceId, usage: payload.usage,
           ttftMs: payload.ttftMs, durationMs: Math.max(0, Date.now() - modelStart)
         })
-        if ((request.stage && request.stage !== '分派' || request.task === 'extract' || request.task === 'project') && result.calls.length) {
+        const judging = request.stage === '验收' || request.stage === '复验'
+        const isolated = (request.stage === '协作' || request.stage === '返工') && !request.available.tools.length
+        if ((judging || isolated || request.task === 'extract' || request.task === 'project') && result.calls.length) {
           throw new StudioError('TOOL_FORBIDDEN')
         }
         let snapshot: Snapshot | undefined

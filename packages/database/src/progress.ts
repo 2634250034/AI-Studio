@@ -28,7 +28,7 @@ export function createProgressRepository(
     const rows = db.select({
       id: projects.id, name: projects.name, path: projects.path, createdAt: projects.createdAt,
       defaultBotId: projects.defaultBotId, baselineBranch: projects.baselineBranch, protectLargeFiles: projects.protectLargeFiles,
-      status: projects.status, lastActivityAt,
+      status: projects.status, executionMode: projects.executionMode, lastActivityAt,
       conversationCount: sql<number>`coalesce(${chats.n}, 0)`,
       total: sql<number>`coalesce(${tasks.total}, 0)`,
       done: sql<number>`coalesce(${tasks.done}, 0)`,
@@ -37,8 +37,8 @@ export function createProgressRepository(
       .leftJoin(tasks, eq(tasks.projectId, projects.id))
       .where(and(projectFilter, id ? eq(projects.id, id) : undefined))
       .orderBy(desc(lastActivityAt), desc(projects.id)).all()
-    return rows.map(row => ({
-      ...row, name: sanitize(row.name), path: sanitize(row.path),
+    return rows.map(({ executionMode, ...row }) => ({
+      ...row, ...(executionMode && { executionMode }), name: sanitize(row.name), path: sanitize(row.path),
       percent: row.total ? Math.round(row.done * 100 / row.total) : null,
     }))
   }

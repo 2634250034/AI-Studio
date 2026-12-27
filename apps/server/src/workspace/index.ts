@@ -4,9 +4,10 @@ import type { RuntimeConfig } from '@studio/config'
 import { FileChange, StudioError, type SpanRef, type Tool } from '@studio/shared'
 import { content, list } from '../repositories/files'
 import { applyEdit, create, difference, digest, filePath, patch, rejectContent, remove, verifyPath, type Workspace } from './edits'
+import { shellInput, shellOutput, type createTerminals } from './terminal'
 import { runCheck } from './checks'
 
-export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check']
+export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status']
 const folder = z.string().max(4096).default('')
 const offset = z.int().min(0).max(1000000).default(0)
 const match = z.strictObject({ path: filePath, line: z.int().positive(), text: z.string() })
@@ -51,19 +52,20 @@ async function search(workspace: Workspace, input: z.infer<typeof searchInput>, 
 }
 
 type WorkspaceOptions = Pick<Workspace, 'store' | 'projectId' | 'conversationId' | 'sanitize'> & {
+  terminals?: ReturnType<typeof createTerminals>
   checks: RuntimeConfig['checkCommands']
 }
 
-export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks }: WorkspaceOptions): Tool[] {
+export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks, terminals }: WorkspaceOptions): Tool[] {
   const project = store.listProjects().find(project => project.id === projectId)
   const root = project?.path
   if (!root) throw new StudioError('NOT_FOUND')
   const workspace: Workspace = {
-    root, store, projectId, conversationId, sanitize, trusted: project?.trusted,
+    root, store, projectId, conversationId, sanitize, trusted: project.executionMode ? false : project.trusted,
     verify() {
       const binding = store.getBinding(conversationId)
       if (binding?.mode !== 'project' || binding.projectId !== projectId ||
-          !store.listProjects().some(p => p.id === projectId && p.path === root)) throw new StudioError('TOOL_FORBIDDEN')
+          !store.listProjects().some(p => p.id === projectId && p.path === root && p.executionMode === project.executionMode)) throw new StudioError('TOOL_FORBIDDEN')
     }
   }
   function tool<T extends z.ZodType>(
@@ -137,7 +139,20 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
       })
   ]
   const allowed = checks.filter(c => c.projectId === projectId)
-  if (allowed.length) {
+  if (project.executionMode === 'readonly') return tools.filter(t => t.access === 'read')
+  if (project.executionMode && terminals?.enabled) {
+    const shell = tool('run_terminal', 'check',
+      '在项目根目录用 sh 执行开发命令，支持 npm 安装、编辑、构建、测试。仅允许项目内操作及 npm 公共包读取。禁止提权、访问密钥、发布。长驻服务用 background=true，绑定 127.0.0.1。返回 id、输出尾部及退出码，失败时检查原因并修复后重试。',
+      shellInput, shellOutput, (input, span, signal) => terminals.run(workspace, input, span.spanId, signal))
+    shell.commandPreview = input => sanitize(shellInput.parse(input).command)
+    tools.push(shell, tool('terminal_status', 'check', '查询项目后台命令输出，stop=true 时终止进程。',
+      z.strictObject({ id: z.uuid(), stop: z.boolean().default(false) }), shellOutput, ({ id, stop }) => {
+        const job = terminals.lookup(id, projectId)
+        if (stop) job.stop('模型停止')
+        return job.read()
+      }))
+  }
+  if (allowed.length && !project.executionMode) {
     const schema = z.strictObject({ name: z.enum(allowed.map(c => c.name)) })
     const findCheck = (name: string) => allowed.find(c => c.name === name)!
     const check = tool('run_check', 'check', '运行管理员为当前项目预设的检查，返回通过状态及退出码。',

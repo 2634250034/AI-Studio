@@ -67,7 +67,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
   const skills = createSkillRegistry()
   const store = openDatabase(database, { details: config.trace.enabled, sanitize })
   const dependencies = { config, store, provider: provider ?? createProvider(config), skills }
-  const { scope, stop, close } = createScopes(dependencies, database, tools, sanitize, models, !preview)
+  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview)
   const taskManager = new GenerationManager()
   const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
   const publicOrigin = config.auth?.publicOrigin
@@ -136,7 +136,16 @@ export function createServer({ config, database, configRoot, provider, tools = [
   if (web) registerWeb(app)
   const demo = playground && preview && localRoot ? seedWorkspace(localRoot, store) : null
   const workspace = (req: FastifyRequest) => scope(req).workspace
-  registerProjects(app, workspace, !!demo, sanitize)
+  app.get('/api/terminals/:id', async req => {
+    if (preview || !req.user.admin) throw new StudioError('FORBIDDEN')
+    return terminals.lookup(IdParam.parse(req.params).id).read()
+  })
+  app.post('/api/terminals/:id/stop', async req => {
+    if (preview || !req.user.admin) throw new StudioError('FORBIDDEN')
+    terminals.lookup(IdParam.parse(req.params).id).stop('用户停止')
+    return { ok: true }
+  })
+  registerProjects(app, workspace, !!demo, sanitize, preview)
   registerFiles(app, { scope: workspace, sanitize })
   if (!preview) registerInspector(app, workspace, sanitize)
   registerChanges(app, { scope: workspace, sanitize, canWrite: path => !preview || path === demo?.path })

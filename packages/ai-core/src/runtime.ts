@@ -67,8 +67,11 @@ export function createRuntime(dependencies: ModelDependencies & {
     const option = config.modelOptions.find(item => item.name === model)
     if (!option) throw new StudioError('INVALID_MODEL')
     if (!option.efforts.includes(effort)) throw new StudioError('INVALID_EFFORT')
-    review ??= binding.mode === 'project' && dependencies.projectTools
-      ? dependencies.config.projectReviewDefault : dependencies.config.reviewDefault
+    const mode = binding.projectId && dependencies.projectTools
+      ? store.listProjects().find(p => p.id === binding.projectId)?.executionMode : undefined
+    if (mode === 'readonly' || (mode === 'manual' && review !== 'readonly')) review = mode
+    review ??= mode ?? (binding.mode === 'project' && dependencies.projectTools
+      ? dependencies.config.projectReviewDefault : dependencies.config.reviewDefault)
     if (review !== 'manual' && review !== 'auto' && review !== 'readonly') throw new StudioError('INVALID_REVIEW')
     if (busy.has(conversationId)) throw new StudioError('CONVERSATION_BUSY')
     if (followUp) {
@@ -90,7 +93,7 @@ export function createRuntime(dependencies: ModelDependencies & {
     const project = binding.projectId && binding.mode === 'project' && dependencies.projectTools
       ? dependencies.projectTools(binding.projectId, conversationId) : []
     const scoped = [...registered, ...project].filter(tool => review !== 'readonly' || tool.access === 'read')
-    const permitted = bot ? scoped.filter(tool => bot.tools.includes(tool.name)).map(tool => ({
+    const permitted = bot ? scoped.filter(tool => bot.tools.includes(tool.name) || (!!mode && project.includes(tool))).map(tool => ({
       ...tool, execute: (...args: Parameters<Tool['execute']>) => {
         checkBot()
         return tool.execute(...args)
@@ -143,7 +146,10 @@ export function createRuntime(dependencies: ModelDependencies & {
               checkBot()
               const worker = dependencies.resolve?.(name, bot) ?? dependencies
               return { ...worker, store, skills }
-            })
+            }, mode ? {
+              tools: tools.index.filter(t => project.some(p => p.name === t.name)),
+              invoke: (call, at) => tools.invoke(call, store.tracer, root, at, signal, emit, review === 'manual' ? reviews.request : undefined)
+            } : undefined)
             signal.throwIfAborted()
             checkBot()
             store.append(conversationId, { id: randomUUID(), role: 'assistant', text: final, calls: [] })
@@ -155,7 +161,7 @@ export function createRuntime(dependencies: ModelDependencies & {
           for (const call of calls) {
             signal.throwIfAborted()
             const result = await tools.invoke(call, store.tracer, root, step, signal, emit,
-              review === 'manual' ? reviews.request : undefined)
+              review === 'manual' || (mode && !project.some(t => t.name === call.name)) ? reviews.request : undefined)
             signal.throwIfAborted()
             store.append(conversationId, result)
           }

@@ -1,6 +1,6 @@
 import { access, constants, realpath, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { IdParam, projectOptions, ProjectStatusSchema, StudioError, TaskChanges, TaskInput, type Store } from '@studio/shared'
+import { executionMode, IdParam, projectOptions, ProjectStatusSchema, StudioError, TaskChanges, TaskInput, type Store } from '@studio/shared'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { initializeRepository } from './repositories/setup'
@@ -31,7 +31,14 @@ const stageParam = IdParam.extend({ index: z.coerce.number().int().min(0).max(4)
 const schedule = z.strictObject({ start: z.iso.date(), end: z.iso.date() })
 const grant = z.strictObject({ userId: z.string().min(1), enabled: z.boolean() })
 
-export function registerProjects(app: FastifyInstance, scope: (req: FastifyRequest) => Store, restricted = false, sanitize: <T>(v: T) => T = v => v) {
+export function registerProjects(app: FastifyInstance, scope: (req: FastifyRequest) => Store, restricted = false, sanitize: <T>(v: T) => T = v => v, preview = false) {
+  app.put('/api/projects/:id/execution', async req => {
+    if (!req.user.admin || restricted || preview) throw new StudioError('FORBIDDEN')
+    const { id } = IdParam.parse(req.params)
+    const { mode } = z.strictObject({ mode: executionMode }).parse(req.body)
+    scope(req).setExecutionMode(id, mode)
+    return { ok: true }
+  })
   app.get('/api/projects', async req => scope(req).listProjects()
     .map(project => req.user.admin ? project : { ...project, path: '' }))
   app.get('/api/projects/overview', async req => scope(req).progress.overview()

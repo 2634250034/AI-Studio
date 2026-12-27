@@ -16,6 +16,13 @@
     "judge": "<JUDGE_MODEL>"
   },
   "previewCommands": [],
+  "terminal": {
+    "enabled": true,
+    "timeoutMs": 90000,
+    "backgroundMs": 3600000,
+    "maxOutputChars": 12000,
+    "maxProcesses": 4
+  },
   "checkCommands": [],
   "projectReviewDefault": "manual",
   "modelOptions": [],

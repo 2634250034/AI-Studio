@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Bot, FileUp, FolderOpen, FolderUp, Github } from 'lucide-react'
+import { executionLabels, executionMode, type ReviewMode } from '@studio/shared'
 import type { BotChoice, Project, ProjectOptions } from '@studio/shared'
 import { animalImage } from '../bots/Avatar'
 import { api, ApiError } from '../../api'
@@ -63,6 +64,7 @@ interface Props {
 }
 
 export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
+  const [permission, setPermission] = useState<ReviewMode>('auto')
   const [mode, setMode] = useState<keyof typeof modes>(preview ? 'upload' : 'clone')
   const [botId, setBotId] = useState('')
   const [initialize, setInitialize] = useState(false)
@@ -85,6 +87,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
     mutationFn: async () => {
       const title = name.trim()
       const options: ProjectOptions = {
+        ...(admin && !preview && { executionMode: permission }),
         defaultBotId: botId || null, initializeGit: mode !== 'clone' && initialize,
         baselineBranch: branch.trim() || null, protectLargeFiles: protect, trusted
       }
@@ -163,6 +166,12 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
       </details>}
     </>}
     <div className={s.settings}>
+      {admin && !preview && <label>开发权限
+        <GlassSelect<ReviewMode> label="开发权限" value={permission} onChange={setPermission} disabled={create.isPending}
+          options={executionMode.options.map(value => ({ value, label: executionLabels[value] }))} />
+        <small>{permission === 'auto' ? '允许模型和 Bot 在项目内自动改删文件并运行命令，仅用于可信项目。' :
+          permission === 'manual' ? '写入和执行命令前逐次确认。' : '仅查看和搜索项目。'}</small>
+      </label>}
       <label>默认 Bot
         <GlassSelect label="默认 Bot" value={botId} disabled={create.isPending} onChange={setBotId}
           options={[{ value: '', label: '不使用 Bot · 默认模型', icon: <Bot size={16} /> },

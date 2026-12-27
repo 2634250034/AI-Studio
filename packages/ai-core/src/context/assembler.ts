@@ -118,7 +118,7 @@ export function createAssembler(
       signal.throwIfAborted()
       if (input.stage === '协作' || input.stage === '返工') {
         return checked([base + '仅完成分配的子任务。只输出工作成果、依据和局限，禁止声称执行了未执行的操作。',
-          { tools: [], skills: [] }, { profile: null, skills: [] },
+          { tools: input.available.tools, skills: [] }, { profile: null, skills: [] },
           { messages: incoming, snapshot: null, roleAnchor: null }])
       }
       if (input.task === 'compress') return checked(compressionLayers(incoming), compressorTokens)

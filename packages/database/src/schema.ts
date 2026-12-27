@@ -51,6 +51,7 @@ export const projects = sqliteTable('projects', {
   defaultBotId: text('default_bot_id').references(() => bots.id),
   baselineBranch: text('baseline_branch'),
   protectLargeFiles: integer('protect_large_files', { mode: 'boolean' }).default(true).notNull(),
+  executionMode: text('execution_mode', { enum: ['readonly', 'manual', 'auto'] }),
   trusted: integer('trusted', { mode: 'boolean' }).default(false).notNull(),
   createdAt: integer('created_at').notNull(),
   status: text('status').$type<ProjectStatus>().notNull().default('planned'),

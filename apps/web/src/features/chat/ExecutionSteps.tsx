@@ -69,6 +69,34 @@ export function Review({ request }: { request: PendingReview }) {
   </section>
 }
 
+type Output = { running: boolean; passed: boolean | null; exitCode: number | null; stdout: string; stderr: string; truncated: boolean; reason?: string }
+
+function TerminalDetails({ id, command }: { id: string; command: string }) {
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState(false)
+  const path = '/api/terminals/' + encodeURIComponent(id)
+  const { data, isError, refetch } = useQuery({
+    queryKey: ['terminal', id], enabled: open, retry: 1,
+    queryFn: ({ signal }) => api<Output>(path, { signal }),
+    refetchInterval: q => q.state.data?.running ? 900 : false
+  })
+  async function stop() {
+    try { await api(path + '/stop', { method: 'POST', body: {} }); setError(false); await refetch() }
+    catch { setError(true) }
+  }
+  return <>
+    <button type="button" aria-expanded={open} aria-label="查看终端输出" onClick={() => setOpen(!open)}><Terminal size={15} /></button>
+    {open && <div className={s.output}>
+      <pre>$ {command}</pre>
+      {data ? <>
+        <pre>{data.truncated && '…（仅显示末尾）\n'}{data.stdout}{data.stderr && '\n' + data.stderr}</pre>
+        {data.running ? <button type="button" onClick={stop}>停止命令</button> : data.reason ?? '退出码 ' + data.exitCode}
+        {error && <span role="alert">停止失败，请重试</span>}
+      </> : isError ? '实时日志已失效，可在 Trace 中查看调用快照。' : '正在读取…'}
+    </div>}
+  </>
+}
+
 function LiveProgress({ live, length }: { live: Execution; length: number }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -113,7 +141,7 @@ export function ExecutionSteps({ traceId, live, latest, length = 0 }: {
           if (step.command) return <li key={index} className={s.command} data-error={step.failed}>
             <code title={step.command}>{step.command}{step.detail === '执行中' && !step.command.endsWith('…') && '…'}</code>
             <span className={s.detail}>{[step.detail, step.durationMs != null && time(step.durationMs)].filter(Boolean).join(' · ')}</span>
-            <Terminal size={15} aria-label="终端命令" />
+            {step.terminalId ? <TerminalDetails id={step.terminalId} command={step.command} /> : <Terminal size={15} aria-label="终端命令" />}
           </li>
           const Icon = icons[step.kind]
           const brand = step.kind === 'model' ? modelBrand(step.text) : undefined
