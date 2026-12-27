@@ -171,6 +171,7 @@ export async function listPersonal(config: RuntimeConfig, account: Registration)
     const id = service === 'chatgpt' ? m.slug : String(m.name).replace(/^models\//, '')
     if (!slug.safeParse(id).success || typeof id !== 'string') return []
     if (service === 'chatgpt' ? m.visibility !== 'list' : !id.startsWith('gemini-') ||
+      /-(tts|image|transcribe|computer-use|nano-banana)(-|$)/i.test(id) ||
       !Array.isArray(m.supportedGenerationMethods) || !m.supportedGenerationMethods.includes('generateContent')) return []
     const label = service === 'chatgpt' ? m.display_name : m.displayName
     const levels = service === 'chatgpt' && Array.isArray(m.supported_reasoning_levels)
@@ -179,7 +180,7 @@ export async function listPersonal(config: RuntimeConfig, account: Registration)
       const parsed = reasoningLevel.safeParse(level)
       return parsed.success ? [parsed.data.effort] : []
     }))]
-    const window = contextWindow.safeParse(service === 'chatgpt' ? m.context_window : undefined)
+    const window = contextWindow.safeParse(service === 'chatgpt' ? m.context_window : m.inputTokenLimit)
     return [{
       slug: id, label: typeof label === 'string' ? label.slice(0, 160) : id, efforts,
       ...(window.success ? { windowTokens: window.data } : {})

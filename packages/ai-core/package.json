@@ -5,6 +5,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.0",
+    "@google/genai": "^3.12.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@studio/config": "workspace:*",
     "@studio/shared": "workspace:*",

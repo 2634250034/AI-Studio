@@ -30,7 +30,7 @@ const messageSchema: z.ZodType<Message> = z.discriminatedUnion('role', [
   z.strictObject({ id, role: z.literal('user'), text: z.string(), action: z.enum(['regenerate', 'continue']).optional() }),
   z.strictObject({
     id, role: z.literal('assistant'), text: z.string(), partial: z.literal(true).optional(),
-    calls: z.array(z.strictObject({ callId: id, name: z.string(), arguments: z.json() })),
+    calls: z.array(z.strictObject({ callId: id, name: z.string(), arguments: z.json(), thoughtSignature: id.optional() })),
   }),
   z.strictObject({ id, role: z.literal('tool'), callId: id, result: z.json(), isError: z.boolean() }),
 ])

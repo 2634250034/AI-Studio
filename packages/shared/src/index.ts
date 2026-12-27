@@ -54,6 +54,7 @@ export interface Snapshot {
   todos: string[]
 }
 export interface ToolCall {
+  thoughtSignature?: string
   callId: string
   name: string
   arguments: Json

@@ -231,3 +231,52 @@ it('uses namespaced tools and replays local tool results on the ChatGPT plan Res
   expect(result.calls).toEqual([{ callId: 'c', name: 'lookup', arguments: { x: 1 } }])
   expect(result.generation.reasoningSummary).toBe('public summary')
 })
+
+describe('Gemini OAuth', () => {
+  const config = ConfigSchema.parse({
+    API_KEY: 'test-oauth', API_URL: 'https://mock.invalid/v1beta', protocol: 'openai', models: { main: 'gemini-test' }
+  })
+  it('round trips signed calls and grouped function responses without displaying private thoughts', async () => {
+    const { input } = fixture('openai', sse())
+    const bodies: string[] = []
+    const run = createProvider(config, async url => {
+      const req = new Request(url)
+      expect(req.headers.get('authorization')).toBe('Bearer test-oauth')
+      expect(req.headers.has('x-goog-api-key')).toBe(false)
+      bodies.push(await req.text())
+      return bodies.length === 1 ? sse({
+        candidates: [{ finishReason: 'STOP', content: { parts: [
+          { thought: true, text: 'private' },
+          { functionCall: { name: 'lookup', args: { n: 42 } }, thoughtSignature: 'signature' }
+        ] } }]
+      }) : sse({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'OK' }] } }],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 4, thoughtsTokenCount: 2, cachedContentTokenCount: 1 }
+      })
+    }, 'google')
+    const result = await run(input)
+    expect(result.calls[0]).toMatchObject({ thoughtSignature: 'signature', arguments: { n: 42 } })
+    expect(result.text).toBe('')
+    const next = structuredClone(layers)
+    next[3].messages.push({ id: 'a2', role: 'assistant', calls: result.calls, text: '' },
+      { id: 'r3', role: 'tool', callId: result.calls[0].callId, result: 42, isError: false })
+    const final = await run({ ...input, layers: next })
+    expect(final.text).toBe('OK')
+    expect(final.generation.usage).toMatchObject({ inputTokens: 10, outputTokens: 6, cachedInputTokens: 1 })
+    expect(input.onRequest).toHaveBeenLastCalledWith(bodies[1])
+    const history = JSON.parse(bodies[1]).contents
+    expect(history.at(-3).parts).toHaveLength(2)
+    expect(history.at(-2).parts[0].thoughtSignature).toBe('signature')
+    expect(history.at(-1).parts[0].functionResponse.response.output).toBe(42)
+    expect(bodies[1]).not.toContain('private')
+  })
+  it.each([
+    [404, 'no longer available', 'GEMINI_UNAVAILABLE'],
+    [429, 'Quota exceeded, limit: 0, model: test', 'GEMINI_ZERO_QUOTA'],
+    [429, 'rate limit', 'ACCOUNT_LIMIT']
+  ] as const)('classifies %s / %s without forcing login', async (status, message, code) => {
+    const { input } = fixture('openai', sse())
+    const run = createProvider(config, async () => Response.json({ error: { message } }, { status }), 'google')
+    await expect(run(input)).rejects.toMatchObject({ code })
+  })
+})

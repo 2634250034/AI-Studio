@@ -19,6 +19,8 @@ const messages: Record<string, string> = {
   ACCOUNT_FORBIDDEN: '账号或项目无权访问此模型资源，请检查权限或切换模型。登录已保留。',
   ACCOUNT_UNAUTHORIZED: '续期后请求仍被拒绝，请检查账号授权。登录已保留。',
   ACCOUNT_REFRESH_FAILED: '暂时无法续期，请稍后重试。登录已保留。',
+  GEMINI_ZERO_QUOTA: 'Google Cloud 项目对该模型的可用配额为 0。请切换模型，或在 Google AI Studio 检查项目配额和结算设置。',
+  GEMINI_UNAVAILABLE: '该 Gemini 模型对当前项目不可用，可能已停用。请刷新列表并切换模型。',
   ACCOUNT_LIMIT: '当前账号额度或速率达到限制，请检查用量后重试。',
   LOGIN_NOT_CONFIGURED: '该授权方式尚未配置，请检查授权中心。',
   BOT_UNAVAILABLE: 'Bot 已停用、授权已变化或不可用，请刷新后重试。',

@@ -78,17 +78,17 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
       if (req.url.endsWith('/token')) return Response.json({
         token_type: 'Bearer', scope, access_token: token, refresh_token: 'mock-refresh', id_token: signed, expires_in: 3600
       })
-      if (req.url.includes('/models')) return Response.json({ models: google ? [
+      if (new URL(req.url).pathname.endsWith('/models')) return Response.json({ models: google ? [
         { name: 'models/gemini-test', supportedGenerationMethods: ['generateContent'] }, { name: 'models/other' }
       ] : [{
         visibility: 'list', slug: 'gpt-test', display_name: 'Test', context_window: 272000, max_context_window: 872000,
         supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'high' }, { effort: 'unknown' }]
       }, { visibility: 'hide', slug: 'hidden' }] })
-      const events = google ? [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }] : [
+      const events = google ? [{ candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }] : [
         { type: 'response.output_text.delta', delta: 'ok' },
         { type: 'response.completed', response: { output: [], usage: { input_tokens: 2, output_tokens: 1 } } }
       ]
-      return new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('') + 'data: [DONE]\n\n',
+      return new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('') + (google ? '' : 'data: [DONE]\n\n'),
         { headers: { 'Content-Type': 'text/event-stream' } })
     })
     const blocked = await call('POST', 'meetings', { title: 'private', rawMinutes: 'sample' })
@@ -119,8 +119,12 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
     const trace = await call('GET', 'traces/' + traceId)
     expect(calls).toHaveLength(3)
     expect(calls[2].headers.get('authorization')).toBe('Bearer ' + token)
-    if (google) expect(calls[2].headers.get('x-goog-user-project')).toBe('demo-project')
-    else {
+    if (google) {
+      expect(calls[2].headers.get('x-goog-user-project')).toBe('demo-project')
+      expect(calls[2].headers.has('x-goog-api-key')).toBe(false)
+      expect(calls[2].url).toContain('/v1beta/models/gemini-test:streamGenerateContent')
+      expect(trace.body).toContain('systemInstruction')
+    } else {
       expect(calls[2].url).toBe('https://api.openai.com/v1/responses')
       const body = await calls[2].json()
       expect(body).toMatchObject({ store: false, stream: true, model: 'gpt-test', instructions: expect.any(String) })
@@ -307,7 +311,7 @@ it.each(['google', 'chatgpt'] as const)('recovers %s legacy flags and retries on
   const statuses = [403, 429, 401, 401, 401, 401]
   vi.stubGlobal('fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
     const req = new Request(url, init)
-    if (req.url.includes('/models')) return Response.json({ models: [] })
+    if (new URL(req.url).pathname.endsWith('/models')) return Response.json({ models: [] })
     if (req.url.endsWith('/token')) {
       renewals++
       if (reject) return Response.json({ error: reject }, { status: 400 })

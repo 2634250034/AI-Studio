@@ -7,7 +7,7 @@ export type Input = Parameters<Provider>[0]
 const tokens = z.int().nonnegative()
 export const generationSchema = z.object({
   calls: z.array(z.object({
-    callId: z.string().min(1), name: z.string().min(1), arguments: z.json()
+    thoughtSignature: z.string().optional(), callId: z.string().min(1), name: z.string().min(1), arguments: z.json()
   })),
   stop: z.string(),
   inputTokens: tokens.nullable(),

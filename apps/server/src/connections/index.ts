@@ -129,7 +129,7 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
       const googleAccount = account.service === 'google'
       const settings: RuntimeConfig = {
         ...config, personalOnly: false, protocol: 'openai', pricingUsdPerMillion: {},
-        API_KEY: account.grant!.access, API_URL: googleAccount ? geminiRoot + '/openai' : resource
+        API_KEY: account.grant!.access, API_URL: googleAccount ? geminiRoot : resource
       }
       const send: typeof fetch = async (url, init) => {
         const outgoing = new Request(url, init)
