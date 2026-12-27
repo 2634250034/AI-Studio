@@ -29,7 +29,8 @@ export function createProvider(config: RuntimeConfig, send: typeof fetch = fetch
         if (!response.ok) {
           const transient = [408, 429, 500, 502, 503, 504].includes(response.status)
           failure = mode && response.status === 429 ? new StudioError('ACCOUNT_LIMIT')
-            : mode && [401, 403].includes(response.status) ? new StudioError('ACCOUNT_EXPIRED')
+            : mode && response.status === 401 ? new StudioError('ACCOUNT_UNAUTHORIZED')
+            : mode && response.status === 403 ? new StudioError('ACCOUNT_FORBIDDEN')
             : new StudioError('PROVIDER_HTTP_ERROR', transient)
         }
         return response

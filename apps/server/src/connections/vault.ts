@@ -12,6 +12,8 @@ const grant = z.object({
 const registration = z.object({
   id: z.uuid(), owner: text, service: z.enum(['chatgpt', 'google']), client: text, subject: text,
   email: z.string(), grant: grant.nullable(), expired: z.boolean(),
+  // Older versions marked any model 403 as expired. Only a rejected grant is final.
+  invalidGrant: z.boolean().optional(),
   models: z.array(z.object({
     slug: text.max(128), label: text.max(160), efforts: z.array(personalEffort).optional(),
     windowTokens: z.int().positive().optional()

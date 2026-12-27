@@ -23,8 +23,12 @@ const messages: Record<string, string> = {
   empty: '账号已连接，但没有可供选择的模型。',
   failed: '授权或模型列表获取失败。请检查网络和账号权限，已连接的账号可刷新模型列表。',
   ACCOUNT_EXPIRED: '授权已失效，请重新登录。',
+  ACCOUNT_FORBIDDEN: '账号或项目无权访问此模型资源，请检查权限或切换模型。登录已保留。',
+  ACCOUNT_UNAUTHORIZED: '续期后请求仍被拒绝，请检查账号授权。登录已保留。',
+  ACCOUNT_REFRESH_FAILED: '暂时无法续期，请稍后重试。登录已保留。',
   ACCOUNT_LIMIT: '已达到额度或账号数量限制。',
   LOGIN_NOT_CONFIGURED: '当前部署尚未配置此登录方式。',
+  PROVIDER_NETWORK_ERROR: '暂时无法连接授权服务，请稍后重试。',
   MODEL_LIST_FAILED: '模型列表读取失败，请检查账号权限和项目设置。'
 }
 type Section = 'providers' | 'connections' | 'catalog'
@@ -52,7 +56,7 @@ function AccountRow({ account, active, pending, onSelect, onRefresh, onLogin, on
     <div><strong className={s.accountName}><ModelIcon brand={account.service === 'chatgpt' ? 'openai' : 'google'} />{account.label}</strong>
       <small>{connected ? selected ? '当前使用' : '已连接' : account.status === 'expired' ? '需重新授权' : '已断开'}
         {connected && ' · ' + account.models.length + ' 个模型'}</small>
-      {connected && account.expiresAt && <small>令牌到期 {new Date(account.expiresAt).toLocaleString()} · 使用时自动续期</small>}</div>
+      {connected && account.expiresAt && <small>访问令牌有效至 {new Date(account.expiresAt).toLocaleString()} · 到期前自动续期</small>}</div>
     {connected ? <div className={s.userActions}>
       <GlassSelect label={'账号模型 · ' + account.label} value={model?.name ?? ''} placeholder="未发现模型"
         className={s.accountModel} disabled={pending} onChange={setChoice}
@@ -79,7 +83,7 @@ export function ConnectionsPage() {
   const [pending, setPending] = useState(false)
   const [remove, setRemove] = useState<PersonalAccount>()
   const { data, isError, refetch } = useQuery({
-    queryKey: ['connections'], queryFn: ({ signal }) => api<Connections>(path, { signal })
+    queryKey: ['connections'], refetchInterval: 60_000, queryFn: ({ signal }) => api<Connections>(path, { signal })
   })
   useEffect(() => {
     setTitle(admin ? '模型中心' : '授权中心')

@@ -70,6 +70,7 @@ it.each(['chatgpt', 'google'])('authorizes %s, loads models, runs a private chat
     const token = 'secret-user-token'
     const calls: Request[] = []
     const scope = url.searchParams.get('scope')
+    if (google) expect(scope?.split(' ')).toContain('https://www.googleapis.com/auth/generative-language.retriever')
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const req = new Request(input, init)
       calls.push(req)
@@ -275,4 +276,132 @@ it('uses pinned vendor origins for preset discovery, keeps key-only configuratio
     expect(ok.body).not.toContain(key)
     expect((await loader.load(root)).modelCenter?.providers[0].API_URL).toBe('https://api.deepseek.com')
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+it.each(['google', 'chatgpt'] as const)('recovers %s legacy flags and retries only unauthorized requests once', async service => {
+  const root = await mkdtemp(join(tmpdir(), 'studio-reauth-'))
+  const id = crypto.randomUUID()
+  const config = parseConfig({ ...credentials, auth: { publicOrigin: origin, admin: { username: 'test', passwordHash } },
+    modelAuth: { google: { clientId: client, clientSecret: 'client-secret', projectId: 'demo-project' } } })
+  const scopes = new URL(begin(config, service, 'host').url).searchParams.get('scope')!.split(' ')
+  createVault(root).replace({
+    id, owner: 'admin', service, client, subject: 'subject', email: '', expired: true,
+    models: [{ slug: 'my-model', label: 'Sample' }], grant: {
+      access: 'old', refresh: 'keep-me', idToken: 'mock-id', scopes, expires: Date.now() + 3600000
+    }
+  })
+  const { createConnections } = await import('../src/connections')
+  const dispatch = () => {
+    const personal = createConnections(config, false, root)
+    const run = personal.provider('admin', personal.models('admin')[0])
+    return () => run({
+      model: 'my-model', signal: AbortSignal.timeout(4000), onDelta: () => {}, onRequest: async () => {},
+      layers: ['role', { skills: [], tools: [] }, { profile: null, skills: [] }, {
+        snapshot: null, roleAnchor: null, messages: [{ role: 'user', id: 'u', text: 'hello' }]
+      }]
+    })
+  }
+  let renewals = 0
+  let reject = ''
+  const attempts: (string | null)[] = []
+  const statuses = [403, 429, 401, 401, 401, 401]
+  vi.stubGlobal('fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(url, init)
+    if (req.url.includes('/models')) return Response.json({ models: [] })
+    if (req.url.endsWith('/token')) {
+      renewals++
+      if (reject) return Response.json({ error: reject }, { status: 400 })
+      return Response.json({ access_token: 'new', expires_in: 3600, token_type: 'Bearer' })
+    }
+    attempts.push(req.headers.get('authorization'))
+    return Response.json({}, { status: statuses.shift() ?? 500 })
+  })
+  try {
+    const run = dispatch()
+    const saved = () => createVault(root).find('admin', id)
+    await expect(run()).rejects.toMatchObject({ code: 'ACCOUNT_FORBIDDEN' })
+    expect(saved().expired).toBe(false)
+    await expect(run()).rejects.toMatchObject({ code: 'ACCOUNT_LIMIT' })
+    expect(renewals).toBe(0)
+    await expect(run()).rejects.toMatchObject({ code: 'ACCOUNT_UNAUTHORIZED' })
+    expect(renewals).toBe(1)
+    expect(attempts).toEqual(['Bearer old', 'Bearer old', 'Bearer old', 'Bearer new'])
+    expect(saved()).toMatchObject({ expired: false, grant: { refresh: 'keep-me' } })
+    reject = 'invalid_client'
+    await expect(run()).rejects.toMatchObject({ code: 'LOGIN_NOT_CONFIGURED' })
+    expect(saved().expired).toBe(false)
+    reject = 'invalid_grant'
+    await expect(run()).rejects.toMatchObject({ code: 'ACCOUNT_EXPIRED' })
+    expect(saved().invalidGrant).toBe(true)
+    await expect(dispatch()()).rejects.toMatchObject({ code: 'ACCOUNT_EXPIRED' })
+    expect(renewals).toBe(3)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('retries catalog failures without discarding a working Google login or a cached model list', async () => {
+  const { call, start, finish, close, root } = await setup()
+  try {
+    const url = await start('google')
+    const scope = url.searchParams.get('scope')
+    const signed = await idToken(url.searchParams.get('nonce')!, true)
+    const statuses = [200, 403, 429, 401, 200]
+    let renewals = 0
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(url, init)
+      if (req.url.endsWith('/token')) {
+        if ((await req.text()).includes('grant_type=refresh_token')) {
+          renewals++
+          return Response.json({ token_type: 'Bearer', access_token: 'fresh', expires_in: 3600 })
+        }
+        return Response.json({ token_type: 'Bearer', access_token: 'first', expires_in: 3600, refresh_token: 'keep',
+          id_token: signed, scope })
+      }
+      const status = statuses.shift()
+      if (status !== 200) return Response.json({}, { status })
+      return Response.json({ models: [{ name: 'models/gemini-test', supportedGenerationMethods: ['generateContent'] }] })
+    })
+    await finish(url, 'google', '')
+    const account = async () => (await call('GET', 'connections')).json<Connections>().accounts[0]
+    const id = (await account()).id
+    const refresh = () => call('POST', 'connections/' + id + '/refresh')
+    expect((await refresh()).json().code).toBe('ACCOUNT_FORBIDDEN')
+    expect((await refresh()).json().code).toBe('ACCOUNT_LIMIT')
+    expect((await account()).status).toBe('connected')
+    expect((await account()).models).toHaveLength(1)
+    expect((await refresh()).statusCode).toBe(200)
+    expect(renewals).toBe(1)
+    expect(createVault(root).find('admin', id).grant?.access).toBe('fresh')
+  } finally { await close() }
+})
+
+it('renews an idle account inside the five-minute window and recovers after an offline tick', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'studio-idle-'))
+  const id = crypto.randomUUID()
+  const config = parseConfig({ ...credentials, auth: { publicOrigin: origin, admin: { username: 'test', passwordHash } } })
+  createVault(root).replace({
+    id, owner: 'admin', service: 'chatgpt', client, subject: 'subject', email: '', expired: false, models: [],
+    grant: { access: 'original', refresh: 'keep', idToken: 'mock-id', expires: Date.now() + 7 * 60000,
+      scopes: ['chatgpt.tokens.use.direct', 'resource.invoke'] }
+  })
+  const fetchToken = vi.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(
+    Response.json({ access_token: 'renewed', expires_in: 3600, token_type: 'Bearer' }))
+  vi.stubGlobal('fetch', fetchToken)
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  const app = createServer({ config, database: ':memory:', configRoot: root })
+  try {
+    await app.ready()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(fetchToken).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(fetchToken).toHaveBeenCalledTimes(1)
+    expect(createVault(root).find('admin', id).expired).toBe(false)
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(createVault(root).find('admin', id).grant?.access).toBe('renewed')
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(fetchToken).toHaveBeenCalledTimes(2)
+  } finally {
+    await app.close()
+    vi.useRealTimers()
+    await rm(root, { recursive: true, force: true })
+  }
 })

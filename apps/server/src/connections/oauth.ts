@@ -8,6 +8,9 @@ import { personalEffort, type Grant, type Registration } from './vault'
 export const resource = 'https://api.openai.com/v1'
 export const geminiRoot = 'https://generativelanguage.googleapis.com/v1beta'
 const cloudScope = 'https://www.googleapis.com/auth/cloud-platform'
+const geminiScope = 'https://www.googleapis.com/auth/generative-language.retriever'
+const googleModelScopes = [cloudScope, geminiScope]
+export const hasGoogleModelScopes = (scopes: string[]) => googleModelScopes.every(scope => scopes.includes(scope))
 const services = {
   chatgpt: {
     authorize: 'https://auth.openai.com/api/accounts/authorize',
@@ -20,7 +23,7 @@ const services = {
     authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token',
     revoke: 'https://oauth2.googleapis.com/revoke', issuer: 'https://accounts.google.com',
     keys: createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs')),
-    scope: 'openid email profile ' + cloudScope
+    scope: ['openid', 'email', 'profile', ...googleModelScopes].join(' ')
   }
 }
 const tokenResponse = z.object({
@@ -69,16 +72,26 @@ async function tokens(config: RuntimeConfig, service: LoginService, client: stri
   const response = await fetch(services[service].token, {
     method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(12000)
   })
-  if (!response.ok) throw new StudioError(response.status === 400 || response.status === 401 ? 'ACCOUNT_EXPIRED' : 'LOGIN_FAILED')
+  if (!response.ok) {
+    if (fields.grant_type !== 'refresh_token') throw new StudioError('LOGIN_FAILED')
+    const body = z.object({ error: z.string() }).safeParse(await response.json().catch(() => null))
+    const code = body.data?.error
+    if ([400, 401].includes(response.status) && code === 'invalid_grant') throw new StudioError('ACCOUNT_EXPIRED')
+    if (code === 'invalid_client') throw new StudioError('LOGIN_NOT_CONFIGURED')
+    if (response.status === 429) throw new StudioError('ACCOUNT_LIMIT')
+    throw new StudioError('ACCOUNT_REFRESH_FAILED', response.status >= 500)
+  }
   return tokenResponse.parse(await response.json())
 }
 
 function credentials(service: LoginService, token: z.infer<typeof tokenResponse>, old?: Grant): Grant {
   const scopes = token.scope?.split(/\s+/).filter(Boolean) ?? old?.scopes ?? []
-  const refresh = token.refresh_token ?? (service === 'google' ? old?.refresh : undefined)
+  const refresh = token.refresh_token ?? old?.refresh
   const idToken = token.id_token ?? old?.idToken
-  const required = service === 'chatgpt' ? ['resource.invoke', 'chatgpt.tokens.use.direct'] : [cloudScope]
-  if (!idToken || !refresh || !required.every(s => scopes.includes(s))) throw new StudioError('NO_PLAN_ACCESS')
+  const allowed = service === 'chatgpt'
+    ? ['resource.invoke', 'chatgpt.tokens.use.direct'].every(scope => scopes.includes(scope))
+    : hasGoogleModelScopes(scopes)
+  if (!idToken || !refresh || !allowed) throw new StudioError('NO_PLAN_ACCESS')
   return { access: token.access_token, refresh, idToken, scopes, expires: Date.now() + token.expires_in * 1000 }
 }
 
@@ -112,7 +125,7 @@ export async function renew(config: RuntimeConfig, account: Registration) {
   const { service, client, grant } = account
   if (!grant) throw new StudioError('ACCOUNT_EXPIRED')
   const token = await tokens(config, service, client, { grant_type: 'refresh_token', refresh_token: grant.refresh })
-  if (token.id_token && (await identity(service, client, token.id_token)).sub !== account.subject) throw new StudioError('ACCOUNT_EXPIRED')
+  if (token.id_token && (await identity(service, client, token.id_token)).sub !== account.subject) throw new StudioError('ACCOUNT_REFRESH_FAILED')
   return credentials(service, token, grant)
 }
 
@@ -147,8 +160,12 @@ export async function listPersonal(config: RuntimeConfig, account: Registration)
     headers.set('x-goog-user-project', google.projectId)
   }
   const url = service === 'google' ? geminiRoot + '/models?pageSize=1000' : resource + '/models'
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000), redirect: 'error' })
-  if (!response.ok) throw new StudioError(response.status === 401 ? 'ACCOUNT_EXPIRED' : 'MODEL_LIST_FAILED')
+  const read = () => fetch(url, { headers, signal: AbortSignal.timeout(12000), redirect: 'error' })
+  const response = await read().catch(() => read()).catch(() => { throw new StudioError('PROVIDER_NETWORK_ERROR') })
+  if (response.status === 401) throw new StudioError('ACCOUNT_UNAUTHORIZED')
+  if (response.status === 403) throw new StudioError('ACCOUNT_FORBIDDEN')
+  if (response.status === 429) throw new StudioError('ACCOUNT_LIMIT')
+  if (!response.ok) throw new StudioError('MODEL_LIST_FAILED')
   const { models } = z.object({ models: z.array(z.record(z.string(), z.unknown())) }).parse(await response.json())
   return models.flatMap(m => {
     const id = service === 'chatgpt' ? m.slug : String(m.name).replace(/^models\//, '')

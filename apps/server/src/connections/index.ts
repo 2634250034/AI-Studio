@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { RuntimeConfig } from '@studio/config'
 import { createProvider } from '@studio/ai-core'
 import { IdParam, StudioError, type Connections, type LoginService, type ModelEntry, type PersonalAccount, type Provider } from '@studio/shared'
-import { begin, exchange, geminiRoot, listPersonal, renew, resource, revoke, serviceInput, type Attempt } from './oauth'
+import { begin, exchange, geminiRoot, hasGoogleModelScopes, listPersonal, renew, resource, revoke, serviceInput, type Attempt } from './oauth'
 import { createVault, type Registration } from './vault'
 
 const callback = z.object({
@@ -14,13 +14,15 @@ const callback = z.object({
 const prefix = '/api/connections'
 const request = z.strictObject({ service: serviceInput, id: z.uuid().optional() })
 const modelName = (id: string, slug: string) => 'personal/' + id + '/' + slug
+const needsConsent = (account: Registration) => account.service === 'google' &&
+  !!account.grant && !hasGoogleModelScopes(account.grant.scopes)
 
-function summary(a: Registration): PersonalAccount {
+function summary(a: Registration, preview: boolean): PersonalAccount {
   const short = a.id.slice(0, 6)
   const label = (a.service === 'chatgpt' ? 'ChatGPT' : 'Gemini') + ' · ' + (a.email || '个人账号') + ' · ' + short
   return {
     id: a.id, service: a.service, label, expiresAt: a.grant?.expires ?? null,
-    status: !a.grant ? 'signedOut' : a.expired ? 'expired' : 'connected',
+    status: !a.grant ? 'signedOut' : a.invalidGrant || (!preview && needsConsent(a)) ? 'expired' : 'connected',
     models: a.grant ? a.models.map(m => ({ name: modelName(a.id, m.slug), modelId: m.slug, label: m.label })) : []
   }
 }
@@ -43,7 +45,7 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
   const selected = (owner: string) => vault.read().selected[owner] ?? null
 
   function models(owner: string): PersonalModel[] {
-    return accounts(owner).filter(a => a.grant && allowed(a.service)).flatMap(a => a.models.map(m => ({
+    return accounts(owner).filter(a => a.grant && (preview || !needsConsent(a)) && allowed(a.service)).flatMap(a => a.models.map(m => ({
       providerId: a.id, name: modelName(a.id, m.slug), modelId: m.slug, enabled: true, members: [owner],
       windowTokens: m.windowTokens && m.windowTokens > config.context.outputReserveTokens
         ? m.windowTokens : config.context.windowTokens,
@@ -60,31 +62,68 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
     return next
   }
 
-  async function valid(owner: string, id: string) {
+  const renewalWindow = 5 * 60_000
+  async function recover(account: Registration, force: boolean) {
+    // Validate a legacy flag without rotating a still-usable refresh token.
+    if (!force && account.expired && account.grant!.expires > Date.now() + renewalWindow) {
+      try {
+        await listPersonal(config, account)
+        return replaceIfCurrent(account, { ...account, expired: false })
+      } catch (error) {
+        if (!(error instanceof StudioError) || !['ACCOUNT_UNAUTHORIZED', 'ACCOUNT_FORBIDDEN'].includes(error.code)) throw error
+      }
+    }
+    const grant = await renew(config, account).catch(error => {
+      if (error instanceof StudioError) {
+        if (error.code === 'ACCOUNT_EXPIRED') replaceIfCurrent(account, { ...account, expired: true, invalidGrant: true })
+        if (error.code === 'NO_PLAN_ACCESS') throw new StudioError('ACCOUNT_FORBIDDEN')
+        throw error
+      }
+      throw new StudioError('PROVIDER_NETWORK_ERROR', true)
+    })
+    return replaceIfCurrent(account, { ...account, grant, expired: false })
+  }
+
+  async function valid(owner: string, id: string, rejected?: Registration) {
     const account = vault.find(owner, id)
-    if (!account.grant || account.expired || !allowed(account.service)) throw new StudioError('ACCOUNT_EXPIRED')
+    if (!account.grant || account.invalidGrant || !allowed(account.service)) throw new StudioError('ACCOUNT_EXPIRED')
+    if (!preview && needsConsent(account)) throw new StudioError('ACCOUNT_EXPIRED')
     if (account.service === 'google' && !preview && account.client !== config.modelAuth?.google?.clientId) {
       throw new StudioError('LOGIN_NOT_CONFIGURED')
     }
-    if (preview || account.grant.expires > Date.now() + 60000) return account
-    let pending = refreshing.get(id)
-    if (!pending) {
-      pending = renew(config, account).then(grant => replaceIfCurrent(account, { ...account, grant }))
-        .catch(error => {
-          if (error instanceof StudioError && ['NO_PLAN_ACCESS', 'ACCOUNT_EXPIRED'].includes(error.code)) {
-            replaceIfCurrent(account, { ...account, expired: true })
-            throw new StudioError('ACCOUNT_EXPIRED')
-          }
-          throw new StudioError('PROVIDER_NETWORK_ERROR')
-        }).finally(() => refreshing.delete(id))
-      refreshing.set(id, pending)
+    if (preview) return account
+    const pending = refreshing.get(id)
+    if (pending) return pending
+    // Another request may already have rotated the rejected access token.
+    const force = rejected?.grant?.access === account.grant.access
+    if (!force && !account.expired && account.grant.expires > Date.now() + renewalWindow) return account
+    const task = recover(account, force).finally(() => refreshing.delete(id))
+    refreshing.set(id, task)
+    return task
+  }
+
+  async function authorized<T>(owner: string, id: string, run: (account: Registration, retry: boolean) => Promise<T>) {
+    const account = await valid(owner, id)
+    try {
+      return await run(account, false)
+    } catch (error) {
+      if (!(error instanceof StudioError) || error.code !== 'ACCOUNT_UNAUTHORIZED') throw error
+      return run(await valid(owner, id, account), true)
     }
-    return pending
+  }
+
+  async function refreshModels(owner: string, id: string) {
+    return authorized(owner, id, async account => {
+      if (!preview) {
+        const models = await listPersonal(config, account)
+        replaceIfCurrent(account, { ...account, models })
+      }
+    })
   }
 
   function provider(owner: string, model: PersonalModel): Provider {
-    return async input => {
-      const account = await valid(owner, model.providerId)
+    return input => authorized(owner, model.providerId, async (account, retry) => {
+      input.signal.throwIfAborted()
       if (!account.models.some(m => m.slug === model.modelId)) throw new StudioError('INVALID_MODEL')
       if (preview) return createProvider(config)({ ...input, model: model.modelId })
       const googleAccount = account.service === 'google'
@@ -98,25 +137,36 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
         if (googleAccount) outgoing.headers.set('x-goog-user-project', config.modelAuth!.google!.projectId)
         return fetch(outgoing)
       }
-      try {
-        const run = createProvider(settings, send, googleAccount ? 'google' : 'responses')
-        return await run({ ...input, model: model.modelId })
-      } catch (error) {
-        if (error instanceof StudioError && error.code === 'ACCOUNT_EXPIRED') replaceIfCurrent(account, { ...account, expired: true })
-        throw error
-      }
-    }
+      const run = createProvider(settings, send, googleAccount ? 'google' : 'responses')
+      // An HTTP 401 precedes any stream output. Keep the original prompt span for the identical retry.
+      return run({ ...input, model: model.modelId, onRequest: retry ? async () => {} : input.onRequest })
+    })
   }
 
   function register(app: FastifyInstance, isCurrent: (req: FastifyRequest) => boolean) {
     app.get(prefix, async (req): Promise<Connections> => ({
-      chatgpt, google, preview, selected: selected(req.user.id), accounts: accounts(req.user.id).map(summary)
+      chatgpt, google, preview, selected: selected(req.user.id), accounts: accounts(req.user.id).map(a => summary(a, preview))
     }))
+    function maintain() {
+      if (preview) return
+      for (const a of vault.read().accounts) {
+        if (!a.grant || a.invalidGrant || !allowed(a.service) || needsConsent(a)) continue
+        if (a.expired || a.grant.expires <= Date.now() + renewalWindow) {
+          void valid(a.owner, a.id).catch(() => { /* Retry transient failures on the next tick. */ })
+        }
+      }
+    }
+    app.addHook('onListen', async () => maintain())
     const cleanup = setInterval(() => {
+      maintain()
       for (const [key, item] of attempts) if (item.until < Date.now()) attempts.delete(key)
     }, 60000)
     cleanup.unref()
-    app.addHook('onClose', async () => { clearInterval(cleanup); attempts.clear() })
+    app.addHook('onClose', async () => {
+      clearInterval(cleanup)
+      attempts.clear()
+      await Promise.allSettled(refreshing.values())
+    })
 
     app.post(prefix + '/start', async req => {
       const { service, id } = request.parse(req.body)
@@ -156,10 +206,10 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
         }
         if (!isCurrent(req)) return finish('invalid')
         vault.replace(account)
-        const catalog = await listPersonal(config, account).catch(() => null)
+        const loaded = await refreshModels(owner, account.id).then(() => true, () => false)
         if (!isCurrent(req)) return finish('invalid')
-        if (!catalog) return finish('catalog')
-        replaceIfCurrent(account, { ...account, models: catalog })
+        if (!loaded) return finish('catalog')
+        const catalog = vault.find(owner, account.id).models
         return finish(!match && attempt.service === 'chatgpt' ? 'welcome' : catalog.length ? 'connected' : 'empty')
       } catch (cause) {
         if (cause instanceof StudioError && cause.code === 'NO_PLAN_ACCESS') return finish('scope')
@@ -194,17 +244,11 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
     })
     app.post(prefix + '/:id/refresh', async req => {
       const { id } = IdParam.parse(req.params)
-      const account = await valid(req.user.id, id)
-      if (!preview) {
-        try {
-          replaceIfCurrent(account, { ...account, models: await listPersonal(config, account) })
-        } catch (cause) {
-          if (cause instanceof StudioError && cause.code === 'ACCOUNT_EXPIRED') {
-            replaceIfCurrent(account, { ...account, expired: true })
-            throw cause
-          }
-          throw new StudioError('MODEL_LIST_FAILED')
-        }
+      try {
+        await refreshModels(req.user.id, id)
+      } catch (error) {
+        if (error instanceof StudioError) throw error
+        throw new StudioError('MODEL_LIST_FAILED')
       }
       return { ok: true }
     })
