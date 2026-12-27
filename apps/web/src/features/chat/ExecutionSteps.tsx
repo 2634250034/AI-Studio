@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Layers, Brain, Check, ChevronRight, Cpu, Plug, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { Terminal, Layers, Brain, Check, ChevronRight, Cpu, Plug, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { ModelIcon } from '../../components/ModelIcon'
 import { modelBrand, type Trace } from '@studio/shared'
 import { api } from '../../api'
@@ -83,7 +83,7 @@ function LiveProgress({ live, length }: { live: Execution; length: number }) {
   const elapsed = (start = now) => Math.max(0, now - start)
   const streamMs = elapsed(live.firstDeltaAt)
   return <div className={s.live}>
-    <span className={s.dot} /><span role="status">{label}</span>
+    <span className={s.dot} /><span role="status">{label}{last?.command && <Terminal size={14} aria-hidden />}</span>
     <span>{(elapsed(writing ? live.startedAt : live.stageAt ?? live.startedAt) / 1000).toFixed(1)} 秒</span>
     {writing && live.firstWaitMs != null && <span>等待首字 {time(live.firstWaitMs)}</span>}
     {writing && streamMs >= 500 && length > 0 && <span>约 {Math.round(length * 1000 / streamMs)} 字符/秒</span>}
@@ -105,10 +105,16 @@ export function ExecutionSteps({ traceId, live, latest, length = 0 }: {
       {info?.durationMs != null && <span>共 {time(info.durationMs)}</span>}
       {!live && info?.ttftMs != null && <span>模型首字 {time(info.ttftMs)}</span>}
       {!open && tools.length > 0 && <span>{tools.join('、')}</span>}
+      {!open && info?.steps.some(step => step.command) && <Terminal size={14} aria-label="终端命令" />}
     </button>
     {open && (
       info?.steps.length ? <ol>
         {info.steps.map((step, index) => {
+          if (step.command) return <li key={index} className={s.command} data-error={step.failed}>
+            <code title={step.command}>{step.command}{step.detail === '执行中' && !step.command.endsWith('…') && '…'}</code>
+            <span className={s.detail}>{[step.detail, step.durationMs != null && time(step.durationMs)].filter(Boolean).join(' · ')}</span>
+            <Terminal size={15} aria-label="终端命令" />
+          </li>
           const Icon = icons[step.kind]
           const brand = step.kind === 'model' ? modelBrand(step.text) : undefined
           return <li key={index} data-error={step.failed}>

@@ -102,6 +102,19 @@ it('calibrates only the latest matching request in both stream and trace, exclud
   expect(contextReading({ model }, 4, 0).used).toBe(4)
 })
 
+it('shows the command in progress and preserves a nonzero check result on replay', () => {
+  const tool = { source: 'builtin' as const, name: 'run_check', command: 'npm run test', callId: 'check' }
+  const running = advance({ steps: [] }, { ...tool, seq: 1, traceId: 't', type: 'tool.start' })
+  expect(running.steps[0]).toMatchObject({ text: tool.command, detail: '执行中' })
+  const done = advance(running, { ...tool, seq: 2, traceId: 't', type: 'tool.end', passed: false, durationMs: 40 })
+  const replay = traceExecution({ spans: [
+    { kind: 'ToolCall', status: 'succeeded', startedAtMs: 10, endedAtMs: 50, data: { ...tool, passed: false } }
+  ] } as unknown as Trace)
+  for (const result of [done, replay]) {
+    expect(result.steps).toMatchObject([{ command: tool.command, detail: '未通过', failed: true, durationMs: 40 }])
+  }
+})
+
 it('links tool durations by call ID and reports actual elapsed and usage metrics', () => {
   const base = { seq: 1, traceId: 'test', source: 'builtin' as const, name: 'read' }
   const a = advance({ steps: [] }, { ...base, type: 'tool.start', callId: 'a' })

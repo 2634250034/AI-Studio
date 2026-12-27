@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { z } from 'zod'
 import type { RuntimeConfig } from '@studio/config'
 import { FileChange, StudioError, type SpanRef, type Tool } from '@studio/shared'
@@ -137,10 +138,23 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
   ]
   const allowed = checks.filter(c => c.projectId === projectId)
   if (allowed.length) {
-    tools.push(tool('run_check', 'check', '运行管理员为当前项目预设的检查，返回通过状态及退出码。',
-      z.strictObject({ name: z.enum(allowed.map(c => c.name)) }),
+    const schema = z.strictObject({ name: z.enum(allowed.map(c => c.name)) })
+    const findCheck = (name: string) => allowed.find(c => c.name === name)!
+    const check = tool('run_check', 'check', '运行管理员为当前项目预设的检查，返回通过状态及退出码。',
+      schema,
       z.strictObject({ passed: z.boolean(), exitCode: z.int().nullable() }),
-      ({ name }, _, signal) => runCheck(workspace, allowed.find(c => c.name === name)!, signal)))
+      ({ name }, _, signal) => runCheck(workspace, findCheck(name), signal))
+    check.commandPreview = input => {
+      const { command, args } = findCheck(schema.parse(input).name)
+      const executable = basename(command)
+      // Arguments may contain paths, credentials or inline scripts.
+      const safe = ['install', 'ci', 'run', 'test', 'build', 'lint', 'check', 'typecheck', 'dev', '--version']
+      const parts = [executable]
+      if (safe.includes(args[0])) parts.push(args[0])
+      if (args[0] === 'run' && safe.includes(args[1])) parts.push(args[1])
+      return sanitize(parts.join(' ') + (args.length >= parts.length ? '…' : ''))
+    }
+    tools.push(check)
   }
   return tools
 }

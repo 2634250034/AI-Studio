@@ -44,7 +44,8 @@ export function createToolset(tools: Tool[]) {
         if (!approved) throw new StudioError('TOOL_REJECTED')
       }
       signal.throwIfAborted()
-      emit({ ...event, type: 'tool.start' })
+      if (tool.commandPreview) data.command = tool.commandPreview(input.data)
+      emit({ ...event, type: 'tool.start', command: data.command })
       const result = await interruptible(signal, () => tool.execute(input.data, signal, { traceId: parent.traceId, spanId: span.spanId }))
       const json = z.json().safeParse(result)
       if (!json.success) throw new StudioError('INVALID_TOOL_OUTPUT')
@@ -53,6 +54,8 @@ export function createToolset(tools: Tool[]) {
       if (!output.success) throw new StudioError('INVALID_TOOL_OUTPUT')
       const value = z.json().safeParse(output.data)
       if (!value.success) throw new StudioError('INVALID_TOOL_OUTPUT')
+      if (data.command && value.data && typeof value.data === 'object' && 'passed' in value.data &&
+          typeof value.data.passed === 'boolean') data.passed = value.data.passed
       await span.finish({ status: 'succeeded' }, data)
       if (tool.access === 'write') {
         emit({ type: 'file.changed', traceId: parent.traceId, change: FileChange.parse(value.data) })
@@ -67,7 +70,7 @@ export function createToolset(tools: Tool[]) {
       signal.throwIfAborted()
       return { ...message, result: { code: outcome.code, paths, ...(hint && { hint }) }, isError: true }
     } finally {
-      emit({ ...event, type: 'tool.end', isError: data.isError, errorCode, durationMs: Math.max(0, Date.now() - started) })
+      emit({ ...event, type: 'tool.end', command: data.command, passed: data.passed, isError: data.isError, errorCode, durationMs: Math.max(0, Date.now() - started) })
     }
   }
   return { index, invoke }

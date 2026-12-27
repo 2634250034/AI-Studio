@@ -146,6 +146,8 @@ it('enforces read-only on fabricated calls and runs only explicitly configured c
   const allowed = await run([['run_check', { name: 'other' }], ['run_check', { name: 'check', args: ['extra'] }],
     ['run_check', { name: 'check' }]], 'auto')
   expect(allowed.outputs.map(m => m.isError)).toEqual([true, true, false])
+  expect(allowed.events.filter(e => e.type === 'tool.start')).toMatchObject([{ command: 'node --version' }])
+  expect(allowed.events.filter(e => e.type === 'tool.end').at(-1)).toMatchObject({ command: 'node --version', passed: true })
   expect(allowed.outputs[2].result).toEqual({ passed: true, exitCode: 0 })
 })
 

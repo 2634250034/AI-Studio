@@ -4,6 +4,7 @@ import { z } from 'zod'
 const ms = z.int().nonnegative()
 const envelope = { atMs: ms.optional(), seq: z.int().positive(), traceId: z.string().min(1) }
 const tool = {
+  command: z.string().optional(), passed: z.boolean().optional(),
   name: z.string(), callId: z.string(), source: z.enum(['builtin','http','mcp']).default('builtin')
 }
 const chatEvent = z.discriminatedUnion('type', [

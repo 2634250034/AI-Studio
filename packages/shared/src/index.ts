@@ -138,7 +138,7 @@ export interface SpanData {
   }
   PromptAssembly: RequestRef & { requestJson: string | null; context?: { used: number; limit: number } }
   SkillActivation: { name: string; injectedContent: string }
-  ToolCall: ToolCall & { rawResult: Json; isError: boolean; source?: ToolSource
+  ToolCall: ToolCall & { command?: string; passed?: boolean; rawResult: Json; isError: boolean; source?: ToolSource
     review?: ReviewMode; decision?: 'approved' | 'rejected' }
   LLMGeneration: RequestRef & {
     rawOutput: Json
@@ -228,7 +228,7 @@ export class StudioError extends Error {
 export type AgentEvent = { traceId: string } & (
   | { type: 'trace.start' | 'trace.end' }
   | { type: 'message.delta'; text: string; requestId?: string }
-  | { type: 'tool.start' | 'tool.end'; name: string; callId: string; source?: ToolSource; isError?: boolean; errorCode?: string; durationMs?: number }
+  | { type: 'tool.start' | 'tool.end'; command?: string; passed?: boolean; name: string; callId: string; source?: ToolSource; isError?: boolean; errorCode?: string; durationMs?: number }
   | { type: 'context.updated'; stage?: BotStage; requestId: string; durationMs: number; attempt: number; effort: Effort; used: number; limit: number; model: string }
   | { type: 'skill.activated'; name: string }
   | { type: 'review.requested'; requestId: string; callId: string; name: string; source: ToolSource; arguments: Json }
@@ -250,6 +250,7 @@ export interface RunInput {
   emit: (event: AgentEvent) => void
 }
 export interface Tool {
+  commandPreview?: (input: unknown) => string
   access?: 'read' | 'write' | 'check'
   source?: ToolSource
   name: string
