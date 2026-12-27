@@ -62,6 +62,9 @@ export function BotEditor({ bot, directory, projects, info }: Options) {
     if (!draft.models.length || (draft.enabled && missingModels.length)) return invalid('模型', '请至少选择一个可用模型，并取消不可用模型。')
     if (draft.enabled && (missingSkills.length || missingTools.length)) return invalid('技能与工具', '请取消已不可用的技能或工具。')
     if (draft.enabled && !draft.allowNewProjects && !draft.projects.length) return invalid('项目与记忆', '请至少授权一个项目，或允许成员在创建项目时选用。')
+    if (draft.collaboration && (draft.models.length < 2 || draft.models.length > 4 || !draft.collaboration.criteria.trim())) {
+      return invalid('模型', '请配置一个主脑、1 至 3 个协作模型，并填写验收标准。')
+    }
     const result = BotInput.safeParse(draft)
     if (!result.success) return setError('请检查各项设置后再保存。')
     const removed = bot?.projects.some(old => old.memory && !draft.projects.some(p => p.projectId === old.projectId))
@@ -113,9 +116,16 @@ export function BotEditor({ bot, directory, projects, info }: Options) {
           onChange={e => change({ style: e.target.value })} /></label>
       </>}
       {tab === '模型' && <>
-        <p>成员只能使用自己和 Bot 同时获授权的模型。默认模型不可用时，将使用双方均可用的首个模型。</p>
-        <label>默认模型
-          <GlassSelect label="默认模型" value={draft.defaultModel} placeholder="请先分配模型"
+        <label><input type="checkbox" disabled={!admin || saving} checked={!!draft.collaboration}
+          onChange={e => change({ collaboration: e.target.checked ? { criteria: '' } : undefined })} />多模型协作</label>
+        {draft.collaboration ? <>
+          <p>选择一个主脑和 1 至 3 个协作模型。主脑向有权限的模型分发任务并验收，最多返工一次。子任务可能发送到其他供应商并产生额外费用。</p>
+          <label>验收标准<textarea rows={3} maxLength={2000} disabled={!admin || saving}
+            placeholder="逐条核对需求，给出可验证的依据，标明未验证的结论。"
+            value={draft.collaboration.criteria} onChange={e => change({ collaboration: { criteria: e.target.value } })} /></label>
+        </> : <p>成员只能使用自己和 Bot 同时获授权的模型。默认模型不可用时，将使用双方均可用的首个模型。</p>}
+        <label>{draft.collaboration ? '主脑模型' : '默认模型'}
+          <GlassSelect label={draft.collaboration ? '主脑模型' : '默认模型'} value={draft.defaultModel} placeholder="请先分配模型"
             disabled={!admin || saving} onChange={defaultModel => change({ defaultModel })}
             options={draft.models.map(name => ({
               value: name, label: display(name), icon: <ModelIcon brand={info.modelOptions.find(m => m.name === name)?.brand} />

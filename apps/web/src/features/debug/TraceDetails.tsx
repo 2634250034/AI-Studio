@@ -122,7 +122,7 @@ export function Requests({ prompts, selected, onSelect }: {
         options={prompts.map((item, i) => ({
           value: item.spanId, icon: <Layers size={15} />,
           label: (i + 1) + ' · 第 ' + item.step + ' 步 · ' + (item.data
-            ? purposes[item.data.purpose] + ' · 尝试 ' + item.data.attempt : statuses[item.status])
+            ? (item.data.stage ?? purposes[item.data.purpose]) + ' · 尝试 ' + item.data.attempt : statuses[item.status])
         }))} />
     </label>
     {!prompt.data ? <p>{omitted(prompt)}</p> : !body ? <p>尚未采集到请求正文。</p> : <>
@@ -148,7 +148,7 @@ export function Usage({ model }: { model: Inspection }) {
     <p className={css.caption}>模型调用 · {model.generations.length} 次</p>
     {model.generations.map(span => <Entry key={span.spanId} span={span}>
       {span.data ? <>
-        <Metric label={purposes[span.data.purpose]} value={'第 ' + span.step + ' 步 · 尝试 ' + span.data.attempt} />
+        <Metric label={span.data.stage ?? purposes[span.data.purpose]} value={'第 ' + span.step + ' 步 · 尝试 ' + span.data.attempt} />
         <Measures data={span.data} />
       </> : <p>{omitted(span)}</p>}
     </Entry>)}

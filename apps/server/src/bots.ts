@@ -11,7 +11,7 @@ export function registerBots(app: FastifyInstance, scope: Scope, models: ModelRe
   function permitted(names: string[], bot: Bot) {
     const available = names.filter(name => bot.models.includes(name))
     return { ...bot, models: available,
-      defaultModel: available.includes(bot.defaultModel) ? bot.defaultModel : available[0] ?? '',
+      defaultModel: bot.collaboration && !available.includes(bot.defaultModel) ? '' : available.includes(bot.defaultModel) ? bot.defaultModel : available[0] ?? '',
       tools: [] }
   }
 

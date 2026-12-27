@@ -1,5 +1,6 @@
+import { collaborate, collaborators, planInstruction } from './agent/collaboration'
 import { randomUUID } from 'node:crypto'
-import { BotIdentity, StudioError, type Bot, type Outcome, type RunInput, type Tool } from '@studio/shared'
+import { BotIdentity, StudioError, type AssemblyInput, type Bot, type Outcome, type RunInput, type Tool } from '@studio/shared'
 import { createCalibration } from './context/tokens'
 import { createReviews } from './agent/reviews'
 import { failure } from './agent/control'
@@ -31,6 +32,7 @@ export function createRuntime(dependencies: ModelDependencies & {
     const target = dependencies.resolve?.(requested, bot) ?? dependencies
     const model = requested ?? (bot && !dependencies.resolve ? bot.defaultModel : target.config.models.main)
     if (bot && !bot.models.includes(model)) throw new StudioError('INVALID_MODEL')
+    if (bot?.collaboration) collaborators(bot, model, target)
     const option = target.config.modelOptions.find(item => item.name === model)
     if (!option) throw new StudioError('INVALID_MODEL')
     if (!option.efforts.includes(effort)) throw new StudioError('INVALID_EFFORT')
@@ -105,6 +107,7 @@ export function createRuntime(dependencies: ModelDependencies & {
       checkBot()
       return target.provider(input)
     }
+    const workers = bot?.collaboration ? collaborators(bot, model, target) : []
     busy.add(conversationId)
     const controller = new AbortController()
     const { signal } = controller
@@ -123,15 +126,29 @@ export function createRuntime(dependencies: ModelDependencies & {
         for (let step = 1; ; step++) {
           signal.throwIfAborted()
           if (step > config.agent.maxSteps) throw new StudioError('MAX_STEPS')
-          const answer = await generate({ config, provider, store, skills, calibration }, {
-            bot: context,
-            parent: root, step, signal, task: 'chat', purpose: 'main', conversationId, role,
-            available, selectedSkills: selected ? [selected.name] : [], incoming: []
-          }, emit, { model, effort })
+          const main = { config, provider, store, skills, calibration }
+          const request: AssemblyInput = {
+            bot: context, parent: root, step, signal, task: 'chat', purpose: 'main', conversationId, role,
+            available, selectedSkills: selected ? [selected.name] : [], incoming: [],
+            ...(bot?.collaboration && { stage: '分派', instruction: planInstruction(workers, bot.collaboration.criteria) })
+          }
+          const answer = await generate(main, request, emit, { model, effort })
           signal.throwIfAborted()
           const { calls } = answer
           if (new Set(calls.map(call => call.callId)).size !== calls.length) {
             throw new StudioError('DUPLICATE_CALL_ID')
+          }
+          if (bot?.collaboration && !calls.length) {
+            const final = await collaborate(request, main, { model, effort }, emit, workers, bot.collaboration.criteria, answer.text, name => {
+              checkBot()
+              const worker = dependencies.resolve?.(name, bot) ?? dependencies
+              return { ...worker, store, skills }
+            })
+            signal.throwIfAborted()
+            checkBot()
+            store.append(conversationId, { id: randomUUID(), role: 'assistant', text: final, calls: [] })
+            emit({ type: 'message.delta', traceId, text: final })
+            break
           }
           store.append(conversationId, { id: randomUUID(), role: 'assistant', text: answer.text, calls })
           if (!calls.length) break

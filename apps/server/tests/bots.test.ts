@@ -17,18 +17,22 @@ const input: BotInput = {
   models: ['specialist'], defaultModel: 'specialist', skills: [], tools: [], projects: [], enabled: true
 }
 
-function create() {
+function create(outputs?: string[]) {
   const calls: Parameters<Provider>[0][] = []
   const provider: Provider = async request => {
     calls.push(request)
     await request.onRequest(JSON.stringify({ model: request.model, layers: request.layers }))
-    request.onDelta('OK')
-    return { calls: [], text: 'OK', generation: {
-      rawOutput: 'OK', ttftMs: 2, reasoningSummary: null,
+    const text = outputs?.shift() ?? 'OK'
+    request.onDelta(text)
+    return { calls: [], text, generation: {
+      rawOutput: text, ttftMs: 2, reasoningSummary: null,
       usage: { inputTokens: 1, outputTokens: 1, cacheHit: false, cachedInputTokens: 0, estimatedCostUsd: null }
     } }
   }
-  const app = createServer({ config, database: ':memory:', preview: true, provider })
+  const settings = outputs ? parseConfig({
+    ...config, modelOptions: [...config.modelOptions, { name: 'checker' }]
+  }) : config
+  const app = createServer({ config: settings, database: ':memory:', preview: true, provider })
   async function session(as: 'admin' | 'member') {
     const headers = { host: '127.0.0.1:4173', origin: 'http://127.0.0.1:4173' }
     const login = await app.inject({ method: 'POST', url: '/api/auth/preview', headers, payload: { as } })
@@ -122,6 +126,47 @@ it('restores bot assignments and project memory across restarts without changing
     expect(store.getBinding(store.createConversation('backend'))).not.toHaveProperty('botId')
   } finally {
     store.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+it.each([true, false])('delegates to authorized models and publishes only accepted work (passed=%s)', async passed => {
+  const reject = JSON.stringify({ passed: false, reason: '请补充边界', worker: 2 })
+  const { app, session, calls } = create([
+    JSON.stringify({ tasks: ['核对范围', '核对边界'] }), '范围草稿', '边界草稿', reject, '已补充边界',
+    passed ? JSON.stringify({ passed: true, reason: '已覆盖', answer: '最终交付' }) : reject
+  ])
+  const dir = await mkdtemp(join(tmpdir(), 'bot-team-'))
+  try {
+    const admin = await session('admin')
+    const projectId = (await admin('POST', 'projects', { name: 'Team', path: dir })).json().id
+    const bot = (await admin('POST', 'bots', {
+      ...input, models: ['specialist', 'base', 'checker'], collaboration: { criteria: '覆盖边界' },
+      projects: [{ projectId, memory: 'private-project' }]
+    })).json<Bot>()
+    expect(bot.revision).toBe(1)
+    const { conversationId } = (await admin('POST', 'conversations', {
+      projectId, botId: bot.id, mode: 'project', role: 'frontend'
+    })).json()
+    const chat = { conversationId, text: '整理需求' }
+    expect((await admin('POST', 'chat', { ...chat, model: 'base' })).statusCode).toBe(400)
+    const reply = await admin('POST', 'chat', chat)
+    expect(calls.map(c => c.model)).toEqual(['specialist', 'base', 'checker', 'specialist', 'checker', 'specialist'])
+    expect(reply.body).not.toContain('草稿')
+    expect(reply.body).toContain(passed ? '最终交付' : 'BOT_REJECTED')
+    for (const i of [1, 2, 4]) {
+      expect(calls[i].layers[1].tools).toEqual([])
+      expect(JSON.stringify(calls[i].layers)).not.toContain('private-project')
+    }
+    expect(JSON.stringify(calls[4].layers)).toContain('请补充边界')
+    expect(JSON.stringify(calls[5].layers)).toContain('已补充边界')
+    const traceId = JSON.parse(reply.body.split('data: ')[1].split('\n')[0]).traceId
+    const trace = await admin('GET', 'traces/' + traceId)
+    expect(trace.body).toContain('复验')
+    const history = (await admin('GET', 'conversations/' + conversationId)).json().messages
+    expect(history).toHaveLength(passed ? 2 : 1)
+  } finally {
+    await app.close()
     await rm(dir, { recursive: true, force: true })
   }
 })

@@ -57,7 +57,7 @@ export async function generate(
     const effort = chat && selected ? selected.effort : 'default'
     for (let attempt = 1; ; attempt++) {
       signal.throwIfAborted()
-      const ref = { requestId: randomUUID(), purpose, model, attempt, effort }
+      const ref = { ...(request.stage && { stage: request.stage }), requestId: randomUUID(), purpose, model, attempt, effort }
       const start = Date.now()
       let modelStart = start
       const prompt = await tracer.startSpan(parent, 'PromptAssembly', step, { ...ref, requestJson: null })
@@ -73,7 +73,7 @@ export async function generate(
         const layers = await assembler.assemble({ ...request, parent: prompt })
         context = { used: count(layers), limit: compressing ? compression.windowTokens : limits.windowTokens }
         if (chat) emit({
-          type: 'context.updated', requestId: ref.requestId, traceId, model, attempt, effort,
+          type: 'context.updated', stage: request.stage, requestId: ref.requestId, traceId, model, attempt, effort,
           durationMs: Math.max(0, Date.now() - start), ...context
         })
         for (const skill of layers[2].skills) {
@@ -94,17 +94,17 @@ export async function generate(
           onDelta(text) {
             if (signal.aborted) return
             partial += text
-            if (request.task === 'chat') emit({ type: 'message.delta', traceId, requestId: ref.requestId, text })
+            if (request.task === 'chat' && !request.stage) emit({ type: 'message.delta', traceId, requestId: ref.requestId, text })
           }
         }))
         if (!generation) throw new StudioError('MISSING_REQUEST_CAPTURE')
         payload = { ...ref, ...result.generation }
-        if (chat && payload.reasoningSummary) emit({ type: 'reasoning.summary', traceId, text: payload.reasoningSummary })
+        if (chat && !request.stage && payload.reasoningSummary) emit({ type: 'reasoning.summary', traceId, text: payload.reasoningSummary })
         emit({
           type: 'usage.updated', requestId: ref.requestId, traceId, usage: payload.usage,
           ttftMs: payload.ttftMs, durationMs: Math.max(0, Date.now() - modelStart)
         })
-        if ((request.task === 'extract' || request.task === 'project') && result.calls.length) {
+        if ((request.stage && request.stage !== '分派' || request.task === 'extract' || request.task === 'project') && result.calls.length) {
           throw new StudioError('TOOL_FORBIDDEN')
         }
         let snapshot: Snapshot | undefined
@@ -113,7 +113,7 @@ export async function generate(
           snapshot = parseSnapshot(result.text)
         }
         await generation.finish({ status: 'succeeded' }, payload)
-        if (chat && request.conversationId) {
+        if (chat && !request.stage && request.conversationId) {
           calibration?.record(request.conversationId, model, layers, payload.usage.inputTokens)
         }
         return { text: result.text, calls: result.calls, snapshot }
@@ -125,7 +125,7 @@ export async function generate(
         } else {
           await prompt.finish(outcome, { ...ref, requestJson, context })
         }
-        if (chat && retained && request.conversationId) {
+        if (chat && !request.stage && retained && request.conversationId) {
           store.append(request.conversationId, { id: randomUUID(), role: 'assistant', text: retained, calls: [], partial: true })
         }
         signal.throwIfAborted()

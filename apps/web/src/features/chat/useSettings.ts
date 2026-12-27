@@ -25,7 +25,7 @@ export function resolveSettings(input: SettingsInput) {
   const bots = input.bots?.filter(b => b.enabled && b.projects.some(p => p.projectId === projectId)) ?? []
   const bot = bots.find(b => b.id === botId)
   const unavailable = !!botId && !bot
-  const models = info?.modelOptions.filter(m => !botId || bot?.models.includes(m.name)) ?? []
+  const models = info?.modelOptions.filter(m => !botId || (bot?.collaboration ? m.name === bot.defaultModel && bot.models.length > 1 : bot?.models.includes(m.name))) ?? []
   const selection = models.find(m => m.name === modelName)
   const model = selection ?? (modelName.startsWith('personal/') ? undefined
     : models.find(m => m.name === (bot ? bot.defaultModel : info?.main)) ?? (bot ? models[0] : undefined))

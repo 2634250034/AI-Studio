@@ -90,7 +90,7 @@ export function Composer({ chat, home, field }: Props) {
               value: item.name, label: item.name === 'meeting-notes' ? '会议整理' : item.name, hint: item.when
             }))]} className={styles.skill} onChange={name => settings.setSkill(name || null)} />
           <Picker name="模型" value={model?.name ?? ''} icon={<ModelIcon brand={model?.brand} />}
-            disabled={locked || !settings.models.length} fallback="选择模型"
+            disabled={locked || !!settings.bot?.collaboration || !settings.models.length} hint={settings.bot?.collaboration ? '协作模式使用 Bot 指定的主脑' : undefined} fallback="选择模型"
             choices={settings.models.map(item => ({
               value: item.name, icon: <ModelIcon brand={item.brand} />, label: item.label ?? item.displayName ?? item.name, hint: item.windowTokens.toLocaleString() + ' tokens'
             }))} className={styles.model} onChange={settings.setModel} />

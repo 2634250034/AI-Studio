@@ -25,6 +25,15 @@ function summary(facts: Fact[], role: Role) {
 }
 
 function respond(system: string, text: string) {
+  if (system.includes('你是主脑。')) {
+    const instruction = JSON.parse(system.split('\n\n')[2]).instruction as string
+    const { workers } = JSON.parse(instruction.slice(instruction.lastIndexOf('{"workers":'))) as { workers: string[] }
+    return JSON.stringify({ tasks: workers.map(() => '核对以下任务的执行条件：' + text) })
+  }
+  if (system.includes('仅完成分配的子任务')) return '已核对演示任务，实际执行仍需项目证据。'
+  if (system.includes('作为主脑，按用户原始要求')) {
+    return JSON.stringify({ passed: true, reason: '已收到协作结果', answer: '离线演示已完成协作与验收。' })
+  }
   if (system.includes('meeting-extract')) return JSON.stringify({ facts: extract(JSON.parse(text).rawMinutes) })
   const role = roles.find(r => system.includes('"role":"' + r + '"')) ?? 'frontend'
   if (system.includes('meeting-project')) return JSON.stringify(summary(JSON.parse(text).facts, role))

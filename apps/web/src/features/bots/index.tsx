@@ -25,7 +25,8 @@ function BotCard({ bot, projects, info }: { bot: Bot; projects: Project[]; info:
   const model = available.includes(bot.defaultModel) ? bot.defaultModel : models.find(m => available.includes(m))
   const option = info.modelOptions.find(m => m.name === model)
   const display = option?.displayName ?? model
-  const reason = !bot.enabled ? '已停用' : !project ? '未分配项目' : !model ? '无授权模型' : ''
+  const canCollaborate = available.includes(bot.defaultModel) && available.length > 1
+  const reason = !bot.enabled ? '已停用' : !project ? '未分配项目' : bot.collaboration && !canCollaborate ? '缺少协作权限' : !model ? '无授权模型' : ''
   function start() {
     if (!project || reason) return
     selectScope('project', project.id)
@@ -38,7 +39,7 @@ function BotCard({ bot, projects, info }: { bot: Bot; projects: Project[]; info:
       <ArrowUpRight size={17} />
     </Link>
     <p className={s.duties} title={bot.duties}>{bot.duties}</p>
-    <div className={s.stats}><ModelIcon brand={option?.brand} size={16} /><span title={display}>{display ?? '暂无模型'}</span>
+    <div className={s.stats}><ModelIcon brand={option?.brand} size={16} /><span title={display}>{bot.collaboration && '主脑 · '}{display ?? '暂无模型'}</span>
       <Sparkles size={14} />{bot.skills.length} Skill</div>
     <div className={s.launch}>
       {project && <GlassSelect label={bot.name + ' 的项目'} value={project.id} onChange={setChoice}

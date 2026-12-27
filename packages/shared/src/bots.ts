@@ -28,11 +28,13 @@ export const BotInput = BotIdentity.extend({
   enabled: z.boolean(),
   allowNewProjects: z.boolean().optional(),
   models: names.min(1),
+  collaboration: z.strictObject({ criteria: z.string().trim().min(1).max(2000) }).optional(),
   defaultModel: z.string().min(1).max(256),
   skills: names,
   tools: names,
   projects: z.array(z.strictObject({ projectId: z.uuid(), memory: z.string().trim().max(4000) })).max(256)
-}).refine(b => b.models.includes(b.defaultModel) && new Set(b.projects.map(p => p.projectId)).size === b.projects.length
+}).refine(b => b.models.includes(b.defaultModel) && (!b.collaboration || (b.models.length >= 2 && b.models.length <= 4))
+  && new Set(b.projects.map(p => p.projectId)).size === b.projects.length
   && (!b.enabled || b.allowNewProjects || b.projects.length > 0))
 
 export type BotInput = z.infer<typeof BotInput>

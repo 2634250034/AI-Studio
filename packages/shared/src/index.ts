@@ -72,7 +72,10 @@ export interface ActiveSkill {
   boundTools: string[]
   outputFormat: string
 }
+export type BotStage = '分派' | '协作' | '验收' | '返工' | '复验'
 export interface AssemblyInput {
+  stage?: BotStage
+  instruction?: string
   bot?: import('./bots').BotContext
   profile?: Profile
   parent: SpanRef
@@ -115,6 +118,7 @@ export interface Usage {
   estimatedCostUsd: number | null
 }
 export interface RequestRef {
+  stage?: BotStage
   effort?: Effort
   requestId: string
   purpose: ModelUse
@@ -225,7 +229,7 @@ export type AgentEvent = { traceId: string } & (
   | { type: 'trace.start' | 'trace.end' }
   | { type: 'message.delta'; text: string; requestId?: string }
   | { type: 'tool.start' | 'tool.end'; name: string; callId: string; source?: ToolSource; isError?: boolean; errorCode?: string; durationMs?: number }
-  | { type: 'context.updated'; requestId: string; durationMs: number; attempt: number; effort: Effort; used: number; limit: number; model: string }
+  | { type: 'context.updated'; stage?: BotStage; requestId: string; durationMs: number; attempt: number; effort: Effort; used: number; limit: number; model: string }
   | { type: 'skill.activated'; name: string }
   | { type: 'review.requested'; requestId: string; callId: string; name: string; source: ToolSource; arguments: Json }
   | { type: 'review.resolved'; requestId: string; approved: boolean }

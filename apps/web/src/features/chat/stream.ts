@@ -17,7 +17,7 @@ const chatEvent = z.discriminatedUnion('type', [
   z.object({ ...envelope, type: z.literal('review.resolved'), requestId: z.string(), approved: z.boolean() }),
   z.object({ ...envelope, type: z.literal('reasoning.summary'), text: z.string() }),
   z.object({
-    ...envelope, type: z.literal('context.updated'), requestId: z.string().optional(), used: ms,
+    ...envelope, type: z.literal('context.updated'), stage: z.string().optional(), requestId: z.string().optional(), used: ms,
     durationMs: ms.optional(), attempt: z.int().positive().optional(), effort: z.enum(['default','low','medium','high']).optional(),
     limit: z.int().positive(), model: z.string()
   }),

@@ -46,8 +46,8 @@ export function advance(state: Execution, event: ChatEvent): Execution {
         steps: [
           ...state.steps,
           ...(event.durationMs == null ? [] : [{ kind: 'context' as const, text: '组装上下文', durationMs: event.durationMs }]),
-          { kind: 'model', text: event.model, detail: event.attempt && event.attempt > 1
-            ? '第 ' + event.attempt + ' 次尝试' : event.effort && '思考深度 · ' + effortNames[event.effort] }
+          { kind: 'model', text: event.model, detail: event.stage ?? ( event.attempt && event.attempt > 1
+            ? '第 ' + event.attempt + ' 次尝试' : event.effort && '思考深度 · ' + effortNames[event.effort]) }
         ],
         context: { used: event.used, limit: event.limit, requestId: event.requestId, model: event.model }
       }
@@ -109,7 +109,7 @@ export function traceExecution(trace: Trace): Execution {
       }
       const effort = span.data?.effort
       const detail = span.data?.purpose === 'compressor' ? '压缩上下文' : effort ? '思考深度 · ' + effortNames[effort] : ''
-      steps.push({ kind: 'model', text: span.data?.model ?? '模型生成', detail, durationMs, failed })
+      steps.push({ kind: 'model', text: span.data?.model ?? '模型生成', detail: span.data?.stage ?? detail, durationMs, failed })
       if (span.data?.reasoningSummary) {
         steps.push({ kind: 'summary', text: '推理摘要', detail: span.data.reasoningSummary })
       }
