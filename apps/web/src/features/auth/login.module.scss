@@ -16,7 +16,7 @@
   border-radius: 32px;
   text-align: center;
   color: var(--ink);
-  img { filter: drop-shadow(0 7px 11px var(--glow)) }
+  > img { filter: drop-shadow(0 7px 11px var(--glow)) }
   h1 { font-size: 30px; font-weight: 620; letter-spacing: -.045em; margin: 4px 0 }
   p { font-size: 14px; color: var(--sub) }
   button { display: flex; align-items: center; justify-content: center; gap: 8px }
@@ -42,9 +42,8 @@
   button:not(:disabled):not(.submit):hover { background: var(--paper); box-shadow: 0 4px 12px var(--glow) }
   button > :last-child { margin-left: auto; color: var(--sub) }
   button:disabled { opacity: .78 }
-  [data-provider=wecom] svg:first-child { color: light-dark(#176ac1, #73b7ff) }
-  [data-provider=dingtalk] svg:first-child { color: light-dark(#106ee7, #64b2ff) }
-  [data-provider=feishu] svg:first-child { color: light-dark(#007b72, #75e7da) }
+  [data-provider] > img:first-child { flex: none; border-radius: 5px; object-fit: contain }
+  [data-provider=wecom] > img:first-child { box-shadow: 0 0 0 1px var(--edge) }
 }
 .form {
   label { color: var(--sub) }
