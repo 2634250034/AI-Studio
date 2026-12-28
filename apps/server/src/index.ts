@@ -128,7 +128,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
         CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, TASK_INTERRUPTED: 409, SERVER_RESTARTED: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
         INVALID_PROJECT_PATH: 400, PROJECT_EXISTS: 409, BINDING_LOCKED: 409, INVALID_BINDING: 400,
         PROJECT_REQUIRED: 409, INVALID_MODEL: 400, INVALID_EFFORT: 400, REVIEW_EXPIRED: 409,
-        SKILL_FORBIDDEN: 403, AGENT_TIMEOUT: 504, CONTEXT_OVERFLOW: 413, AGENT_CANCELLED: 503
+        SKILL_FORBIDDEN: 403, AGENT_TIMEOUT: 504, CONTEXT_OVERFLOW: 413, AGENT_CANCELLED: 503, SANDBOX_UNAVAILABLE: 503
       }
       const details = err instanceof MeetingError ? { meetingId: err.meetingId, traceId: err.traceId } : {}
       return reply.code(statuses[err.code] ?? 502).send({ code: err.code, ...details })

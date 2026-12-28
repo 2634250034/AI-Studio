@@ -66,7 +66,11 @@ it.skipIf(!sandboxSupported)('sandbox allows project-local sqlite and .env.local
   writeFileSync(join(projectRoot, 'config.json'), '{"secret":"ROOT_CONFIG_SECRET"}')
 
   const terminals = createTerminals(
-    { enabled: true, timeoutMs: 10000, backgroundMs: 10000, maxOutputChars: 8000, maxProcesses: 2 },
+    {
+      enabled: true, backend: 'auto', dockerImage: 'node:22-bookworm', dockerNetwork: 'bridge',
+      allowedRegistries: ['registry.npmjs.org'],
+      timeoutMs: 10000, backgroundMs: 10000, maxOutputChars: 8000, maxProcesses: 2
+    },
     join(host, 'data/studio.sqlite')
   )
   try {

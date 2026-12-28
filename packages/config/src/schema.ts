@@ -103,6 +103,11 @@ const schema = z.strictObject({
   })).default([]),
   terminal: z.strictObject({
     enabled: z.boolean().default(true),
+    backend: z.enum(['auto', 'seatbelt', 'docker']).default('auto'),
+    dockerImage: z.string().trim().min(1).max(200).regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$/).default('node:22-bookworm'),
+    dockerNetwork: z.enum(['none', 'bridge']).default('bridge'),
+    allowedRegistries: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+$/)).max(16)
+      .default(['registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org', 'proxy.golang.org', 'sum.golang.org']),
     timeoutMs: positive.max(600000).default(90000),
     backgroundMs: positive.max(86400000).default(3600000),
     maxOutputChars: positive.max(100000).default(12000),

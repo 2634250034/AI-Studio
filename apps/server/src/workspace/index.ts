@@ -8,9 +8,10 @@ import { shellInput, shellOutput, type createTerminals } from './terminal'
 import { branchInput, commitInput, githubWorkspace, gitOutput, publishInput, publishOutput } from './github'
 import { downloadAsset, readWeb, searchWeb, sources, webUrl } from './web'
 import { findChrome, httpProbeInput, httpProbeOutput, inspectLocalPage, inspectPageInput, inspectPageOutput, runLocalHttpProbe } from './inspect'
+import { collectEnvInfo, envInfoOutput } from './sandbox'
 import { runCheck } from './checks'
 
-export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'local_http_request', 'inspect_local_page', 'web_search', 'read_web_page', 'download_asset', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
+export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'project_env_info', 'local_http_request', 'inspect_local_page', 'web_search', 'read_web_page', 'download_asset', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
 const folder = z.string().max(4096).default('')
 const offset = z.int().min(0).max(1000000).default(0)
 const match = z.strictObject({ path: filePath, line: z.int().positive(), text: z.string() })
@@ -191,7 +192,7 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
   }
   if (project.executionMode && terminals?.enabled) {
     const shell = tool('run_terminal', 'check',
-      '在项目根目录用 sh 执行开发命令，支持 npm 安装、编辑、构建、测试。仅允许项目内操作及 npm 公共包读取。禁止提权、访问密钥、发布。长驻服务用 background=true，绑定 127.0.0.1。返回 id、输出尾部及退出码，失败时检查原因并修复后重试。',
+      '在项目根目录用 sh 执行开发命令，支持 Node/Python/Go 依赖安装、编辑、构建、测试。通过白名单只读代理访问公共包源（先调 project_env_info 查看可用工具链）。允许项目内 .env.local 与本地 SQLite，禁止提权、访问宿主机密钥、发布。长驻服务用 background=true，绑定 127.0.0.1。返回 id、输出尾部及退出码。',
       shellInput, shellOutput, (input, span, signal) => terminals.run(workspace, input, span.spanId, signal))
     shell.commandPreview = input => sanitize(shellInput.parse(input).command)
     tools.push(shell, tool('terminal_status', 'check', '查询项目后台命令输出，stop=true 时终止进程。',
@@ -202,6 +203,10 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
       }))
   }
   if (project.executionMode) {
+    tools.push(tool('project_env_info', 'read',
+      '探测当前项目沙箱后端（seatbelt/docker）、已安装的语言工具链版本（node/npm/pnpm/python3/go/git/docker）及允许访问的包源白名单。',
+      z.strictObject({}), envInfoOutput, async (_, __, signal) =>
+        sanitize(await collectEnvInfo(terminals?.backend ?? 'unavailable', terminals?.allowedRegistries ?? [], signal))))
     tools.push(tool('local_http_request', 'read',
       '向本机回环服务 http://127.0.0.1:<port> 或 http://localhost:<port> 发送 HTTP 请求自测后端 API（禁用 8787 与外网、不跟随重定向）。返回状态码、响应头和响应体。',
       httpProbeInput, httpProbeOutput, async (input, _, signal) => sanitize(await runLocalHttpProbe(input, signal))))
