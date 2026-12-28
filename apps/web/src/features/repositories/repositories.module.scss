@@ -1,37 +1,55 @@
 .importForm {
   display: grid;
-  gap: 12px;
-  .tabs, .files, footer { display: flex; align-items: center; gap: 6px }
-  .tabs { padding: 4px; border-radius: 24px; background: var(--sel) }
+  gap: 14px;
+  min-width: 0;
+  .tabs, .files, footer { display: flex; align-items: center; gap: 8px }
+  .tabs { padding: 4px; border-radius: 24px; background: var(--sel); gap: 4px }
   .tabs button {
-    flex: 1; padding-inline: 4px; font-size: 13px; color: var(--sub);
-    &[aria-pressed=true] { background: var(--paper); box-shadow: 0 2px 7px var(--glow); color: var(--ink) }
+    flex: 1; min-width: 0; min-height: 36px; padding: 6px 8px; border-radius: 99px;
+    font-size: 13px; color: var(--sub); cursor: pointer;
+    &[aria-pressed=true] { background: var(--paper); box-shadow: 0 2px 7px var(--glow); color: var(--ink); font-weight: 550 }
   }
   .files { flex-wrap: wrap; gap: 10px }
   .files button {
-    flex: 1; border: 1px solid var(--edge); border-radius: 14px; min-height: 64px;
-    color: var(--blue); white-space: nowrap; background: var(--tile);
-  }
-  button:not([data-variant]), summary {
-    border-radius: 99px; display: inline-flex; align-items: center; justify-content: center;
-    font-size: 14px; gap: 6px; min-height: 36px; padding: 6px 12px; cursor: pointer;
+    flex: 1; min-width: 140px; border: 1px solid var(--edge); border-radius: 14px; min-height: 64px;
+    padding: 10px 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 14px; color: var(--blue); white-space: nowrap; background: var(--tile); cursor: pointer;
     &:hover:not(:disabled) { background: var(--hover) }
   }
-  footer .submit { margin-left: auto; background: var(--cta); color: var(--on); &:hover:not(:disabled) { background: var(--cta); opacity: .86 } }
+  summary {
+    border-radius: 99px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; color: var(--blue); gap: 6px; min-height: 34px; padding: 4px 10px; cursor: pointer;
+    &:hover { background: var(--hover) }
+  }
+  footer {
+    margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--edge);
+    button {
+      border-radius: 99px; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 500; gap: 6px; min-height: 38px; padding: 7px 16px; cursor: pointer;
+      &:hover:not(:disabled) { background: var(--hover) }
+    }
+    .submit {
+      margin-left: auto; background: var(--cta); color: var(--on);
+      &:hover:not(:disabled) { background: var(--cta); opacity: .88 }
+      &:disabled { opacity: .45; cursor: not-allowed }
+    }
+  }
+  > p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--sub) }
   label { margin-top: 0 }
   details { font-size: 12px; color: var(--sub) }
-  summary { font-size: 13px; color: var(--blue) }
   ul { margin: 4px 0; padding-left: 22px; max-height: 110px; overflow: auto; overflow-wrap: anywhere }
   input[hidden] { display: none }
   .settings {
-    display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px;
-    label { margin: 0; min-width: 0 }
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px 12px;
+    .fullWidth { grid-column: 1 / -1 }
+    label { margin: 0; min-width: 0; align-content: start }
     input {
       display: flex; align-items: center; gap: 6px; height: 42px; min-width: 0;
-      padding: 8px 10px; background: var(--wash); border-radius: 11px; border: 1px solid var(--edge);
+      padding: 8px 12px; background: var(--wash); border-radius: 13px; border: 1px solid var(--edge);
       font-size: 14px;
     }
     button[data-variant] { min-height: 42px }
+    small { font-size: 12px; line-height: 1.45; margin-top: 2px }
   }
   .gitOptions {
     display: grid; gap: 12px; margin: 0; border: 1px solid var(--edge); padding: 14px;
@@ -40,7 +58,7 @@
     input { flex: none; padding: 0; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--blue) }
     small { display: block; font-size: 12px; line-height: 1.5; margin-top: 3px; font-weight: 400 }
   }
-  @media (max-width: 450px) { .settings { grid-template-columns: 1fr } }
+  @media (max-width: 480px) { .settings { grid-template-columns: 1fr } }
 }
 .trustDialog {
   position: fixed;

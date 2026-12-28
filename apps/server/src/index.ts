@@ -133,7 +133,18 @@ export function createServer({ config, database, configRoot, provider, tools = [
       return reply.code(statuses[err.code] ?? 502).send({ code: err.code, ...details })
     }
     const status = (err as { statusCode?: number }).statusCode
-    if (status && status >= 400 && status < 500) return reply.code(status).send({ code: 'BAD_REQUEST' })
+    if (status && status >= 400 && status < 500) {
+      app.log.warn({
+        code: 'BAD_REQUEST',
+        status,
+        errorCode: (err as { code?: string }).code,
+        method: _req.method,
+        url: _req.routeOptions.url,
+        contentType: _req.headers['content-type'],
+        contentLength: _req.headers['content-length']
+      })
+      return reply.code(status).send({ code: 'BAD_REQUEST' })
+    }
     app.log.error({ code: 'INTERNAL_ERROR' })
     return reply.code(500).send({ code: 'INTERNAL_ERROR' })
   })

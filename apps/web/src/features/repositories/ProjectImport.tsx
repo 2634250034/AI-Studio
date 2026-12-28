@@ -185,7 +185,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
       </details>}
     </>}
     <div className={s.settings}>
-      {admin && !preview && <label>开发权限
+      {admin && !preview && <label className={s.fullWidth}>开发权限
         <GlassSelect<ReviewMode> label="开发权限" value={permission} onChange={setPermission} disabled={create.isPending}
           options={executionMode.options.map(value => ({ value, label: executionLabels[value] }))} />
         <small>{permission === 'auto' ? '允许模型和 Bot 在项目内自动改删文件并运行命令，仅用于可信项目。' :

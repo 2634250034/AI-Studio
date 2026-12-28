@@ -2,7 +2,7 @@ import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
-import { Bot, CalendarDays, Cpu, Folder, Gauge, LayoutDashboard, LogOut, MessagesSquare, Monitor, Moon, PanelLeft, PanelLeftOpen, PanelRight, Settings2, Sparkles, SquarePen, Sun } from 'lucide-react'
+import { Bot, CalendarDays, Cpu, Folder, Gauge, KeyRound, LayoutDashboard, LogOut, MessagesSquare, Monitor, Moon, PanelLeft, PanelLeftOpen, PanelRight, Settings2, Sparkles, SquarePen, Sun } from 'lucide-react'
 import { Glass, GlassSystemProvider } from 'open-glass-ui'
 import { Account } from './account'
 import { AuthGate } from './features/auth'
@@ -43,12 +43,13 @@ function ThemePicker({ theme, setTheme }: { theme: Theme; setTheme(value: Theme)
 
 interface NavProps {
   folded: boolean
+  preview: boolean
   dismiss(): void
   collapse(): void
   editProfile(): void
 }
 
-function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
+function Sidebar({ dismiss, collapse, editProfile, folded, preview }: NavProps) {
   const { user, logout } = useContext(Account)!
   const rail = useDockMotion(folded)
   const library = useWorkspace(state => state.library)
@@ -77,6 +78,7 @@ function Sidebar({ dismiss, collapse, editProfile, folded }: NavProps) {
       onClick={() => go(path)}><Icon size={18} />{!folded && <span data-dock-label>{label}</span>}</button>)}
     {folded ? <>
       <button data-dock aria-current={pathname === '/projects' ? 'page' : undefined} title="本地项目" aria-label="本地项目" onClick={() => go('/projects')}><Folder size={18} /></button>
+      {user.admin && !preview && <button data-dock aria-pressed={library === 'credentials'} title="我的凭证" aria-label="我的凭证" onClick={() => show('credentials')}><KeyRound size={18} /></button>}
       {user.admin && <button data-dock aria-pressed={library === 'quota'} title="剩余额度" aria-label="剩余额度" onClick={() => show('quota')}><Gauge size={18} /></button>}
       <button data-dock title="展开项目对话" aria-label="展开项目对话" onClick={collapse}><MessagesSquare size={18} /></button>
     </> : <>
@@ -156,7 +158,7 @@ export function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: T
     return () => window.removeEventListener('keydown', escape)
   }, [closeDebug, debugOpen, narrow, profile, library])
   useEffect(() => { document.title = (title || '工作台') + ' · AI Studio' }, [title])
-  const sidebar = <Sidebar folded={iconOnly} dismiss={() => { setNavOpen(false); closeDebug() }}
+  const sidebar = <Sidebar folded={iconOnly} preview={health.data?.preview ?? true} dismiss={() => { setNavOpen(false); closeDebug() }}
     collapse={() => {
       if (narrow) setNavOpen(false)
       else {

@@ -34,11 +34,12 @@
   strong { display: block; font-size: 26px; font-weight: 550; overflow-wrap: anywhere }
   p, small { color: var(--sub); font-size: 13px; line-height: 1.65 }
   p[role=alert] { color: var(--danger) }
-  label { display: grid; gap: 6px; font-size: 13px; margin: 15px 0 0 }
-  input { padding: 10px 12px; background: var(--wash); border-radius: 11px; border: 1px solid var(--edge); font-size: 15px; width: 100% }
+  label { display: grid; align-content: start; gap: 6px; font-size: 13px; margin: 15px 0 0 }
+  input { padding: 10px 12px; background: var(--wash); border-radius: 11px; border: 1px solid var(--edge); font-size: 15px; width: 100%; min-width: 0 }
   .close { display: grid; place-items: center; border-radius: 50%; position: absolute; right: 17px; top: 22px; width: 35px; height: 35px; &:hover { background: var(--hover) } }
   .primary { display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--cta); color: var(--on); margin-top: 20px; padding: 9px 17px; border-radius: 12px; margin-left: auto }
 }
+.importDialog { width: min(560px, calc(100% - 28px)); }
 .list {
   margin: 14px 0;
   > * { display: flex; align-items: center; text-align: left; gap: 13px; width: 100%; padding: 14px 10px; border-bottom: 1px solid var(--edge) }
@@ -121,13 +122,166 @@
   .addCard { min-height: 124px }
 }
 
-.credentialsTrigger, .credentials > button {
-  display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px;
-  border: 1px solid var(--edge); border-radius: 10px; color: var(--ink); white-space: nowrap;
+.credentialsDialog {
+  width: min(740px, calc(100% - 28px));
+  padding: 22px 24px 24px;
 }
-.credentials {
-  display: grid; gap: 10px; justify-items: start; margin-top: 16px;
+.credentialsLayout {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 16px;
+  min-height: 330px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+}
+.credentialsNav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 12px;
+  border-right: 1px solid var(--edge);
+  min-width: 0;
+}
+.credentialsItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background .15s;
+  &:hover { background: var(--hover) }
+  &[aria-selected=true] {
+    background: var(--sel);
+    .credentialsIcon { color: var(--blue); background: var(--paper); box-shadow: 0 1px 4px var(--glow) }
+    b { color: var(--ink); font-weight: 600 }
+  }
+}
+.credentialsIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--wash);
+  color: var(--sub);
+}
+.credentialsMeta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  b { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  small { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--sub); line-height: 1.2 }
+}
+.credentialsDot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+  &[data-connected=true] { background: light-dark(#16a34a, #4ade80) }
+}
+.credentialsPane {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 2px 2px 2px 4px;
+}
+.credentialsPaneHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  h3 {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0 0 4px;
+  }
+  p { margin: 0; font-size: 13px; color: var(--sub); line-height: 1.55 }
+}
+.credentialsBadge {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--wash);
+  border: 1px solid var(--edge);
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  &[data-connected=true] {
+    color: light-dark(#047a56, #6be6b7);
+    border-color: color-mix(in srgb, light-dark(#047a56, #6be6b7) 30%, transparent);
+    background: color-mix(in srgb, light-dark(#047a56, #6be6b7) 9%, transparent);
+  }
+}
+.credentialsEmpty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 18px;
+  border: 1px dashed var(--edge);
+  border-radius: 16px;
+  background: var(--tile);
+  text-align: center;
+  p { max-width: 300px; margin: 0; font-size: 13px; color: var(--sub); line-height: 1.6 }
+}
+.credentialsEmptyIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--wash);
+  color: var(--sub);
+}
+.credentials, .credentialsCard {
+  display: grid; gap: 10px; justify-items: stretch; min-width: 0;
   p, h3, ul { margin: 0; }
-  a { display: inline-flex; align-items: center; gap: 5px; color: var(--blue); }
+  a { display: inline-flex; align-items: center; gap: 5px; color: var(--blue); text-decoration: none; &:hover { text-decoration: underline } }
 }
-.deviceCode { font-size: 20px; letter-spacing: .12em; user-select: all; }
+.credentials { margin-top: 0; }
+.credentialsCard {
+  padding: 14px; border: 1px solid var(--edge); border-radius: 16px; background: var(--tile);
+}
+.credentialsRow {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  font-size: 13px; color: var(--sub);
+  b { color: var(--ink); font-weight: 600; }
+}
+.credentialsActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.credentialBtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 34px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 10px;
+  background: var(--paper); color: var(--ink); font-size: 13px; font-weight: 500; white-space: nowrap;
+  cursor: pointer; justify-self: start;
+  &:hover:not(:disabled) { background: var(--hover) }
+  &:disabled { opacity: .6; cursor: not-allowed }
+}
+.credentialLink { color: var(--blue); font-size: 13px; padding: 0 2px; cursor: pointer; }
+.deviceBox {
+  display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--wash); border: 1px solid var(--edge);
+}
+.deviceRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.deviceCode { font-size: 20px; font-weight: 650; letter-spacing: .12em; user-select: all; }
+@media (max-width: 580px) {
+  .credentialsLayout { grid-template-columns: 1fr; min-height: 0; gap: 14px }
+  .credentialsNav {
+    flex-direction: row; overflow-x: auto; padding-right: 0; padding-bottom: 10px;
+    border-right: 0; border-bottom: 1px solid var(--edge);
+  }
+  .credentialsItem { flex: 0 0 auto; width: auto; padding: 7px 11px }
+  .credentialsPane { padding: 0 }
+}

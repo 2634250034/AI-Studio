@@ -7,7 +7,7 @@ interface Workspace {
   selectScope(mode: 'project' | 'workflow', projectId: string | null): void
   skill: string | null
   setSkill(skill: string | null): void
-  library: 'skills' | 'quota' | null
+  library: 'skills' | 'quota' | 'credentials' | null
   setLibrary(panel: Workspace['library']): void
   modelName: string
   depth: Effort

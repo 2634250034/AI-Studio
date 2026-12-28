@@ -1,16 +1,17 @@
-import { useContext, useState } from 'react'
+import { useContext } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
-import { Check, ChevronRight, Folder, Gauge, Sparkles, X } from 'lucide-react'
+import { Check, ChevronRight, Folder, Gauge, KeyRound, Sparkles, X } from 'lucide-react'
 import type { Project, Quota, WorkspaceInfo } from '@studio/shared'
 import { Account } from '../account'
 import { api } from '../api'
 import { useWorkspace } from '../workspace'
 import { Glass } from 'open-glass-ui'
+import { CredentialsPanel } from './ProjectCredentials'
 import s from './library.module.scss'
 
-const titles = { skills: 'Skills', quota: '剩余额度' }
+const titles = { skills: 'Skills', quota: '剩余额度', credentials: '我的凭证' }
 
 function useCatalog() {
   return useQuery({ queryKey: ['workspace'], staleTime: 60_000,
@@ -37,6 +38,7 @@ export function Resources({ dismiss }: { dismiss(): void }) {
   const { data: info } = useCatalog()
   const { data: projects } = useProjects()
   const admin = useContext(Account)?.user.admin ?? false
+  const preview = useQuery({ queryKey: ['health'], queryFn: () => api<{ preview: boolean }>('/api/health') }).data?.preview ?? true
   const { data: quota, isError } = useQuota(admin)
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -48,6 +50,10 @@ export function Resources({ dismiss }: { dismiss(): void }) {
       onClick={() => { dismiss(); if (pathname !== '/projects') navigate('/projects') }}>
       <Folder /><span data-dock-label>本地项目</span><span>{projects?.length ?? '—'}</span>
     </button>
+    {admin && !preview && <button data-dock aria-pressed={library === 'credentials'}
+      onClick={() => { dismiss(); show('credentials') }}>
+      <KeyRound /><span data-dock-label>我的凭证</span>
+    </button>}
     {admin && <button className={s.credit} aria-pressed={library === 'quota'} onClick={() => { dismiss(); show('quota') }}>
       <span className={s.row} data-dock><Gauge /><span data-dock-label>剩余额度</span><ChevronRight /></span>
       <span className={s.quotaRow}>服务商余额<b>{quota ? providerAmount(quota) : failed}</b></span>
@@ -120,11 +126,12 @@ export function Library() {
     <Dialog.Portal>
       <Dialog.Overlay className={s.overlay} />
       <Dialog.Content asChild aria-describedby={undefined}>
-        <Glass material="frosted" className={s.dialog} data-library={library}>
+        <Glass material="frosted" className={s.dialog + (library === 'credentials' ? ' ' + s.credentialsDialog : '')} data-library={library}>
           <Dialog.Title>{library && titles[library]}</Dialog.Title>
           <Dialog.Close className={s.close} aria-label="关闭"><X size={19} /></Dialog.Close>
           {library === 'skills' && <Skills />}
           {library === 'quota' && <Balances />}
+          {library === 'credentials' && <CredentialsPanel />}
         </Glass>
       </Dialog.Content>
     </Dialog.Portal>
