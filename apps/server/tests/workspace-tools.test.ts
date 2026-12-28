@@ -345,3 +345,17 @@ it.runIf(supported && process.env.STUDIO_TEST_SANDBOX)('stops background process
     expect(terminals.lookup(id).read().passed).toBe(false)
   } finally { terminals.close() }
 })
+
+it('blocks local web targets and keeps downloads out of read-only projects', async () => {
+  const { outputs } = await run([
+    ['read_web_page', { url: 'https://127.0.0.1:8787/login' }],
+    ['read_web_page', { url: 'https://[::1]/' }],
+    ['download_asset', { url: 'https://example.invalid/image.png', path: '../escape.png' }]
+  ], 'auto')
+  expect(outputs.map(m => m.result)).toMatchObject([
+    { code: 'WEB_ADDRESS_BLOCKED' }, { code: 'WEB_ADDRESS_BLOCKED' }, { code: 'FILE_FORBIDDEN' }
+  ])
+  store.setExecutionMode(projectId, 'readonly')
+  const blocked = await run([['download_asset', { url: 'https://example.invalid/image.png', path: 'image.png' }]], 'auto')
+  expect(blocked.outputs[0].result).toMatchObject({ code: 'TOOL_FORBIDDEN' })
+})

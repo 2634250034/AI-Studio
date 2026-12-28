@@ -2,7 +2,7 @@ import { GlassSelect } from '../../components/GlassSelect'
 import { useState, type ReactNode } from 'react'
 import { Activity, ChevronRight, Cpu, Layers, Sparkles, Wrench } from 'lucide-react'
 import { ModelIcon } from '../../components/ModelIcon'
-import { modelBrand, type Span, type SpanData, type Trace } from '@studio/shared'
+import { modelBrand, type Json, type Span, type SpanData, type Trace } from '@studio/shared'
 import { cost, pretty, time, unavailable, type Inspection } from './inspect'
 import css from './panel.module.scss'
 
@@ -40,6 +40,34 @@ function Measures({ data }: { data: SpanData['LLMGeneration'] }) {
   </>
 }
 
+function sourceLink(value: Json | undefined, label?: Json) {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' || url.username || url.password) return null
+    return <a className={css.link} href={url.href} target="_blank" rel="noopener noreferrer">
+      {typeof label === 'string' && label ? label : url.href}
+    </a>
+  } catch { return null }
+}
+
+function WebToolDetails({ name, rawResult }: SpanData['ToolCall']) {
+  if (name === 'web_search' && Array.isArray(rawResult)) {
+    return <><p className={css.caption}>搜索来源</p><ul>{rawResult.map((item, index) =>
+      item && typeof item === 'object' && !Array.isArray(item)
+        ? <li key={index}>{sourceLink(item.url, item.title)}</li> : null)}</ul></>
+  }
+  if (!rawResult || typeof rawResult !== 'object' || Array.isArray(rawResult)) return null
+  if (name === 'read_web_page') return <>{sourceLink(rawResult.url, rawResult.title)}</>
+  if (name === 'download_asset') return <>
+    <p className={css.caption}>素材下载</p>
+    {sourceLink(rawResult.source)}
+    <Metric label="项目路径" value={typeof rawResult.path === 'string' ? rawResult.path : null} />
+    <Metric label="字节数" value={typeof rawResult.bytes === 'number' ? rawResult.bytes : null} />
+  </>
+  return null
+}
+
 function Payload({ span, showRequest }: { span: Span; showRequest: (id: string) => void }) {
   if (!span.data) return <p>{omitted(span)}</p>
   switch (span.kind) {
@@ -53,6 +81,7 @@ function Payload({ span, showRequest }: { span: Span; showRequest: (id: string) 
       return <>
         <Metric label="调用 ID" value={span.data.callId} />
         <Code label="工具参数" text={JSON.stringify(span.data.arguments, null, 2)} />
+        <WebToolDetails {...span.data} />
         <Code label="原始返回" text={JSON.stringify(span.data.rawResult, null, 2)} />
       </>
     case 'LLMGeneration':

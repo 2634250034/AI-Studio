@@ -254,7 +254,7 @@ export interface RunInput {
 }
 export interface Tool {
   commandPreview?: (input: unknown) => string
-  access?: 'read' | 'write' | 'check'
+  access?: 'read' | 'write' | 'check' | 'asset'
   source?: ToolSource
   name: string
   description: string
