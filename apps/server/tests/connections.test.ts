@@ -216,7 +216,9 @@ it('rotates a private refresh token once for concurrent requests, never on the s
     }
   })
   const { createConnections } = await import('../src/connections')
-  const personal = createConnections(config, false, root)
+  const publicConfig = { ...config, auth: { ...config.auth!, publicOrigin: 'https://studio.example.invalid' } }
+  expect(() => begin(publicConfig, 'chatgpt', 'host')).toThrow('LOGIN_NOT_CONFIGURED')
+  const personal = createConnections(publicConfig, false, root)
   const dispatch = personal.provider('admin', personal.models('admin')[0])
   const sent: Request[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, options: RequestInit) => {

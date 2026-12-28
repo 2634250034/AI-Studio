@@ -45,7 +45,8 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
   const origin = config.auth?.publicOrigin ?? ''
   const chatgpt = !!root && /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)
   const google = !!root && !!config.modelAuth?.google
-  const allowed = (service: LoginService) => preview || (service === 'chatgpt' ? chatgpt : google)
+  const canStartLogin = (service: LoginService) => service === 'chatgpt' ? chatgpt : google
+  const allowed = (service: LoginService) => preview || (service === 'chatgpt' ? !!root : google)
   const accounts = (owner: string) => vault.read().accounts.filter(a => a.owner === owner)
   function selected(owner: string) {
     const saved = vault.read().selected[owner]
@@ -186,7 +187,7 @@ export function createConnections(config: RuntimeConfig, preview: boolean, root?
       const owner = req.user.id
       const old = id ? vault.find(owner, id) : undefined
       if (old && old.service !== service) throw new StudioError('NOT_FOUND')
-      if (preview || !allowed(service)) throw new StudioError('LOGIN_NOT_CONFIGURED')
+      if (preview || !canStartLogin(service)) throw new StudioError('LOGIN_NOT_CONFIGURED')
       if (accounts(owner).length >= 20 && !old) throw new StudioError('ACCOUNT_LIMIT')
       for (const [key, item] of attempts) {
         if (item.until < Date.now() || item.session === req.sessionRevision) attempts.delete(key)

@@ -44,8 +44,8 @@ export function CenterTabs({ section }: { section: Section }) {
   </Glass>
 }
 
-function AccountRow({ account, active, pending, onSelect, onRefresh, onLogin, onRemove }: {
-  account: PersonalAccount; active: string | null; pending: boolean
+function AccountRow({ account, active, pending, canLogin, onSelect, onRefresh, onLogin, onRemove }: {
+  account: PersonalAccount; active: string | null; pending: boolean; canLogin: boolean
   onSelect(name: string): void; onRefresh(): void; onLogin(): void; onRemove(): void
 }) {
   const selected = account.models.find(m => m.name === active)
@@ -66,7 +66,8 @@ function AccountRow({ account, active, pending, onSelect, onRefresh, onLogin, on
       <button className={s.primary} disabled={pending || !model || selected?.name === model.name}
         onClick={() => onSelect(model.name)}>{selected && model.name === selected.name ? '使用中' : '启用'}</button>
       <button title="刷新模型列表" aria-label="刷新模型列表" disabled={pending} onClick={onRefresh}><RefreshCw size={16} /></button>
-    </div> : <button className={s.secondary} disabled={pending} onClick={onLogin}>重新登录</button>}
+    </div> : canLogin ? <button className={s.secondary} disabled={pending} onClick={onLogin}>重新登录</button>
+      : <small>重新授权需使用本机登录入口。</small>}
     {account.status !== 'signedOut' && <button className={s.unlink} title="断开账号" aria-label={'断开 ' + account.label}
       disabled={pending} onClick={onRemove}><Unplug size={16} /></button>}
   </div>
@@ -134,6 +135,7 @@ export function ConnectionsPage() {
     {notice && <p role="status" className={s.note}>{notice}</p>}
     {!!data.accounts.length && <Glass material="regular" className={s.list}>
       {data.accounts.map(a => <AccountRow key={a.id} account={a} pending={pending} active={data.selected}
+        canLogin={data.preview || (a.service === 'chatgpt' ? data.chatgpt : data.google)}
         onSelect={choose} onLogin={() => login(a.service, a.id)} onRemove={() => setRemove(a)}
         onRefresh={() => act(async () => {
           await api(path + '/' + a.id + '/refresh', { method: 'POST' })
@@ -143,7 +145,7 @@ export function ConnectionsPage() {
     <div className={s.signins}>
       <Glass material="regular" className={s.signin}>
         <h3><ModelIcon brand="openai" size={24} />ChatGPT</h3><p>符合条件的 Plus 或 Pro 账号可以授权使用套餐。额度与其他应用共享。</p>
-        {!data.preview && !data.chatgpt && <p>请通过本机 127.0.0.1 的正式服务授权。</p>}
+        {!data.preview && !data.chatgpt && <p>公网可使用已保存的授权。新增或重新授权需使用本机登录入口。</p>}
         <a href={usage} target="_blank" rel="noreferrer">管理套餐用量 <ExternalLink size={13} /></a>
         <button className={s.primary} disabled={pending || (!data.chatgpt && !data.preview)} onClick={() => login('chatgpt')}>
           {data.preview ? '模拟 ChatGPT 授权' : 'Continue with ChatGPT'}<ArrowUpRight size={15} /></button>
