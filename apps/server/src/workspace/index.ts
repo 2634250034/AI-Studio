@@ -7,9 +7,10 @@ import { applyEdit, create, difference, digest, filePath, patch, rejectContent, 
 import { shellInput, shellOutput, type createTerminals } from './terminal'
 import { branchInput, commitInput, githubWorkspace, gitOutput, publishInput, publishOutput } from './github'
 import { downloadAsset, readWeb, searchWeb, sources, webUrl } from './web'
+import { findChrome, httpProbeInput, httpProbeOutput, inspectLocalPage, inspectPageInput, inspectPageOutput, runLocalHttpProbe } from './inspect'
 import { runCheck } from './checks'
 
-export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'web_search', 'read_web_page', 'download_asset', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
+export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'local_http_request', 'inspect_local_page', 'web_search', 'read_web_page', 'download_asset', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
 const folder = z.string().max(4096).default('')
 const offset = z.int().min(0).max(1000000).default(0)
 const match = z.strictObject({ path: filePath, line: z.int().positive(), text: z.string() })
@@ -199,6 +200,16 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
         if (stop) job.stop('模型停止')
         return job.read()
       }))
+  }
+  if (project.executionMode) {
+    tools.push(tool('local_http_request', 'read',
+      '向本机回环服务 http://127.0.0.1:<port> 或 http://localhost:<port> 发送 HTTP 请求自测后端 API（禁用 8787 与外网、不跟随重定向）。返回状态码、响应头和响应体。',
+      httpProbeInput, httpProbeOutput, async (input, _, signal) => sanitize(await runLocalHttpProbe(input, signal))))
+    if (findChrome()) {
+      tools.push(tool('inspect_local_page', 'read',
+        '用无头 Chrome 打开本机回环页面 http://127.0.0.1:<port> 进行运行态与 UI 自审（禁用 8787、外网及跨源子资源请求），返回状态码、标题、可见文本摘要、桌面/移动端横向溢出、Console 报错、JS 异常与失败请求。不保存截图。',
+        inspectPageInput, inspectPageOutput, async (input, _, signal) => sanitize(await inspectLocalPage(input, signal))))
+    }
   }
   if (allowed.length && !project.executionMode) {
     const schema = z.strictObject({ name: z.enum(allowed.map(c => c.name)) })
