@@ -21,6 +21,7 @@ import { openDatabase } from '@studio/database'
 import { ChatInput, CreateConversation, ConversationPage, HistoryPage, IdParam, StudioError,
   type AgentEvent, type Provider, type Tool, type Role, type Store, type WorkspaceInfo } from '@studio/shared'
 import { githubCredentials } from './repositories/githubCredentials'
+import { userCredentials } from './repositories/userCredentials'
 import { registerProjects } from './projects'
 import { createQuotaReader } from './quota'
 import { z, ZodError } from 'zod'
@@ -69,7 +70,8 @@ export function createServer({ config, database, configRoot, provider, tools = [
   const store = openDatabase(database, { details: config.trace.enabled, sanitize })
   const dependencies = { config, store, provider: provider ?? createProvider(config), skills }
   const github = githubCredentials(config.githubApp, preview ? undefined : configRoot)
-  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview, github.current)
+  const credentials = userCredentials(preview ? undefined : configRoot)
+  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview, github.current, credentials.figmaToken)
   const taskManager = new GenerationManager()
   const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
   const publicOrigin = config.auth?.publicOrigin
@@ -123,6 +125,8 @@ export function createServer({ config, database, configRoot, provider, tools = [
         GITHUB_DEVICE_FAILED: 409, GITHUB_DEVICE_BUSY: 429, GITHUB_APP_ACCESS_DENIED: 403, GITHUB_NETWORK_ERROR: 502,
         GITHUB_REPOSITORY_MISMATCH: 409, GITHUB_APP_KEY_INVALID: 503,
         GITHUB_REPO_CREATE_DENIED: 403, GITHUB_REPO_EXISTS: 409,
+        FIGMA_TOKEN_INVALID: 401, FIGMA_NOT_CONFIGURED: 400, FIGMA_URL_INVALID: 400, FIGMA_NETWORK_ERROR: 502,
+        CREDENTIAL_EXISTS: 409, CREDENTIALS_UNSAFE: 500,
         INVALID_GITHUB_URL: 400, PREVIEW_CLONE_DISABLED: 403, IMPORT_TIMEOUT: 504, GITHUB_CLONE_FAILED: 502,
         INVALID_UPLOAD: 400, UPLOAD_LIMIT: 413, IMPORT_FAILED: 500, GIT_HISTORY_FAILED: 502, IMPORT_BUSY: 429,
         CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, TASK_INTERRUPTED: 409, SERVER_RESTARTED: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
@@ -163,6 +167,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
     return { ok: true }
   })
   github.register(app, isCurrentSession)
+  credentials.register(app, isCurrentSession)
   registerProjects(app, workspace, !!demo, sanitize, preview)
   registerFiles(app, { scope: workspace, sanitize })
   if (!preview) registerInspector(app, workspace, sanitize)

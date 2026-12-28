@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Figma, Github, Globe } from 'lucide-react'
+import { ExternalLink, Figma, Github, Globe, Trash2 } from 'lucide-react'
 import { api, ApiError } from '../api'
 import { GlassSelect } from './GlassSelect'
 import s from './library.module.scss'
@@ -8,10 +8,15 @@ import s from './library.module.scss'
 type Credentials = { configured: boolean; login: string | null }
 type Device = { code: string; expiresAt: number; intervalMs: number; url: string }
 type Poll = { status: 'pending'; intervalMs: number } | { status: 'ready'; login: string } | { status: 'denied' | 'expired' }
+type FigmaStatus = { configured: boolean; handle: string | null; email: string | null; hint: string | null; updatedAt: number | null }
+type ApiCredential = { id: string; name: string; baseUrl: string; headerName: string; hint: string; updatedAt: number }
 export type GitHubRepository = { name: string; private: boolean; defaultBranch: string; installationId: string }
+
 const endpoint = '/api/projects/credentials/github'
 const credentialsKey = ['project-github-credentials']
 const repositoriesKey = ['github-account-repositories']
+const figmaKey = ['user-figma-credential']
+const apisKey = ['user-api-credentials']
 
 function errorMessage(error: unknown) {
   if (error instanceof ApiError) {
@@ -19,6 +24,10 @@ function errorMessage(error: unknown) {
     if (error.code === 'GITHUB_DEVICE_FAILED') return 'GitHub 授权失败或已过期，请重新授权。'
     if (error.code === 'GITHUB_NETWORK_ERROR') return '连接 GitHub 失败，请检查网络后重试。'
     if (error.code === 'GITHUB_DEVICE_BUSY') return '正在获取设备码，请稍后再试。'
+    if (error.code === 'FIGMA_TOKEN_INVALID') return 'Figma Token 无效或权限不足，请重新生成后重试。'
+    if (error.code === 'FIGMA_NETWORK_ERROR') return '连接 Figma 失败，请检查网络后重试。'
+    if (error.code === 'CREDENTIAL_EXISTS') return '同名凭证已存在，请更换名称或先删除旧项。'
+    if (error.code === 'INVALID_INPUT') return '请检查输入格式（API 地址需为 HTTPS，不能含查询参数）。'
   }
   return '暂时无法完成，请稍后重试。'
 }
@@ -155,55 +164,191 @@ export function GitHubRepositoryPicker({ repository, onSelect, disabled, bare = 
   return <GitHubAuthorization auto bare={bare} repository={repository} onSelect={onSelect} disabled={disabled} />
 }
 
+function FigmaCredentials() {
+  const client = useQueryClient()
+  const [token, setToken] = useState('')
+  const [notice, setNotice] = useState('')
+  const info = useQuery({ queryKey: figmaKey, queryFn: ({ signal }) => api<FigmaStatus>('/api/credentials/figma', { signal }) })
+
+  const save = useMutation({
+    mutationFn: () => api<FigmaStatus>('/api/credentials/figma', { method: 'PUT', body: { token: token.trim() } }),
+    onSuccess: data => {
+      client.setQueryData(figmaKey, data)
+      setToken('')
+      setNotice('Figma Token 已验证并加密保存在本机受限目录。')
+    },
+    onError: error => setNotice(errorMessage(error))
+  })
+  const verify = useMutation({
+    mutationFn: () => api<FigmaStatus>('/api/credentials/figma/verify', { method: 'POST', body: {} }),
+    onSuccess: data => {
+      client.setQueryData(figmaKey, data)
+      setNotice('Figma 连接有效。')
+    },
+    onError: error => setNotice(errorMessage(error))
+  })
+  const remove = useMutation({
+    mutationFn: () => api('/api/credentials/figma', { method: 'DELETE' }),
+    onSuccess: () => {
+      client.setQueryData<FigmaStatus>(figmaKey, { configured: false, handle: null, email: null, hint: null, updatedAt: null })
+      setNotice('已断开 Figma 凭证。')
+    },
+    onError: error => setNotice(errorMessage(error))
+  })
+
+  return <section className={s.credentials}>
+    {info.data?.configured && <div className={s.credentialsCard}>
+      <div className={s.credentialsRow}>
+        <span>账号 <b>{info.data.handle}</b>{info.data.email ? ` · ${info.data.email}` : ''}</span>
+        <code className={s.secretMask}>{info.data.hint}</code>
+      </div>
+      <div className={s.credentialsActions}>
+        <button type="button" className={s.credentialBtn} disabled={verify.isPending} onClick={() => verify.mutate()}>
+          {verify.isPending ? '验证中…' : '验证连接'}
+        </button>
+        <button type="button" className={s.credentialBtn} disabled={remove.isPending} onClick={() => remove.mutate()}>
+          断开 Figma
+        </button>
+      </div>
+    </div>}
+    <form className={s.credentialForm} onSubmit={event => {
+      event.preventDefault()
+      if (token.trim().length >= 10 && !save.isPending) save.mutate()
+    }}>
+      <label>{info.data?.configured ? '更新 Personal Access Token' : 'Personal Access Token'}
+        <input type="password" autoComplete="off" placeholder="粘贴 figd_...（仅保存在服务端 0600 文件）"
+          value={token} disabled={save.isPending} onChange={e => setToken(e.target.value)} />
+      </label>
+      <div className={s.credentialsActions}>
+        <button type="submit" className={s.credentialBtn} disabled={token.trim().length < 10 || save.isPending}>
+          {save.isPending ? '正在验证并保存…' : info.data?.configured ? '更新并验证' : '验证并连接'}
+        </button>
+      </div>
+      <small>配置后，对话中自动挂载 <code>read_figma_node</code> 只读工具，模型不接触原始 Token。</small>
+    </form>
+    {notice && <p role="status">{notice}</p>}
+  </section>
+}
+
+function NetworkApiCredentials() {
+  const client = useQueryClient()
+  const [name, setName] = useState('')
+  const [baseUrl, setBaseUrl] = useState('')
+  const [headerName, setHeaderName] = useState('Authorization')
+  const [token, setToken] = useState('')
+  const [notice, setNotice] = useState('')
+  const list = useQuery({ queryKey: apisKey, queryFn: ({ signal }) => api<ApiCredential[]>('/api/credentials/apis', { signal }) })
+
+  const add = useMutation({
+    mutationFn: () => api<ApiCredential[]>('/api/credentials/apis', {
+      method: 'POST',
+      body: { name: name.trim(), baseUrl: baseUrl.trim(), headerName: headerName.trim() || 'Authorization', token: token.trim() }
+    }),
+    onSuccess: data => {
+      client.setQueryData(apisKey, data)
+      setName('')
+      setBaseUrl('')
+      setToken('')
+      setNotice('凭证已保存（不会在前端或日志回显完整密钥）。')
+    },
+    onError: error => setNotice(errorMessage(error))
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => api('/api/credentials/apis/' + encodeURIComponent(id), { method: 'DELETE' }),
+    onSuccess: (_res, id) => {
+      client.setQueryData<ApiCredential[]>(apisKey, old => (old ?? []).filter(item => item.id !== id))
+      setNotice('已删除该凭证。')
+    },
+    onError: error => setNotice(errorMessage(error))
+  })
+
+  return <section className={s.credentials}>
+    {!!list.data?.length && <div className={s.apiCredList}>
+      {list.data.map(item => <div key={item.id} className={s.apiCredItem}>
+        <div>
+          <b>{item.name}</b>
+          <small>{item.baseUrl} · {item.headerName}: <code className={s.secretMask}>{item.hint}</code></small>
+        </div>
+        <button type="button" className={s.credentialIconBtn} aria-label={'删除 ' + item.name}
+          disabled={remove.isPending} onClick={() => remove.mutate(item.id)}><Trash2 size={15} /></button>
+      </div>)}
+    </div>}
+    <form className={s.credentialForm} onSubmit={event => {
+      event.preventDefault()
+      if (name.trim() && baseUrl.trim() && token.trim() && !add.isPending) add.mutate()
+    }}>
+      <div className={s.credentialGrid}>
+        <label>凭证名称<input placeholder="例如 stripe-api" value={name} disabled={add.isPending} onChange={e => setName(e.target.value)} /></label>
+        <label>请求头<input placeholder="Authorization" value={headerName} disabled={add.isPending} onChange={e => setHeaderName(e.target.value)} /></label>
+      </div>
+      <label>HTTPS 基础地址<input placeholder="https://api.example.com" value={baseUrl} disabled={add.isPending} onChange={e => setBaseUrl(e.target.value)} /></label>
+      <label>密钥 / Token<input type="password" autoComplete="off" placeholder="保存后仅显示脱敏掩码" value={token} disabled={add.isPending} onChange={e => setToken(e.target.value)} /></label>
+      <div className={s.credentialsActions}>
+        <button type="submit" className={s.credentialBtn} disabled={!name.trim() || !baseUrl.trim() || !token.trim() || add.isPending}>
+          {add.isPending ? '保存中…' : '添加凭证'}
+        </button>
+      </div>
+    </form>
+    {notice && <p role="status">{notice}</p>}
+  </section>
+}
+
 type CredentialKey = 'github' | 'figma' | 'network'
 interface CredentialEntry {
   id: CredentialKey
   label: string
   description: string
   icon: ReactNode
-  ready: boolean
-  emptyHint?: string
 }
 
 const credentialEntries: readonly CredentialEntry[] = [
   {
     id: 'github',
     label: 'GitHub',
-    description: '用于授权账号、列出可访问仓库及导入项目代码。',
-    icon: <Github size={17} />,
-    ready: true
+    description: '用于授权账号、列出/新建仓库及导入项目代码。',
+    icon: <Github size={17} />
   },
   {
     id: 'figma',
     label: 'Figma',
-    description: '用于连接 Figma 文件与设计规范，辅助 UI 评审与还原。',
-    icon: <Figma size={17} />,
-    ready: false,
-    emptyHint: 'Figma 凭证接入正在规划中，后续可在此配置个人访问令牌或 OAuth 授权。'
+    description: '连接 Figma 后，AI 可直接读取设计稿节点进行 UI 还原。',
+    icon: <Figma size={17} />
   },
   {
     id: 'network',
     label: '网络与 API',
-    description: '用于管理外部接口密钥、Webhook 或网络代理凭证。',
-    icon: <Globe size={17} />,
-    ready: false,
-    emptyHint: '外部网络与 API 凭证管理正在规划中，后续将统一在此集中维护。'
+    description: '集中管理外部服务的 HTTPS 接口密钥（本机 0600 隔离保存）。',
+    icon: <Globe size={17} />
   }
 ]
 
 export function CredentialsPanel() {
   const [selected, setSelected] = useState<CredentialKey>('github')
-  const info = useQuery({ queryKey: credentialsKey, queryFn: ({ signal }) => api<Credentials>(endpoint, { signal }) })
+  const githubInfo = useQuery({ queryKey: credentialsKey, queryFn: ({ signal }) => api<Credentials>(endpoint, { signal }) })
+  const figmaInfo = useQuery({ queryKey: figmaKey, queryFn: ({ signal }) => api<FigmaStatus>('/api/credentials/figma', { signal }) })
+  const apisInfo = useQuery({ queryKey: apisKey, queryFn: ({ signal }) => api<ApiCredential[]>('/api/credentials/apis', { signal }) })
+
   const active = credentialEntries.find(item => item.id === selected) ?? credentialEntries[0]
-  const githubConnected = !!info.data?.login
+  const connectedMap: Record<CredentialKey, boolean> = {
+    github: !!githubInfo.data?.login,
+    figma: !!figmaInfo.data?.configured,
+    network: !!apisInfo.data?.length
+  }
+  const statusMap: Record<CredentialKey, string> = {
+    github: connectedMap.github ? '已连接' : '未连接',
+    figma: connectedMap.figma ? '已连接' : '未连接',
+    network: apisInfo.data?.length ? `${apisInfo.data.length} 项` : '未添加'
+  }
+  const badgeMap: Record<CredentialKey, string> = {
+    github: connectedMap.github ? '@' + githubInfo.data!.login : '未连接',
+    figma: connectedMap.figma ? figmaInfo.data!.handle || '已连接' : '未连接',
+    network: apisInfo.data?.length ? `已存 ${apisInfo.data.length} 项` : '未添加'
+  }
 
   return <div className={s.credentialsLayout}>
     <nav className={s.credentialsNav} aria-label="凭证列表" role="tablist">
       {credentialEntries.map(item => {
         const isActive = item.id === selected
-        const statusText = item.id === 'github'
-          ? (githubConnected ? '已连接' : '未连接')
-          : '规划中'
         return <button
           key={item.id}
           type="button"
@@ -216,8 +361,8 @@ export function CredentialsPanel() {
           <span className={s.credentialsMeta}>
             <b>{item.label}</b>
             <small>
-              {item.id === 'github' && <i className={s.credentialsDot} data-connected={githubConnected} />}
-              {statusText}
+              <i className={s.credentialsDot} data-connected={connectedMap[item.id]} />
+              {statusMap[item.id]}
             </small>
           </span>
         </button>
@@ -229,22 +374,13 @@ export function CredentialsPanel() {
           <h3>{active.icon}{active.label}</h3>
           <p>{active.description}</p>
         </div>
-        {active.id === 'github' ? (
-          <span className={s.credentialsBadge} data-connected={githubConnected}>
-            {githubConnected ? '@' + info.data!.login : '未连接'}
-          </span>
-        ) : (
-          <span className={s.credentialsBadge}>即将支持</span>
-        )}
+        <span className={s.credentialsBadge} data-connected={connectedMap[active.id]}>
+          {badgeMap[active.id]}
+        </span>
       </header>
-      {active.id === 'github' ? (
-        <GitHubAuthorization />
-      ) : (
-        <div className={s.credentialsEmpty}>
-          <span className={s.credentialsEmptyIcon}>{active.icon}</span>
-          <p>{active.emptyHint}</p>
-        </div>
-      )}
+      {active.id === 'github' && <GitHubAuthorization />}
+      {active.id === 'figma' && <FigmaCredentials />}
+      {active.id === 'network' && <NetworkApiCredentials />}
     </div>
   </div>
 }

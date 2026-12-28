@@ -61,6 +61,25 @@ const auth = z.strictObject({
   feishu: oauthApp.optional()
 })
 
+const deployTarget = z.discriminatedUnion('kind', [
+  z.strictObject({
+    projectId: z.uuid(),
+    name,
+    kind: z.literal('webhook'),
+    url: endpoint,
+    headers: z.record(z.string(), value).default({}),
+    timeoutMs: positive.max(60000).default(30000)
+  }),
+  z.strictObject({
+    projectId: z.uuid(),
+    name,
+    kind: z.literal('command'),
+    command: value.refine(path => isAbsolute(path) && !path.includes('\0')),
+    args: z.array(z.string().max(2048).refine(arg => !arg.includes('\0'))).max(48).default([]),
+    timeoutMs: positive.max(300000).default(120000)
+  })
+])
+
 const schema = z.strictObject({
   personalOnly: z.boolean().optional(),
   modelAuth: z.strictObject({
@@ -119,6 +138,7 @@ const schema = z.strictObject({
     args: z.array(z.string().max(2048).refine(s => !s.includes('\0'))).max(48),
     timeoutMs: positive.max(120000).default(30000)
   })).max(64).default([]),
+  deployTargets: z.array(deployTarget).max(32).default([]),
   reviewDefault: z.enum(['auto', 'manual']).default('auto'),
   quota: z.strictObject({
     monthlyTokens: positive.nullable().default(null),
@@ -176,6 +196,12 @@ const schema = z.strictObject({
     const key = item.projectId + ':' + item.name
     if (checks.has(key)) ctx.addIssue({ code: 'custom', path: ['checkCommands', i], message: '检查名称重复' })
     checks.add(key)
+  }
+  const deploys = new Set<string>()
+  for (const [i, item] of cfg.deployTargets.entries()) {
+    const key = item.projectId + ':' + item.name
+    if (deploys.has(key)) ctx.addIssue({ code: 'custom', path: ['deployTargets', i], message: '部署目标名称重复' })
+    deploys.add(key)
   }
   const commands = new Set<string>()
   for (const [index, entry] of cfg.previewCommands.entries()) {

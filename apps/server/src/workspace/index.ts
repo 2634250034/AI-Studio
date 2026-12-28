@@ -9,9 +9,11 @@ import { branchInput, commitInput, githubWorkspace, gitOutput, publishInput, pub
 import { downloadAsset, readWeb, searchWeb, sources, webUrl } from './web'
 import { findChrome, httpProbeInput, httpProbeOutput, inspectLocalPage, inspectPageInput, inspectPageOutput, runLocalHttpProbe } from './inspect'
 import { collectEnvInfo, envInfoOutput } from './sandbox'
+import { deployOutput, executeDeploy, type DeployTarget } from './deploy'
+import { figmaReadInput, figmaReadOutput, readFigmaNode } from './figma'
 import { runCheck } from './checks'
 
-export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'project_env_info', 'local_http_request', 'inspect_local_page', 'web_search', 'read_web_page', 'download_asset', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
+export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'project_env_info', 'local_http_request', 'inspect_local_page', 'read_figma_node', 'deploy_project', 'web_search', 'read_web_page', 'download_asset', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
 const folder = z.string().max(4096).default('')
 const offset = z.int().min(0).max(1000000).default(0)
 const match = z.strictObject({ path: filePath, line: z.int().positive(), text: z.string() })
@@ -60,9 +62,11 @@ type WorkspaceOptions = Pick<Workspace, 'store' | 'projectId' | 'conversationId'
   githubApp?: RuntimeConfig['githubApp']
   currentGitHubApp?: () => RuntimeConfig['githubApp']
   checks: RuntimeConfig['checkCommands']
+  deployTargets?: readonly DeployTarget[]
+  figmaToken?: () => string | null
 }
 
-export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks, terminals, githubApp, currentGitHubApp }: WorkspaceOptions): Tool[] {
+export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks, terminals, githubApp, currentGitHubApp, deployTargets = [], figmaToken }: WorkspaceOptions): Tool[] {
   const project = store.listProjects().find(project => project.id === projectId)
   const root = project?.path
   if (!root) throw new StudioError('NOT_FOUND')
@@ -215,6 +219,26 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
         '用无头 Chrome 打开本机回环页面 http://127.0.0.1:<port> 进行运行态与 UI 自审（禁用 8787、外网及跨源子资源请求），返回状态码、标题、可见文本摘要、桌面/移动端横向溢出、Console 报错、JS 异常与失败请求。不保存截图。',
         inspectPageInput, inspectPageOutput, async (input, _, signal) => sanitize(await inspectLocalPage(input, signal))))
     }
+    if (figmaToken?.()) {
+      tools.push(tool('read_figma_node', 'read',
+        '读取用户提供的 Figma 设计稿/节点 URL（仅访问 api.figma.com），返回精简结构化图层树、尺寸、色值、字体、圆角与文案（模型不接触令牌）。',
+        figmaReadInput, figmaReadOutput, async (input, _, signal) => {
+          const token = figmaToken()
+          if (!token) throw new StudioError('FIGMA_NOT_CONFIGURED')
+          return sanitize(await readFigmaNode(token, input, signal))
+        }))
+    }
+  }
+  const projectDeploys = deployTargets.filter(d => d.projectId === projectId)
+  if (projectDeploys.length) {
+    const deploySchema = z.strictObject({ target: z.enum(projectDeploys.map(d => d.name) as [string, ...string[]]) })
+    const findTarget = (name: string) => projectDeploys.find(d => d.name === name)!
+    const deploy = tool('deploy_project', 'git',
+      '申请人工批准后触发管理员预设的受控发布/部署目标（webhook 或固定命令）。模型不可更改目标地址、密钥或参数。',
+      deploySchema, deployOutput, async ({ target }, _, signal) => sanitize(await executeDeploy(workspace, findTarget(target), signal)))
+    deploy.requiresReview = true
+    deploy.commandPreview = input => sanitize(`deploy:${deploySchema.parse(input).target}`)
+    tools.push(deploy)
   }
   if (allowed.length && !project.executionMode) {
     const schema = z.strictObject({ name: z.enum(allowed.map(c => c.name)) })
