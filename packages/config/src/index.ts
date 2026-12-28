@@ -19,6 +19,7 @@ function freeze<T>(value: T): T {
 }
 
 const fields = new Set([
+  'githubApp', 'appId', 'installationId', 'privateKeyPath', 'projects', 'repository', 'baseBranch',
   'personalOnly', 'modelAuth', 'google', 'projectId', 'modelCenter', 'providers', 'defaultModel', 'members', 'modelId', 'providerId',
   'terminal', 'backgroundMs', 'maxOutputChars', 'maxProcesses', 'projectReviewDefault', 'checkCommands', 'previewCommands', 'command', 'args', 'auth', 'publicOrigin', 'admin', 'username', 'passwordHash', 'wecom', 'dingtalk', 'feishu', 'corpId', 'agentId', 'secret', 'clientId', 'clientSecret',
   'protocol', 'API_URL', 'API_KEY', 'models', 'main', 'light', 'judge', 'compressor',

@@ -52,7 +52,7 @@ export function createScopes(base: Base, database: string, tools: Tool[], saniti
       runtime: createRuntime({
         ...base, store: chat, resolve: (name, bot) => models.resolve(user, name, bot), tools: user.admin ? tools : [],
         projectTools: enableWorkspace && user.admin ? (projectId, conversationId) => createWorkspaceTools({
-          store: chat, projectId, conversationId, sanitize, terminals, checks: base.config.checkCommands
+          store: chat, projectId, conversationId, sanitize, terminals, githubApp: base.config.githubApp, checks: base.config.checkCommands
         }) : undefined
       }),
       meetings: createMeetingService({ ...base, store: personal }, shutdown.signal)

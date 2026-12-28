@@ -253,8 +253,9 @@ export interface RunInput {
   emit: (event: AgentEvent) => void
 }
 export interface Tool {
+  requiresReview?: boolean
   commandPreview?: (input: unknown) => string
-  access?: 'read' | 'write' | 'check' | 'asset'
+  access?: 'read' | 'write' | 'check' | 'asset' | 'git'
   source?: ToolSource
   name: string
   description: string

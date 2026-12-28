@@ -148,7 +148,7 @@ export function createRuntime(dependencies: ModelDependencies & {
               return { ...worker, store, skills }
             }, mode ? {
               tools: tools.index.filter(t => project.some(p => p.name === t.name)),
-              invoke: (call, at) => tools.invoke(call, store.tracer, root, at, signal, emit, review === 'manual' ? reviews.request : undefined)
+              invoke: (call, at) => tools.invoke(call, store.tracer, root, at, signal, emit, review === 'manual' ? reviews.request : undefined, reviews.request)
             } : undefined)
             signal.throwIfAborted()
             checkBot()
@@ -161,7 +161,7 @@ export function createRuntime(dependencies: ModelDependencies & {
           for (const call of calls) {
             signal.throwIfAborted()
             const result = await tools.invoke(call, store.tracer, root, step, signal, emit,
-              review === 'manual' || (mode && !project.some(t => t.name === call.name)) ? reviews.request : undefined)
+              review === 'manual' || (mode && !project.some(t => t.name === call.name)) ? reviews.request : undefined, reviews.request)
             signal.throwIfAborted()
             store.append(conversationId, result)
           }

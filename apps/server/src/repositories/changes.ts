@@ -37,7 +37,7 @@ function command(root: string, args: string[], timeout = 10000) {
   return git(root, ['--git-dir=.git', '--work-tree=.', ...args], AbortSignal.timeout(timeout))
 }
 
-async function validRepository(root: string) {
+export async function validRepository(root: string) {
   if (await realpath(root) !== root) throw new StudioError('GIT_UNSAFE_REPO')
   const marker = join(root, '.git')
   const dir = await exists(marker)
@@ -51,7 +51,7 @@ async function validRepository(root: string) {
 }
 
 // Check the staged object, which can differ from the file currently on disk.
-async function largeEntries(root: string, staged: Change[]) {
+export async function largeEntries(root: string, staged: Change[]) {
   const paths = staged.filter(entry => entry.staged !== 'D').map(entry => entry.file)
   const large = new Set<string>()
   for (let offset = 0; offset < paths.length; offset += 64) {
@@ -83,7 +83,7 @@ async function largeEntries(root: string, staged: Change[]) {
   return staged.filter(entry => large.has(entry.file))
 }
 
-async function readStatus(root: string, sanitize: Options['sanitize']) {
+export async function readStatus(root: string, sanitize: Options['sanitize']) {
   const raw = await command(root, ['status', '--porcelain=v2', '-z', '--branch', '--no-renames',
     '--untracked-files=all', '--ignore-submodules=all'])
   const entries: Change[] = []
@@ -134,7 +134,7 @@ async function readStatus(root: string, sanitize: Options['sanitize']) {
   }
 }
 
-async function diffText(root: string, entry: Change, side: Side, sanitize: Options['sanitize'], staging = false) {
+export async function diffText(root: string, entry: Change, side: Side, sanitize: Options['sanitize'], staging = false) {
   if (!entry[side]) throw new StudioError('GIT_STALE')
   const args = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all']
   const untracked = side === 'worktree' && entry.worktree === '?'
@@ -189,8 +189,10 @@ async function fastForward(root: string, status: Awaited<ReturnType<typeof readS
   await command(root, ['merge', '--no-edit', '--ff-only', '--no-autostash', '--no-overwrite-ignore', next])
 }
 
+export const activeGitWrites = new Set<string>()
+
 export function registerChanges(app: FastifyInstance, { scope, sanitize, canWrite }: Options) {
-  const active = new Set<string>()
+  const active = activeGitWrites
   const prefix = '/api/projects/:id/git/'
   async function perform(req: FastifyRequest, operation: 'status' | 'diff' | 'stage' | 'unstage' | 'commit' | 'pull') {
     const { id } = IdParam.parse(req.params)

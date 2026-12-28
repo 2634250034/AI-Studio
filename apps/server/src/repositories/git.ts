@@ -16,7 +16,7 @@ export function githubUrl(input: string) {
   return 'https://github.com/' + owner + '/' + name + '.git'
 }
 
-export async function git(cwd: string, args: string[], signal: AbortSignal, maxBuffer = 2 * 1024 * 1024) {
+export async function git(cwd: string, args: string[], signal: AbortSignal, maxBuffer = 2 * 1024 * 1024, githubToken?: string) {
   // Do not inherit shell credentials, local credential helpers, URL rewrites, Git hooks or askpass.
   const { stdout } = await run('git', [
     '--no-pager', '--no-replace-objects', '--literal-pathspecs',
@@ -31,6 +31,10 @@ export async function git(cwd: string, args: string[], signal: AbortSignal, maxB
     env: {
       PATH: '/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin', HOME: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+      ...(githubToken && {
+        GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+        GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + githubToken).toString('base64')
+      }),
       GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C'
     }
   })

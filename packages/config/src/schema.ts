@@ -66,6 +66,15 @@ const schema = z.strictObject({
   modelAuth: z.strictObject({
     google: oauthApp.extend({ projectId: value.regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/) }).optional()
   }).default({}),
+  githubApp: z.strictObject({
+    appId: z.string().regex(/^\d{1,20}$/),
+    installationId: z.string().regex(/^\d{1,20}$/),
+    privateKeyPath: value.refine(isAbsolute),
+    projects: z.record(z.uuid(), z.strictObject({
+      repository: z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/),
+      baseBranch: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/).default('main')
+    }))
+  }).nullable().default(null),
   modelCenter: center.nullable().default(null),
   auth: auth.optional(),
   previewCommands: z.array(z.strictObject({

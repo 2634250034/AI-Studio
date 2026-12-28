@@ -14,13 +14,13 @@ export function createToolset(tools: Tool[]) {
 
   async function invoke(
     call: ToolCall, tracer: Tracer, parent: SpanRef, step: number, signal: AbortSignal, emit: RunInput['emit'],
-    requestReview?: RequestReview
+    requestReview?: RequestReview, mandatoryReview?: RequestReview
   ): Promise<Message> {
     const { callId, name } = call
     const tool = available.get(name)
     const source = tool?.source ?? 'builtin'
     const event = { callId, name, traceId: parent.traceId, source }
-    const review = tool?.access === 'read' ? undefined : requestReview
+    const review = tool?.requiresReview ? mandatoryReview ?? requestReview : tool?.access === 'read' ? undefined : requestReview
     const data: SpanData['ToolCall'] = {
       ...call, source, review: review ? 'manual' : 'auto', rawResult: null, isError: false
     }
@@ -31,7 +31,7 @@ export function createToolset(tools: Tool[]) {
     let paths: string[] = []
     let errorCode: string | undefined
     try {
-      if (!tool) throw new StudioError('TOOL_FORBIDDEN')
+      if (!tool || (tool.requiresReview && !review)) throw new StudioError('TOOL_FORBIDDEN')
       const input = tool.input.safeParse(call.arguments)
       if (!input.success) {
         paths = input.error.issues.map(issue => issue.path.join('.'))

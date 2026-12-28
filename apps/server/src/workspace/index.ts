@@ -5,10 +5,11 @@ import { FileChange, StudioError, type SpanRef, type Tool } from '@studio/shared
 import { content, list } from '../repositories/files'
 import { applyEdit, create, difference, digest, filePath, patch, rejectContent, remove, verifyPath, type Workspace } from './edits'
 import { shellInput, shellOutput, type createTerminals } from './terminal'
+import { branchInput, commitInput, githubWorkspace, gitOutput, publishInput, publishOutput } from './github'
 import { downloadAsset, readWeb, searchWeb, sources, webUrl } from './web'
 import { runCheck } from './checks'
 
-export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'web_search', 'read_web_page', 'download_asset']
+export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'web_search', 'read_web_page', 'download_asset', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
 const folder = z.string().max(4096).default('')
 const offset = z.int().min(0).max(1000000).default(0)
 const match = z.strictObject({ path: filePath, line: z.int().positive(), text: z.string() })
@@ -54,10 +55,11 @@ async function search(workspace: Workspace, input: z.infer<typeof searchInput>, 
 
 type WorkspaceOptions = Pick<Workspace, 'store' | 'projectId' | 'conversationId' | 'sanitize'> & {
   terminals?: ReturnType<typeof createTerminals>
+  githubApp?: RuntimeConfig['githubApp']
   checks: RuntimeConfig['checkCommands']
 }
 
-export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks, terminals }: WorkspaceOptions): Tool[] {
+export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks, terminals, githubApp }: WorkspaceOptions): Tool[] {
   const project = store.listProjects().find(project => project.id === projectId)
   const root = project?.path
   if (!root) throw new StudioError('NOT_FOUND')
@@ -162,6 +164,22 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
   )
   const allowed = checks.filter(c => c.projectId === projectId)
   if (project.executionMode === 'readonly') return tools.filter(t => t.access === 'read')
+  const githubBinding = githubApp?.projects[projectId]
+  if (githubApp && githubBinding) {
+    const delivery = githubWorkspace(workspace, githubApp, githubBinding)
+    const target = githubBinding.repository + ' → ' + githubBinding.baseBranch
+    const publish = tool('github_publish_pr', 'git',
+      '申请人工批准后推送指定提交并创建或复用 PR。目标 ' + target + '。请使用 git_commit_task 返回的完整提交哈希和分支。',
+      publishInput, publishOutput, (input, _, signal) => delivery.publish(input, signal))
+    publish.requiresReview = true
+    tools.push(
+      tool('git_create_task_branch', 'git', '从配置的基线分支创建并切换到 studio/ 开头的新任务分支。目标 ' + target,
+        branchInput, gitOutput, (input, _, signal) => delivery.branch(input, signal)),
+      tool('git_commit_task', 'git', '只提交明确列出的文件。需先创建任务分支，暂存区必须为空。',
+        commitInput, gitOutput, (input, _, signal) => delivery.commit(input, signal)),
+      publish
+    )
+  }
   if (project.executionMode && terminals?.enabled) {
     const shell = tool('run_terminal', 'check',
       '在项目根目录用 sh 执行开发命令，支持 npm 安装、编辑、构建、测试。仅允许项目内操作及 npm 公共包读取。禁止提权、访问密钥、发布。长驻服务用 background=true，绑定 127.0.0.1。返回 id、输出尾部及退出码，失败时检查原因并修复后重试。',
