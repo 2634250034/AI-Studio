@@ -171,10 +171,10 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
       workspace.verify()
       if (!currentGitHubApp) return
       const current = currentGitHubApp()?.projects[projectId]
-      if (!current || current.repository !== githubBinding.repository || current.baseBranch !== githubBinding.baseBranch) {
+      if (!current || current.repository !== githubBinding.repository || current.baseBranch !== githubBinding.baseBranch || current.installationId !== githubBinding.installationId) {
         throw new StudioError('GITHUB_REPOSITORY_MISMATCH')
       }
-    } }, githubApp, githubBinding)
+    } }, { ...githubApp, installationId: githubBinding.installationId ?? githubApp.installationId }, githubBinding)
     const target = githubBinding.repository + ' → ' + githubBinding.baseBranch
     const publish = tool('github_publish_pr', 'git',
       '申请人工批准后推送指定提交并创建或复用 PR。目标 ' + target + '。请使用 git_commit_task 返回的完整提交哈希和分支。',

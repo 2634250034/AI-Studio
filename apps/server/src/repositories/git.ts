@@ -41,11 +41,11 @@ export async function git(cwd: string, args: string[], signal: AbortSignal, maxB
   return stdout
 }
 
-export async function cloneGithub(url: string, directory: string, signal: AbortSignal, branch?: string | null) {
+export async function cloneGithub(url: string, directory: string, signal: AbortSignal, branch?: string | null, token?: string) {
   const remote = githubUrl(url)
   try {
     await git(directory, ['clone', '--quiet', '--single-branch', '--no-tags', '--no-recurse-submodules',
-      '--template=', ...(branch ? ['--branch', branch] : []), '--', remote, '.'], signal)
+      '--template=', ...(branch ? ['--branch', branch] : []), '--', remote, '.'], signal, undefined, token)
     if (branch) await git(directory, ['--git-dir=.git', 'symbolic-ref', '--quiet', 'HEAD'], signal)
   } catch {
     throw new StudioError(signal.aborted ? 'IMPORT_TIMEOUT' : 'GITHUB_CLONE_FAILED')

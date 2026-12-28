@@ -3,21 +3,48 @@ import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSy
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { IdParam, StudioError, type Store } from '@studio/shared'
+import { StudioError } from '@studio/shared'
 import { githubClient, type GitHubAppConfig } from './githubApp'
-import { git, githubUrl } from './git'
-import { validRepository } from './changes'
+import { githubUrl } from './git'
 
 const device = z.object({
   device_code: z.string().min(1), user_code: z.string().min(1).max(32), expires_in: z.int().positive(),
   interval: z.int().positive()
 })
-const binding = z.object({ repository: z.string(), baseBranch: z.string(), login: z.string() })
-const saved = z.object({ appId: z.string(), installationId: z.string(), projects: z.record(z.uuid(), binding) })
-const baseName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/)
+const binding = z.object({
+  repository: z.string(), baseBranch: z.string(), login: z.string(), installationId: z.string().optional()
+})
+const grant = z.object({ token: z.string().min(1), login: z.string(), expiresAt: z.number().nullable() })
+const repositorySchema = z.object({ full_name: z.string(), private: z.boolean(), default_branch: z.string(),
+  permissions: z.object({ push: z.boolean() }).optional() })
+const installationPage = z.object({ installations: z.array(z.object({ id: z.int().positive(),
+  app_id: z.int().positive(), account: z.object({ login: z.string() }).nullable()
+})) })
+const repoPage = z.object({ repositories: z.array(repositorySchema) })
+
+async function userApi(path: string, token: string, signal: AbortSignal) {
+  const response = await fetch('https://api.github.com' + path, {
+    headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json' },
+    redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])
+  }).catch(() => { throw new StudioError('GITHUB_NETWORK_ERROR') })
+  if (response.status === 401) throw new StudioError('GITHUB_DEVICE_FAILED')
+  if (!response.ok) throw new StudioError('GITHUB_APP_ACCESS_DENIED')
+  return { data: await response.json(), more: /rel="next"/.test(response.headers.get('link') ?? '') }
+}
+
+async function pages<T>(path: string, token: string, signal: AbortSignal, parse: (data: unknown) => T[]) {
+  const results: T[] = []
+  for (let page = 1; ; page++) {
+    const { data, more } = await userApi(path + '?per_page=100&page=' + page, token, signal)
+    results.push(...parse(data))
+    if (!more) return results
+  }
+}
+const saved = z.object({ appId: z.string(), installationId: z.string(), projects: z.record(z.uuid(), binding), account: grant.optional() })
+const baseName = z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/)
 type Attempt = {
   code: string; until: number; next: number; interval: number; pending?: boolean;
-  account?: { token: string; login: string }
+  account?: z.infer<typeof grant>
 }
 
 async function githubAuth(path: '/login/device/code' | '/login/oauth/access_token', fields: Record<string, string>) {
@@ -32,6 +59,7 @@ async function githubAuth(path: '/login/device/code' | '/login/oauth/access_toke
 export function githubCredentials(app: GitHubAppConfig | null, root?: string) {
   const directory = root && join(root, 'data')
   const path = directory && join(directory, '.github-bindings.json')
+  let account: z.infer<typeof grant> | undefined
   let bindings: z.infer<typeof saved>['projects'] = {}
   if (path && app && lstatSync(path, { throwIfNoEntry: false })) {
     const stat = lstatSync(path)
@@ -39,25 +67,35 @@ export function githubCredentials(app: GitHubAppConfig | null, root?: string) {
       throw new StudioError('GITHUB_BINDINGS_UNSAFE')
     }
     const data = saved.parse(JSON.parse(readFileSync(path, 'utf8')))
-    if (data.appId === app.appId && data.installationId === app.installationId) bindings = data.projects
+    if (data.appId === app.appId && data.installationId === app.installationId) {
+      account = data.account
+      bindings = data.projects
+    }
   }
 
   function current() {
     if (!app) return null
-    return { ...app, projects: { ...app.projects, ...bindings } }
+    const active = !!account && (account.expiresAt === null || account.expiresAt > Date.now())
+    const usable = Object.fromEntries(Object.entries(bindings).filter(([, value]) => !value.installationId || active))
+    return { ...app, projects: { ...app.projects, ...usable } }
   }
-  function persist(id: string, value: z.infer<typeof binding>) {
+  function user() {
+    if (!account || (account.expiresAt !== null && account.expiresAt <= Date.now())) throw new StudioError('GITHUB_DEVICE_FAILED')
+    return account
+  }
+
+  function persist(projects: typeof bindings, nextAccount: typeof account) {
     if (!path || !directory || !app) throw new StudioError('LOGIN_NOT_CONFIGURED')
-    const projects = { ...bindings, [id]: value }
     const temporary = path + '.' + randomUUID()
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     if (lstatSync(directory).isSymbolicLink()) throw new StudioError('GITHUB_BINDINGS_UNSAFE')
     try {
-      writeFileSync(temporary, JSON.stringify({ appId: app.appId, installationId: app.installationId, projects }), {
+      writeFileSync(temporary, JSON.stringify({ appId: app.appId, installationId: app.installationId, projects, account: nextAccount }), {
         flag: 'wx', mode: 0o600, flush: true
       })
       renameSync(temporary, path)
       bindings = projects
+      account = nextAccount
     } finally {
       try { unlinkSync(temporary) } catch { /* The file was renamed or never created. */ }
     }
@@ -66,12 +104,45 @@ export function githubCredentials(app: GitHubAppConfig | null, root?: string) {
   const attempts = new Map<string, Attempt>()
   let starting = false
 
-  function register(server: FastifyInstance, scope: (req: FastifyRequest) => Store, isCurrent: (req: FastifyRequest) => boolean) {
-    const prefix = '/api/projects/credentials/github'
-    function session(req: FastifyRequest) {
-      if (!root || !req.user.admin || !isCurrent(req)) throw new StudioError('FORBIDDEN')
-      return req.user.id + ':' + (req.sessionRevision ?? '')
+  let currentSession: ((req: FastifyRequest) => boolean) | undefined
+  function session(req: FastifyRequest) {
+    if (!root || !req.user.admin || !currentSession?.(req)) throw new StudioError('FORBIDDEN')
+    return req.user.id + ':' + (req.sessionRevision ?? '')
+  }
+
+  async function installations(token: string, signal: AbortSignal) {
+    return (await pages('/user/installations', token, signal, data => installationPage.parse(data).installations))
+      .filter(item => String(item.app_id) === app?.appId && item.account)
+  }
+
+  async function authorizeImport(req: FastifyRequest, repository: string, installationId: string, signal: AbortSignal) {
+    session(req)
+    const signedIn = user()
+    if (!app) throw new StudioError('LOGIN_NOT_CONFIGURED')
+    const name = githubUrl(repository).slice('https://github.com/'.length, -4)
+    const installation = (await installations(signedIn.token, signal)).find(item => String(item.id) === installationId)
+    if (!installation || installation.account?.login.toLowerCase() !== name.split('/')[0].toLowerCase()) {
+      throw new StudioError('GITHUB_APP_ACCESS_DENIED')
     }
+    const client = githubClient({ ...app, installationId }, name, signal)
+    const verified = await client.repository(signedIn.token)
+    const token = await client.installToken(true)
+    await client.repository(token)
+    session(req)
+    if (user() !== signedIn) throw new StudioError('GITHUB_DEVICE_FAILED')
+    const baseBranch = baseName.parse(verified.default_branch)
+    return { token, repository: verified.full_name, baseBranch, bind(id: string, importedBase = baseBranch) {
+      session(req)
+      if (user() !== signedIn) throw new StudioError('GITHUB_DEVICE_FAILED')
+      if (verified.permissions?.push) persist({ ...bindings, [id]: {
+        repository: verified.full_name, baseBranch: importedBase, installationId, login: signedIn.login
+      } }, signedIn)
+    } }
+  }
+
+  function register(server: FastifyInstance, isCurrent: (req: FastifyRequest) => boolean) {
+    currentSession = isCurrent
+    const prefix = '/api/projects/credentials/github'
     const cleanup = setInterval(() => {
       for (const [key, attempt] of attempts) if (attempt.until <= Date.now()) attempts.delete(key)
     }, 60000)
@@ -80,7 +151,31 @@ export function githubCredentials(app: GitHubAppConfig | null, root?: string) {
 
     server.get(prefix, async req => {
       session(req)
-      return { configured: !!app?.clientId, projects: current()?.projects ?? {} }
+      const active = account && (account.expiresAt === null || account.expiresAt > Date.now())
+      return { configured: !!app?.clientId, login: active ? account?.login : null }
+    })
+    server.get(prefix + '/repositories', async req => {
+      session(req)
+      const { token } = user()
+      const signal = AbortSignal.timeout(45000)
+      const repos = []
+      for (const installation of await installations(token, signal)) {
+        const installationId = String(installation.id)
+        const items = await pages('/user/installations/' + installationId + '/repositories', token, signal,
+          data => repoPage.parse(data).repositories)
+        repos.push(...items.map(item => ({
+          name: item.full_name, private: item.private, defaultBranch: item.default_branch, installationId
+        })))
+      }
+      session(req)
+      if (user().token !== token) throw new StudioError('GITHUB_DEVICE_FAILED')
+      return repos.sort((a, b) => a.name.localeCompare(b.name))
+    })
+    server.delete(prefix, async req => {
+      session(req)
+      attempts.clear()
+      persist({}, undefined)
+      return { ok: true }
     })
     server.post(prefix + '/device', async req => {
       const key = session(req)
@@ -104,7 +199,7 @@ export function githubCredentials(app: GitHubAppConfig | null, root?: string) {
       if (a.pending || a.next > Date.now()) return { status: 'pending', intervalMs: a.interval }
       a.pending = true
       try {
-        const token = z.object({ access_token: z.string().optional(), error: z.string().optional() }).parse(
+        const token = z.object({ access_token: z.string().optional(), expires_in: z.int().positive().optional(), error: z.string().optional() }).parse(
           await githubAuth('/login/oauth/access_token', {
             client_id: app.clientId, device_code: a.code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code'
           })
@@ -120,7 +215,9 @@ export function githubCredentials(app: GitHubAppConfig | null, root?: string) {
           const { login } = z.object({ login: z.string() }).parse(await response.json())
           session(req)
           if (attempts.get(key) !== a) throw new StudioError('GITHUB_DEVICE_FAILED')
-          a.account = { token: token.access_token, login }
+          a.account = { token: token.access_token, login, expiresAt: token.expires_in ? Date.now() + token.expires_in * 1000 : null }
+          if (account && account.login.toLowerCase() !== login.toLowerCase()) persist({}, a.account)
+          else persist(bindings, a.account)
           a.until = Date.now() + 5 * 60000
           return { status: 'ready', login }
         } else {
@@ -134,28 +231,6 @@ export function githubCredentials(app: GitHubAppConfig | null, root?: string) {
       }
     })
 
-    server.put(prefix + '/:id', async req => {
-      const key = session(req)
-      const { id } = IdParam.parse(req.params)
-      const a = attempts.get(key)
-      if (!a?.account || a.until <= Date.now() || !app) throw new StudioError('GITHUB_DEVICE_FAILED')
-      const project = scope(req).listProjects().find(p => p.id === id)
-      if (!project || !await validRepository(project.path)) throw new StudioError('GIT_NOT_REPOSITORY')
-      const signal = AbortSignal.timeout(30000)
-      const origin = (await git(project.path, ['config', '--local', '--get', 'remote.origin.url'], signal)
-        .catch(() => { throw new StudioError('GITHUB_REPOSITORY_MISMATCH') })).trim()
-      const repository = githubUrl(origin).slice('https://github.com/'.length, -4)
-      const client = githubClient(app, repository, signal)
-      const userRepo = await client.repository(a.account.token)
-      if (!userRepo.permissions?.push) throw new StudioError('GITHUB_APP_ACCESS_DENIED')
-      const installationRepo = await client.repository(await client.installToken())
-      session(req)
-      if (attempts.get(key) !== a || a.until <= Date.now()) throw new StudioError('GITHUB_DEVICE_FAILED')
-      const value = { repository: installationRepo.full_name,
-        baseBranch: baseName.parse(project.baselineBranch ?? installationRepo.default_branch), login: a.account.login }
-      persist(id, value)
-      return value
-    })
   }
-  return { register, current }
+  return { register, current, authorizeImport }
 }

@@ -33,7 +33,7 @@ export function githubClient(app: GitHubAppConfig, repository: string, signal: A
     return response.json()
   }
   return {
-    async installToken() {
+    async installToken(readOnly = false) {
       const key = await (async () => {
         const file = await open(app.privateKeyPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
         try {
@@ -46,7 +46,7 @@ export function githubClient(app: GitHubAppConfig, repository: string, signal: A
       const jwt = await new SignJWT({}).setProtectedHeader({ alg: 'RS256' })
         .setIssuer(app.appId).setIssuedAt(now - 60).setExpirationTime(now + 540).sign(key)
       const payload = await request('/app/installations/' + app.installationId + '/access_tokens', jwt, {
-        repositories: [name], permissions: { contents: 'write', pull_requests: 'write' }
+        repositories: [name], permissions: readOnly ? { contents: 'read' } : { contents: 'write', pull_requests: 'write' }
       })
       return tokenSchema.parse(payload).token
     },

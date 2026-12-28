@@ -43,7 +43,7 @@ it('exposes GitHub and upload to all creators and keeps server folders admin-onl
   const client = new QueryClient()
   const render = (admin: boolean) => renderToStaticMarkup(h(QueryClientProvider, { client },
     h(ProjectImport, { admin, preview: false, onCreated: () => {} })))
-  expect(render(false)).toContain('GitHub 克隆')
+  expect(render(false)).toContain('>GitHub<')
   expect(render(false)).toContain('本地上传')
   expect(render(false)).not.toContain('本机目录')
   expect(render(true)).toContain('本机目录')

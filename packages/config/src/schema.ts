@@ -72,6 +72,7 @@ const schema = z.strictObject({
     installationId: z.string().regex(/^\d{1,20}$/),
     privateKeyPath: value.refine(isAbsolute),
     projects: z.record(z.uuid(), z.strictObject({
+      installationId: z.string().regex(/^\d{1,20}$/).optional(),
       repository: z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/),
       baseBranch: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/).default('main')
     }))

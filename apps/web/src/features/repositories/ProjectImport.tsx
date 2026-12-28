@@ -1,3 +1,4 @@
+import { GitHubRepositoryPicker, type GitHubRepository } from '../../components/ProjectCredentials'
 import { GlassSelect } from '../../components/GlassSelect'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -9,8 +10,11 @@ import { animalImage } from '../bots/Avatar'
 import { api, ApiError } from '../../api'
 import s from './repositories.module.scss'
 
-const modes = { clone: 'GitHub 克隆', upload: '本地上传', directory: '本机目录' } as const
+const modes = { clone: 'GitHub', upload: '本地上传', directory: '本机目录' } as const
 const errors: Record<string, string> = {
+  GITHUB_DEVICE_FAILED: 'GitHub 授权已失效，请重新授权后导入。',
+  GITHUB_APP_ACCESS_DENIED: 'GitHub App 或账号没有此仓库的访问权限。',
+  GITHUB_REPOSITORY_MISMATCH: '请选择 GitHub 仓库后重试。',
   BOT_UNAVAILABLE: '此 Bot 无法用于新项目，请重新选择。',
   INVALID_BRANCH: '基线分支名称无效，请填写短分支名，例如 main 或 release/v1。',
   GIT_INIT_FAILED: 'Git 初始化失败，请检查目录权限和 Git 安装。',
@@ -65,7 +69,7 @@ interface Props {
 
 export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
   const [permission, setPermission] = useState<ReviewMode>('auto')
-  const [mode, setMode] = useState<keyof typeof modes>(preview ? 'upload' : 'clone')
+  const [mode, setMode] = useState<keyof typeof modes>('upload')
   const [botId, setBotId] = useState('')
   const [initialize, setInitialize] = useState(false)
   const [protect, setProtect] = useState(true)
@@ -76,6 +80,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
     queryFn: ({ signal }) => api<BotChoice[]>('/api/bots/assignable', { signal }) })
   const bot = bots.data?.find(item => item.id === botId)
   const [name, setName] = useState('')
+  const [repo, setRepo] = useState<GitHubRepository | null>(null)
   const [url, setUrl] = useState('')
   const [path, setPath] = useState('')
   const [files, setFiles] = useState<ReturnType<typeof selection>>({ items: [], error: '', skipped: 0 })
@@ -94,6 +99,12 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
       if (mode === 'directory') return api<Project>('/api/projects', {
         method: 'POST', body: { ...options, name: title, path: path.trim() }
       })
+      if (mode === 'clone' && admin) {
+        if (!repo) throw new ApiError('GITHUB_REPOSITORY_MISMATCH', 400)
+        return api<Project>('/api/projects/github-import', {
+          method: 'POST', body: { ...options, name: title, repository: repo.name, installationId: repo.installationId }
+        })
+      }
       if (mode === 'clone') return api<Project>('/api/projects/clone', {
         method: 'POST', body: { ...options, name: title, url: url.trim() }
       })
@@ -121,7 +132,7 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
     input.value = ''
   }
 
-  const canSubmit = name.trim() && (!botId || bot) && (mode === 'clone' ? !preview && url.trim()
+  const canSubmit = name.trim() && (!botId || bot) && (mode === 'clone' ? !preview && (admin ? repo : url.trim())
     : mode === 'upload' ? !!files.items.length : admin && path.trim())
   const code = create.error instanceof ApiError ? create.error.code : ''
 
@@ -136,7 +147,15 @@ export function ProjectImport({ admin, preview, onCreated, onCancel }: Props) {
     </div>
     <label>项目名称<input required maxLength={120} value={name} placeholder="输入名称"
       disabled={create.isPending} onChange={e => setName(e.target.value)} /></label>
-    {mode === 'clone' && <>
+    {mode === 'clone' && admin && <GitHubRepositoryPicker repository={repo} disabled={create.isPending}
+      onSelect={item => {
+        setRepo(item)
+        if (item) {
+          setName(item.name.split('/').at(-1) ?? item.name)
+          setBranch(item.defaultBranch)
+        }
+      }} />}
+    {mode === 'clone' && !admin && <>
       <label>公开仓库地址<input value={url} placeholder="https://github.com/owner/repo"
         required maxLength={256} disabled={preview || create.isPending} onChange={e => setUrl(e.target.value.trim())} /></label>
       <p>{preview ? errors.PREVIEW_CLONE_DISABLED : '克隆公开仓库并保留提交记录。请勿填写令牌或密码。'}</p>

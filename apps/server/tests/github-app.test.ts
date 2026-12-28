@@ -112,7 +112,7 @@ it('creates a task branch, commits only selected files and publishes the exact a
   }
 }, 20000)
 
-it('authorizes with a GitHub device code and persists the project binding without tokens', async () => {
+it('authorizes once, lists private repositories and imports with an automatically linked installation', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'studio-github-device-')))
   const key = join(root, 'app.pem')
   writeFileSync(key, generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
@@ -131,7 +131,19 @@ it('authorizes with a GitHub device code and persists the project binding withou
     PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'
   } })
   git('init', '-b', 'main', 'repo')
+  writeFileSync(join(root, 'repo', 'readme.txt'), 'private test repository')
+  git('-C', 'repo', 'add', 'readme.txt')
+  git('-C', 'repo', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'initial')
   git('-C', 'repo', 'remote', 'add', 'origin', 'https://github.com/fixture/test.git')
+  let cloned = ''
+  vi.spyOn(gitCommands, 'cloneGithub').mockImplementation(async (repo, directory, _, branch, token) => {
+    expect(token).toBe('private-installation-token')
+    expect(repo).toBe('fixture/test')
+    expect(branch).toBe('main')
+    cloned = directory
+    git('clone', join(root, 'repo'), cloned)
+    git('-C', cloned, 'remote', 'set-url', 'origin', 'https://github.com/fixture/test.git')
+  })
   let polls = 0
   let push = false
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -143,13 +155,27 @@ it('authorizes with a GitHub device code and persists the project binding withou
       return Response.json(++polls === 1 ? { error: 'authorization_pending' } : { access_token: 'private-user-token' })
     }
     if (url.endsWith('/user')) return Response.json({ login: 'fixture' })
-    if (url.endsWith('/access_tokens')) return Response.json({ token: 'private-installation-token' })
+    if (url.includes('/user/installations?')) return Response.json({ installations: [
+      { id: 21, app_id: 10, account: { login: 'fixture' } }, { id: 22, app_id: 99, account: { login: 'other-app' } }
+    ] })
+    if (url.includes('/user/installations/21/repositories')) {
+      if (url.endsWith('page=1')) return Response.json({ repositories: [
+        { full_name: 'fixture/test', private: true, default_branch: 'main' }
+      ] }, { headers: { link: '<https://api.github.com/user/installations/21/repositories?page=2>; rel="next"' } })
+      return Response.json({ repositories: [{ full_name: 'fixture/public', private: false, default_branch: 'main' }] })
+    }
+    if (url.endsWith('/access_tokens')) {
+      expect(url).toContain('/21/')
+      expect(JSON.parse(String(init.body))).toMatchObject({ permissions: { contents: 'read' }, repositories: ['test'] })
+      return Response.json({ token: 'private-installation-token' })
+    }
     return Response.json({ full_name: 'fixture/test', default_branch: 'main', permissions: { push } })
   })
   try {
-    const call = (method: 'GET' | 'POST' | 'PUT', path: string, payload?: object) => server.inject({ method, url: path, payload })
-    const { id } = (await call('POST', '/api/projects', { name: 'Test', path: join(root, 'repo') })).json()
-    expect((await call('PUT', endpoint + '/' + id)).statusCode).not.toBe(200)
+    const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object) => server.inject({ method, url: path, payload })
+    expect((await call('POST', '/api/projects/github-import', {
+      name: 'Private import', repository: 'fixture/test', installationId: '21'
+    })).json().code).toBe('GITHUB_DEVICE_FAILED')
     const start = await call('POST', endpoint + '/device')
     expect(start.json()).toMatchObject({ code: 'ABCD-EFGH', url: 'https://github.com/login/device' })
     expect(start.body).not.toContain('private-device-code')
@@ -160,12 +186,26 @@ it('authorizes with a GitHub device code and persists the project binding withou
     clock.mockReturnValue(now + 10000)
     const authorized = await call('POST', endpoint + '/device/poll')
     expect(authorized.json()).toEqual({ status: 'ready', login: 'fixture' })
-    expect((await call('PUT', endpoint + '/' + id)).json().code).toBe('GITHUB_APP_ACCESS_DENIED')
+    const response = await call('GET', endpoint + '/repositories')
+    expect(response.json()).toEqual([
+      { name: 'fixture/public', private: false, defaultBranch: 'main', installationId: '21' },
+      { name: 'fixture/test', private: true, defaultBranch: 'main', installationId: '21' }
+    ])
     push = true
-    expect((await call('PUT', endpoint + '/' + id)).json()).toMatchObject({ repository: 'fixture/test', baseBranch: 'main' })
-    expect(githubCredentials(config.githubApp, root).current()?.projects[id].repository).toBe('fixture/test')
-    expect(readFileSync(join(root, 'data/.github-bindings.json'), 'utf8')).not.toContain('private-')
-    expect(authorized.body).not.toContain('private-user-token')
+    const payload = { name: 'Private import', repository: 'fixture/test', installationId: '21', executionMode: 'auto' }
+    expect((await call('POST', '/api/projects/github-import', { ...payload, installationId: '22' })).json().code)
+      .toBe('GITHUB_APP_ACCESS_DENIED')
+    const imported = await call('POST', '/api/projects/github-import', payload)
+    expect(imported.statusCode).toBe(201)
+    expect(readFileSync(join(cloned, 'readme.txt'), 'utf8')).toBe('private test repository')
+    expect(readFileSync(join(cloned, '.git/config'), 'utf8')).not.toContain('private-installation-token')
+    const restored = githubCredentials(config.githubApp, root).current()?.projects[imported.json().id]
+    expect(restored).toMatchObject({ repository: 'fixture/test', installationId: '21' })
+    expect(authorized.body + response.body + imported.body).not.toContain('private-user-token')
+    expect((await call('DELETE', endpoint)).statusCode).toBe(200)
+    expect((await call('GET', endpoint + '/repositories')).json().code).toBe('GITHUB_DEVICE_FAILED')
+    expect(githubCredentials(config.githubApp, root).current()?.projects[imported.json().id]).toBeUndefined()
+    expect(readFileSync(join(root, 'data/.github-bindings.json'), 'utf8')).not.toContain('private-user-token')
   } finally {
     await server.close()
     vi.unstubAllGlobals()

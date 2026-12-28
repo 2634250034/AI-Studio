@@ -63,7 +63,7 @@ const policy = String.raw`(version 1)
 (allow file-read* (literal "/") (subpath (param "NODE")))
 (allow file-read* file-write* (subpath (param "ROOT")) (subpath (param "TEMP")))
 (deny file-write-unlink (literal (param "ROOT")))
-(deny file-read-data file-write* (regex #"${insensitive(String.raw`/(\.env([^/]*)?|\.ssh|\.aws|\.gnupg|\.npmrc|\.netrc|\.model-accounts[^/]*|config\.json|credentials?[^/]*|secrets?([^/]*\.)?json|[^/]+\.(pem|key|sqlite|sqlite3|p12|pfx|db|jks|keystore)|id_(rsa|ed25519|ecdsa|dsa))(/|$)`)}"))
+(deny file-read-data file-write* (regex #"${insensitive(String.raw`/(\.env([^/]*)?|\.ssh|\.aws|\.gnupg|\.npmrc|\.netrc|\.github-bindings[^/]*|\.model-accounts[^/]*|config\.json|credentials?[^/]*|secrets?([^/]*\.)?json|[^/]+\.(pem|key|sqlite|sqlite3|p12|pfx|db|jks|keystore)|id_(rsa|ed25519|ecdsa|dsa))(/|$)`)}"))
 (deny file-write* (regex #"${insensitive(String.raw`/\.git/(config|hooks)(/|$)`)}"))
 `
 

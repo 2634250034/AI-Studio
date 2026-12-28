@@ -120,6 +120,8 @@ export function createServer({ config, database, configRoot, provider, tools = [
         GIT_FETCH_FAILED: 502, GIT_OPERATION_FAILED: 500, GIT_TOO_LARGE: 413, GIT_DIVERGED: 409,
         PREVIEW_NOT_CONFIGURED: 403, PREVIEW_BUSY: 409, PREVIEW_UNSAFE: 400, PREVIEW_LIMIT: 429,
         UNAUTHORIZED: 401, FORBIDDEN: 403, INVALID_STAGE: 400, STAGE_CONFLICT: 409, OWNER_REQUIRED: 409,
+        GITHUB_DEVICE_FAILED: 409, GITHUB_DEVICE_BUSY: 429, GITHUB_APP_ACCESS_DENIED: 403, GITHUB_NETWORK_ERROR: 502,
+        GITHUB_REPOSITORY_MISMATCH: 409, GITHUB_APP_KEY_INVALID: 503,
         INVALID_GITHUB_URL: 400, PREVIEW_CLONE_DISABLED: 403, IMPORT_TIMEOUT: 504, GITHUB_CLONE_FAILED: 502,
         INVALID_UPLOAD: 400, UPLOAD_LIMIT: 413, IMPORT_FAILED: 500, GIT_HISTORY_FAILED: 502, IMPORT_BUSY: 429,
         CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, TASK_INTERRUPTED: 409, SERVER_RESTARTED: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
@@ -148,7 +150,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
     terminals.lookup(IdParam.parse(req.params).id).stop('用户停止')
     return { ok: true }
   })
-  github.register(app, workspace, isCurrentSession)
+  github.register(app, isCurrentSession)
   registerProjects(app, workspace, !!demo, sanitize, preview)
   registerFiles(app, { scope: workspace, sanitize })
   if (!preview) registerInspector(app, workspace, sanitize)
@@ -162,7 +164,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
   })
   registerRepositories(app, {
     root: localRoot ?? join(dirname(database), 'repositories'),
-    scope: req => scope(req).workspace, sanitize, preview
+    scope: req => scope(req).workspace, sanitize, preview, githubImport: github.authorizeImport
   })
   registerMeetingRoutes(app, scope, sanitize, config.personalOnly)
   models.register(app, () => store.collaboration.users(), isCurrentSession)

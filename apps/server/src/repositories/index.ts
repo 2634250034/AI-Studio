@@ -4,6 +4,7 @@ import multipart from '@fastify/multipart'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { IdParam, projectOptions, StudioError, type ProjectOptions, type Store } from '@studio/shared'
 import { z } from 'zod'
+import type { githubCredentials } from './githubCredentials'
 import { cloneGithub, commitHistory, githubUrl } from './git'
 import { initializeRepository, validateBranch } from './setup'
 import { projectName, upload, uploadLimits } from './upload'
@@ -13,6 +14,7 @@ interface Options {
   sanitize<T>(value: T): T
   preview: boolean
   root: string
+  githubImport?: ReturnType<typeof githubCredentials>['authorizeImport']
 }
 
 const cloneInput = projectOptions.extend({ name: projectName, url: z.string().trim().max(256) })
@@ -21,13 +23,15 @@ const page = z.strictObject({
   limit: z.coerce.number().int().min(1).max(50).default(10)
 })
 
-export function registerRepositories(app: FastifyInstance, { scope, sanitize, preview, root }: Options) {
+export function registerRepositories(app: FastifyInstance, { scope, sanitize, preview, root, githubImport }: Options) {
+  const importInput = projectOptions.extend({ name: projectName, repository: z.string().max(150),
+    installationId: z.string().regex(/^\d{1,20}$/) })
   const shutdown = new AbortController()
   let active = 0
   app.addHook('preClose', async () => shutdown.abort())
 
   async function create(
-    req: FastifyRequest, prepare: (directory: string, signal: AbortSignal) => Promise<{ name: string; options: ProjectOptions }>
+    req: FastifyRequest, prepare: (directory: string, signal: AbortSignal) => Promise<{ name: string; options: ProjectOptions; onCreated?: (id: string) => void }>
   ) {
     const store = scope(req)
     if (active >= 2) throw new StudioError('IMPORT_BUSY')
@@ -40,11 +44,12 @@ export function registerRepositories(app: FastifyInstance, { scope, sanitize, pr
     try {
       await mkdir(root, { recursive: true, mode: 0o700 })
       directory = await mkdtemp(join(await realpath(root), 'project-'))
-      const { name, options } = await prepare(directory, signal)
+      const { name, options, onCreated } = await prepare(directory, signal)
       const prepared = await initializeRepository(directory, options, req.user?.name ?? 'AI Studio', sanitize, signal)
       signal.throwIfAborted()
       const project = store.addProject(name, directory, prepared)
       directory = undefined
+      onCreated?.(project.id)
       return { ...project, path: '' }
     } catch (error) {
       if (signal.aborted) throw new StudioError('IMPORT_TIMEOUT')
@@ -67,6 +72,20 @@ export function registerRepositories(app: FastifyInstance, { scope, sanitize, pr
       return { name, options: { ...options, initializeGit: false } }
     })
     return reply.code(201).send({ ...result, path: githubUrl(url).slice('https://github.com/'.length, -4) })
+  })
+
+  app.post('/api/projects/github-import', async (req, reply) => {
+    if (preview || !githubImport || !req.user.admin) throw new StudioError('FORBIDDEN')
+    const { name, repository, installationId, ...options } = importInput.parse(req.body)
+    const result = await create(req, async (directory, signal) => {
+      const authorized = await githubImport(req, repository, installationId, signal)
+      const baselineBranch = options.baselineBranch ?? authorized.baseBranch
+      if (sanitize(baselineBranch) !== baselineBranch) throw new StudioError('INVALID_BRANCH')
+      await validateBranch(directory, baselineBranch, signal)
+      await cloneGithub(authorized.repository, directory, signal, baselineBranch, authorized.token)
+      return { name, options: { ...options, initializeGit: false, baselineBranch }, onCreated: id => authorized.bind(id, baselineBranch) }
+    })
+    return reply.code(201).send(result)
   })
 
   app.register(async instance => {
