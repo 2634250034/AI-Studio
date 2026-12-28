@@ -56,10 +56,11 @@ async function search(workspace: Workspace, input: z.infer<typeof searchInput>, 
 type WorkspaceOptions = Pick<Workspace, 'store' | 'projectId' | 'conversationId' | 'sanitize'> & {
   terminals?: ReturnType<typeof createTerminals>
   githubApp?: RuntimeConfig['githubApp']
+  currentGitHubApp?: () => RuntimeConfig['githubApp']
   checks: RuntimeConfig['checkCommands']
 }
 
-export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks, terminals, githubApp }: WorkspaceOptions): Tool[] {
+export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks, terminals, githubApp, currentGitHubApp }: WorkspaceOptions): Tool[] {
   const project = store.listProjects().find(project => project.id === projectId)
   const root = project?.path
   if (!root) throw new StudioError('NOT_FOUND')
@@ -166,7 +167,14 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
   if (project.executionMode === 'readonly') return tools.filter(t => t.access === 'read')
   const githubBinding = githubApp?.projects[projectId]
   if (githubApp && githubBinding) {
-    const delivery = githubWorkspace(workspace, githubApp, githubBinding)
+    const delivery = githubWorkspace({ ...workspace, verify() {
+      workspace.verify()
+      if (!currentGitHubApp) return
+      const current = currentGitHubApp()?.projects[projectId]
+      if (!current || current.repository !== githubBinding.repository || current.baseBranch !== githubBinding.baseBranch) {
+        throw new StudioError('GITHUB_REPOSITORY_MISMATCH')
+      }
+    } }, githubApp, githubBinding)
     const target = githubBinding.repository + ' → ' + githubBinding.baseBranch
     const publish = tool('github_publish_pr', 'git',
       '申请人工批准后推送指定提交并创建或复用 PR。目标 ' + target + '。请使用 git_commit_task 返回的完整提交哈希和分支。',

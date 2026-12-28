@@ -120,3 +120,14 @@
   .cards { gap: 12px; margin-top: 18px }
   .addCard { min-height: 124px }
 }
+
+.credentialsTrigger, .credentials > button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px;
+  border: 1px solid var(--edge); border-radius: 10px; color: var(--ink); white-space: nowrap;
+}
+.credentials {
+  display: grid; gap: 10px; justify-items: start; margin-top: 16px;
+  p, h3, ul { margin: 0; }
+  a { display: inline-flex; align-items: center; gap: 5px; color: var(--blue); }
+}
+.deviceCode { font-size: 20px; letter-spacing: .12em; user-select: all; }

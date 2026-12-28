@@ -50,6 +50,12 @@ export function githubClient(app: GitHubAppConfig, repository: string, signal: A
       })
       return tokenSchema.parse(payload).token
     },
+    async repository(token: string) {
+      const value = z.object({ full_name: z.string(), default_branch: z.string(),
+        permissions: z.object({ push: z.boolean() }).optional() }).parse(await request(repo, token))
+      if (value.full_name.toLowerCase() !== repository.toLowerCase()) throw new StudioError('GITHUB_REPOSITORY_MISMATCH')
+      return value
+    },
     async baseHead(base: string, token: string) {
       const ref = await request(repo + '/git/ref/heads/' + encodeURIComponent(base), token)
       return z.object({ object: z.object({ sha }) }).parse(ref).object.sha

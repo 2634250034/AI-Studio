@@ -111,3 +111,65 @@ it('creates a task branch, commits only selected files and publishes the exact a
     rmSync(root, { recursive: true, force: true })
   }
 }, 20000)
+
+it('authorizes with a GitHub device code and persists the project binding without tokens', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'studio-github-device-')))
+  const key = join(root, 'app.pem')
+  writeFileSync(key, generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
+  const { createServer } = await import('../src/index')
+  const { readFileSync } = await import('node:fs')
+  const { githubCredentials } = await import('../src/repositories/githubCredentials')
+  const config = parseConfig({
+    protocol: 'openai', API_KEY: 'mock', API_URL: 'https://mock.invalid', models: { main: 'test' },
+    githubApp: { appId: '10', installationId: '20', clientId: 'client123', privateKeyPath: key, projects: {} }
+  })
+  const server = createServer({ config, configRoot: root, fixture: true, database: ':memory:' })
+  const endpoint = '/api/projects/credentials/github'
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe', env: {
+    PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'
+  } })
+  git('init', '-b', 'main', 'repo')
+  git('-C', 'repo', 'remote', 'add', 'origin', 'https://github.com/fixture/test.git')
+  let polls = 0
+  let push = false
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/device/code')) return Response.json({
+      device_code: 'private-device-code', user_code: 'ABCD-EFGH', interval: 5, expires_in: 900
+    })
+    if (url.endsWith('/access_token')) {
+      expect(String(init.body)).toContain('device_code=private-device-code')
+      return Response.json(++polls === 1 ? { error: 'authorization_pending' } : { access_token: 'private-user-token' })
+    }
+    if (url.endsWith('/user')) return Response.json({ login: 'fixture' })
+    if (url.endsWith('/access_tokens')) return Response.json({ token: 'private-installation-token' })
+    return Response.json({ full_name: 'fixture/test', default_branch: 'main', permissions: { push } })
+  })
+  try {
+    const call = (method: 'GET' | 'POST' | 'PUT', path: string, payload?: object) => server.inject({ method, url: path, payload })
+    const { id } = (await call('POST', '/api/projects', { name: 'Test', path: join(root, 'repo') })).json()
+    expect((await call('PUT', endpoint + '/' + id)).statusCode).not.toBe(200)
+    const start = await call('POST', endpoint + '/device')
+    expect(start.json()).toMatchObject({ code: 'ABCD-EFGH', url: 'https://github.com/login/device' })
+    expect(start.body).not.toContain('private-device-code')
+    expect((await call('POST', endpoint + '/device/poll')).json().status).toBe('pending')
+    expect(polls).toBe(0)
+    clock.mockReturnValue(now + 5000)
+    expect((await call('POST', endpoint + '/device/poll')).json().status).toBe('pending')
+    clock.mockReturnValue(now + 10000)
+    const authorized = await call('POST', endpoint + '/device/poll')
+    expect(authorized.json()).toEqual({ status: 'ready', login: 'fixture' })
+    expect((await call('PUT', endpoint + '/' + id)).json().code).toBe('GITHUB_APP_ACCESS_DENIED')
+    push = true
+    expect((await call('PUT', endpoint + '/' + id)).json()).toMatchObject({ repository: 'fixture/test', baseBranch: 'main' })
+    expect(githubCredentials(config.githubApp, root).current()?.projects[id].repository).toBe('fixture/test')
+    expect(readFileSync(join(root, 'data/.github-bindings.json'), 'utf8')).not.toContain('private-')
+    expect(authorized.body).not.toContain('private-user-token')
+  } finally {
+    await server.close()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 20000)

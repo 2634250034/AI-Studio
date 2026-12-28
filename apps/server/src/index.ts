@@ -20,6 +20,7 @@ import type { RuntimeConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
 import { ChatInput, CreateConversation, ConversationPage, HistoryPage, IdParam, StudioError,
   type AgentEvent, type Provider, type Tool, type Role, type Store, type WorkspaceInfo } from '@studio/shared'
+import { githubCredentials } from './repositories/githubCredentials'
 import { registerProjects } from './projects'
 import { createQuotaReader } from './quota'
 import { z, ZodError } from 'zod'
@@ -67,7 +68,8 @@ export function createServer({ config, database, configRoot, provider, tools = [
   const skills = createSkillRegistry()
   const store = openDatabase(database, { details: config.trace.enabled, sanitize })
   const dependencies = { config, store, provider: provider ?? createProvider(config), skills }
-  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview)
+  const github = githubCredentials(config.githubApp, preview ? undefined : configRoot)
+  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview, github.current)
   const taskManager = new GenerationManager()
   const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
   const publicOrigin = config.auth?.publicOrigin
@@ -146,6 +148,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
     terminals.lookup(IdParam.parse(req.params).id).stop('用户停止')
     return { ok: true }
   })
+  github.register(app, workspace, isCurrentSession)
   registerProjects(app, workspace, !!demo, sanitize, preview)
   registerFiles(app, { scope: workspace, sanitize })
   if (!preview) registerInspector(app, workspace, sanitize)

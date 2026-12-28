@@ -6,6 +6,7 @@ import { ArrowUpRight, Check, Folder, MessageCircle, Plus, Search, X } from 'luc
 import { Glass } from 'open-glass-ui'
 import { executionLabels, executionMode, type ReviewMode } from '@studio/shared'
 import { GlassSelect } from './GlassSelect'
+import { ProjectCredentials } from './ProjectCredentials'
 import type { Project, ProjectProgress } from '@studio/shared'
 import { Account } from '../account'
 import { ProjectImport } from '../features/repositories'
@@ -64,6 +65,7 @@ export function ProjectsPage() {
         <input type="search" aria-label="查找本地项目" placeholder="搜索名称或路径"
           value={query} onChange={event => setQuery(event.target.value)} />
       </div>
+      {admin && !preview && <ProjectCredentials projects={data} />}
     </header>
     <div className={s.cards}>
       <button className={s.addCard} aria-label="添加项目" title="添加项目" onClick={() => setAdding(true)}>

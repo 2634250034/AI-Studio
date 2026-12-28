@@ -12,7 +12,7 @@ import type { ModelRegistry } from './models'
 type Base = ModelDependencies & { skills: NonNullable<ModelDependencies['skills']> }
 export const administrator: User = { id: 'admin', name: '管理员', provider: 'admin', admin: true }
 
-export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T, models: ModelRegistry, enableWorkspace: boolean) {
+export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T, models: ModelRegistry, enableWorkspace: boolean, githubApp = () => base.config.githubApp) {
   const terminals = createTerminals(base.config.terminal, database)
   const shutdown = new AbortController()
   const members = new Map<string, ReturnType<typeof create>>()
@@ -52,7 +52,7 @@ export function createScopes(base: Base, database: string, tools: Tool[], saniti
       runtime: createRuntime({
         ...base, store: chat, resolve: (name, bot) => models.resolve(user, name, bot), tools: user.admin ? tools : [],
         projectTools: enableWorkspace && user.admin ? (projectId, conversationId) => createWorkspaceTools({
-          store: chat, projectId, conversationId, sanitize, terminals, githubApp: base.config.githubApp, checks: base.config.checkCommands
+          store: chat, projectId, conversationId, sanitize, terminals, githubApp: githubApp(), currentGitHubApp: githubApp, checks: base.config.checkCommands
         }) : undefined
       }),
       meetings: createMeetingService({ ...base, store: personal }, shutdown.signal)

@@ -67,6 +67,7 @@ const schema = z.strictObject({
     google: oauthApp.extend({ projectId: value.regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/) }).optional()
   }).default({}),
   githubApp: z.strictObject({
+    clientId: z.string().regex(/^[A-Za-z0-9_]{8,80}$/).optional(),
     appId: z.string().regex(/^\d{1,20}$/),
     installationId: z.string().regex(/^\d{1,20}$/),
     privateKeyPath: value.refine(isAbsolute),
