@@ -20,7 +20,7 @@
 .value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .chevron { color: var(--faint); transition: transform .18s ease, color .18s }
 .panel {
-  z-index: 110; display: flex; flex-direction: column; padding: 7px; gap: 4px;
+  z-index: 140; display: flex; flex-direction: column; padding: 7px; gap: 4px;
   width: max-content; min-width: min(100vw - 20px, max(178px, var(--radix-popover-trigger-width)));
   max-width: min(100vw - 20px, max(330px, var(--radix-popover-trigger-width)));
   max-height: min(392px, var(--radix-popover-content-available-height)); overflow: auto;

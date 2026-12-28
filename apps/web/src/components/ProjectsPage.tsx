@@ -93,8 +93,10 @@ export function ProjectsPage() {
         <Dialog.Overlay className={s.overlay} />
         <Dialog.Content asChild aria-describedby={undefined}>
           <Glass material="frosted" className={s.dialog + ' ' + s.importDialog}>
-            <Dialog.Title>添加项目</Dialog.Title>
-            <Dialog.Close className={s.close} aria-label="关闭"><X size={19} /></Dialog.Close>
+            <header className={s.importHeader}>
+              <Dialog.Title>添加项目</Dialog.Title>
+              <Dialog.Close className={s.closeInline} aria-label="关闭"><X size={19} /></Dialog.Close>
+            </header>
             <ProjectImport admin={admin && !preview} preview={preview} onCreated={created} onCancel={() => setAdding(false)} />
           </Glass>
         </Dialog.Content>

@@ -39,7 +39,37 @@
   .close { display: grid; place-items: center; border-radius: 50%; position: absolute; right: 17px; top: 22px; width: 35px; height: 35px; &:hover { background: var(--hover) } }
   .primary { display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--cta); color: var(--on); margin-top: 20px; padding: 9px 17px; border-radius: 12px; margin-left: auto }
 }
-.importDialog { width: min(560px, calc(100% - 28px)); }
+.importDialog {
+  width: min(560px, calc(100% - 28px));
+  max-height: min(760px, calc(100dvh - 32px));
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  form { margin-top: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden }
+  label { margin-top: 0 }
+}
+.importHeader {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px 24px;
+  border-bottom: 1px solid var(--edge);
+  h2 { margin: 0; font-size: 19px; font-weight: 600 }
+}
+.closeInline {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: var(--sub);
+  cursor: pointer;
+  &:hover { background: var(--hover); color: var(--ink) }
+}
 .list {
   margin: 14px 0;
   > * { display: flex; align-items: center; text-align: left; gap: 13px; width: 100%; padding: 14px 10px; border-bottom: 1px solid var(--edge) }
@@ -247,7 +277,7 @@
   background: var(--wash);
   color: var(--sub);
 }
-.credentials, .credentialsCard {
+.credentials, .credentialsCard, .credentialsBare {
   display: grid; gap: 10px; justify-items: stretch; min-width: 0;
   p, h3, ul { margin: 0; }
   a { display: inline-flex; align-items: center; gap: 5px; color: var(--blue); text-decoration: none; &:hover { text-decoration: underline } }
@@ -255,6 +285,9 @@
 .credentials { margin-top: 0; }
 .credentialsCard {
   padding: 14px; border: 1px solid var(--edge); border-radius: 16px; background: var(--tile);
+}
+.credentialsBare {
+  padding-top: 12px; border-top: 1px solid var(--edge);
 }
 .credentialsRow {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;

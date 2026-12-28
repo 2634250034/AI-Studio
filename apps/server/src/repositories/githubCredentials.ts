@@ -140,6 +140,88 @@ export function githubCredentials(app: GitHubAppConfig | null, root?: string) {
     } }
   }
 
+  async function createRepository(req: FastifyRequest, input: { name: string; private: boolean; description?: string }, signal: AbortSignal) {
+    session(req)
+    const signedIn = user()
+    if (!app) throw new StudioError('LOGIN_NOT_CONFIGURED')
+    const response = await fetch('https://api.github.com/user/repos', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+      headers: {
+        authorization: 'Bearer ' + signedIn.token,
+        accept: 'application/vnd.github+json',
+        'content-type': 'application/json',
+        'x-github-api-version': '2022-11-28'
+      },
+      body: JSON.stringify({
+        name: input.name,
+        private: input.private,
+        ...(input.description ? { description: input.description } : {}),
+        auto_init: false
+      })
+    }).catch(() => { throw new StudioError('GITHUB_NETWORK_ERROR') })
+    if (response.status === 401) throw new StudioError('GITHUB_DEVICE_FAILED')
+    if (response.status === 403 || response.status === 404) {
+      await response.body?.cancel()
+      throw new StudioError('GITHUB_REPO_CREATE_DENIED')
+    }
+    if (response.status === 422) {
+      await response.body?.cancel()
+      throw new StudioError('GITHUB_REPO_EXISTS')
+    }
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new StudioError('GITHUB_OPERATION_FAILED')
+    }
+    const created = repositorySchema.parse(await response.json())
+    const owner = created.full_name.split('/')[0].toLowerCase()
+    const installation = (await installations(signedIn.token, signal)).find(item => item.account?.login.toLowerCase() === owner)
+    if (!installation) throw new StudioError('GITHUB_APP_ACCESS_DENIED')
+    const installationId = String(installation.id)
+    const baseBranch = baseName.parse(created.default_branch || 'main')
+    return {
+      repository: created.full_name,
+      installationId,
+      baseBranch,
+      bind(id: string, importedBase = baseBranch) {
+        session(req)
+        if (user() !== signedIn) throw new StudioError('GITHUB_DEVICE_FAILED')
+        persist({ ...bindings, [id]: {
+          repository: created.full_name, baseBranch: importedBase, installationId, login: signedIn.login
+        } }, signedIn)
+      }
+    }
+  }
+
+  async function linkExisting(req: FastifyRequest, repository: string, installationId: string, signal: AbortSignal) {
+    session(req)
+    const signedIn = user()
+    if (!app) throw new StudioError('LOGIN_NOT_CONFIGURED')
+    const name = githubUrl(repository).slice('https://github.com/'.length, -4)
+    const installation = (await installations(signedIn.token, signal)).find(item => String(item.id) === installationId)
+    if (!installation || installation.account?.login.toLowerCase() !== name.split('/')[0].toLowerCase()) {
+      throw new StudioError('GITHUB_APP_ACCESS_DENIED')
+    }
+    const client = githubClient({ ...app, installationId }, name, signal)
+    const verified = await client.repository(signedIn.token)
+    session(req)
+    if (user() !== signedIn) throw new StudioError('GITHUB_DEVICE_FAILED')
+    const baseBranch = baseName.parse(verified.default_branch || 'main')
+    return {
+      repository: verified.full_name,
+      installationId,
+      baseBranch,
+      bind(id: string, importedBase = baseBranch) {
+        session(req)
+        if (user() !== signedIn) throw new StudioError('GITHUB_DEVICE_FAILED')
+        persist({ ...bindings, [id]: {
+          repository: verified.full_name, baseBranch: importedBase, installationId, login: signedIn.login
+        } }, signedIn)
+      }
+    }
+  }
+
   function register(server: FastifyInstance, isCurrent: (req: FastifyRequest) => boolean) {
     currentSession = isCurrent
     const prefix = '/api/projects/credentials/github'
@@ -232,5 +314,5 @@ export function githubCredentials(app: GitHubAppConfig | null, root?: string) {
     })
 
   }
-  return { register, current, authorizeImport }
+  return { register, current, authorizeImport, linkExisting, createRepository }
 }

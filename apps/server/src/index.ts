@@ -122,6 +122,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
         UNAUTHORIZED: 401, FORBIDDEN: 403, INVALID_STAGE: 400, STAGE_CONFLICT: 409, OWNER_REQUIRED: 409,
         GITHUB_DEVICE_FAILED: 409, GITHUB_DEVICE_BUSY: 429, GITHUB_APP_ACCESS_DENIED: 403, GITHUB_NETWORK_ERROR: 502,
         GITHUB_REPOSITORY_MISMATCH: 409, GITHUB_APP_KEY_INVALID: 503,
+        GITHUB_REPO_CREATE_DENIED: 403, GITHUB_REPO_EXISTS: 409,
         INVALID_GITHUB_URL: 400, PREVIEW_CLONE_DISABLED: 403, IMPORT_TIMEOUT: 504, GITHUB_CLONE_FAILED: 502,
         INVALID_UPLOAD: 400, UPLOAD_LIMIT: 413, IMPORT_FAILED: 500, GIT_HISTORY_FAILED: 502, IMPORT_BUSY: 429,
         CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, TASK_INTERRUPTED: 409, SERVER_RESTARTED: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
@@ -175,7 +176,10 @@ export function createServer({ config, database, configRoot, provider, tools = [
   })
   registerRepositories(app, {
     root: localRoot ?? join(dirname(database), 'repositories'),
-    scope: req => scope(req).workspace, sanitize, preview, githubImport: github.authorizeImport
+    scope: req => scope(req).workspace, sanitize, preview,
+    githubImport: github.authorizeImport,
+    githubLink: github.linkExisting,
+    githubCreateRepo: github.createRepository
   })
   registerMeetingRoutes(app, scope, sanitize, config.personalOnly)
   models.register(app, () => store.collaboration.users(), isCurrentSession)

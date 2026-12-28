@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readSync, realpathSync,
+import { closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readSync, realpathSync,
   renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { FileChange, StudioError, type FileSnapshot, type SpanRef, type Store } from '@studio/shared'
@@ -108,13 +108,30 @@ function replaceOnce(text: string, oldText: string, newText: string) {
   return text.slice(0, index) + newText + text.slice(index + oldText.length)
 }
 
+function ensureParentDir(root: string, relativePath: string) {
+  if (realpathSync(root) !== root) throw new StudioError('FILE_FORBIDDEN')
+  const parts = relativePath.split('/').slice(0, -1)
+  let current = root
+  for (const part of parts) {
+    current = join(current, part)
+    const stat = lstatSync(current, { throwIfNoEntry: false })
+    if (!stat) {
+      mkdirSync(current, { mode: 0o755 })
+    } else if (!stat.isDirectory()) {
+      throw new StudioError('FILE_FORBIDDEN')
+    }
+    if (realpathSync(current) !== current) throw new StudioError('FILE_FORBIDDEN')
+  }
+  return current
+}
+
 // Keep the final version check and publication synchronous to serialize competing local runs.
 export function applyEdit(workspace: Workspace, input: Edit, span: SpanRef, signal: AbortSignal): FileChange {
   const { projectId, conversationId, root, store } = workspace
   const { path } = input
   verifyPath(workspace, path)
   const target = join(root, path)
-  const parent = dirname(target)
+  const parent = 'text' in input ? ensureParentDir(root, path) : dirname(target)
   if (realpathSync(root) !== root || realpathSync(parent) !== parent) throw new StudioError('FILE_FORBIDDEN')
   const original = readCurrent(target)
   const before = original?.text ?? null

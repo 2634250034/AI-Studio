@@ -60,7 +60,9 @@ const Exchange = memo(function Exchange({ turn, execution, bot, latest, followUp
           <button onClick={() => void followUp('regenerate')} title="用当前模型重新回答，保留原记录">
             <RefreshCw size={14} />重新生成
           </button>
-          {answer && <button onClick={() => void followUp('continue')}><StepForward size={14} />继续回答</button>}
+          {(answer || status === 'failed' || status === 'cancelled') && (
+            <button onClick={() => void followUp('continue')}><StepForward size={14} />{status === 'failed' || status === 'cancelled' ? '继续执行' : '继续回答'}</button>
+          )}
         </>}
         {traceId && <button className={styles.debug} onClick={() => navigate(workspaceUrl('model', id, null, traceId))}>
           <Activity size={15} />本轮详情<ChevronRight size={14} />

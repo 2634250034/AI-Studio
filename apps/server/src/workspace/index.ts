@@ -125,7 +125,7 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
     tool('search_code', 'read', '在相对目录递归搜索字面文本，返回行号及片段。遇到截断时缩小目录或按 nextOffset 翻页。',
       searchInput, z.strictObject({ matches: z.array(match), truncated: z.boolean(), nextOffset: z.int().nullable() }),
       (input, _, signal) => search(workspace, input, signal)),
-    tool('create_file', 'write', '在项目已有目录中新建 UTF-8 文本，不覆盖已有文件。仅在成功后报告修改。',
+    tool('create_file', 'write', '在项目中新建 UTF-8 文本（缺失的父目录会自动创建），不覆盖已有文件。仅在成功后报告修改。',
       create, FileChange, (input, span, signal) => applyEdit(workspace, input, span, signal)),
     tool('apply_patch', 'write', '使用 read_file 返回的 version，将唯一精确匹配的 oldText 替换为 newText。后续编辑使用 afterVersion。',
       patch, FileChange, (input, span, signal) => applyEdit(workspace, input, span, signal)),

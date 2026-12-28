@@ -1,7 +1,21 @@
 .importForm {
-  display: grid;
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  .body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    padding: 18px 24px;
+    min-width: 0;
+    > p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--sub) }
+  }
   .tabs, .files, footer { display: flex; align-items: center; gap: 8px }
   .tabs { padding: 4px; border-radius: 24px; background: var(--sel); gap: 4px }
   .tabs button {
@@ -22,7 +36,10 @@
     &:hover { background: var(--hover) }
   }
   footer {
-    margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--edge);
+    flex: none;
+    padding: 14px 24px 18px;
+    border-top: 1px solid var(--edge);
+    background: var(--paper);
     button {
       border-radius: 99px; display: inline-flex; align-items: center; justify-content: center;
       font-size: 14px; font-weight: 500; gap: 6px; min-height: 38px; padding: 7px 16px; cursor: pointer;
@@ -34,7 +51,6 @@
       &:disabled { opacity: .45; cursor: not-allowed }
     }
   }
-  > p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--sub) }
   label { margin-top: 0 }
   details { font-size: 12px; color: var(--sub) }
   ul { margin: 4px 0; padding-left: 22px; max-height: 110px; overflow: auto; overflow-wrap: anywhere }
@@ -58,11 +74,33 @@
     input { flex: none; padding: 0; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--blue) }
     small { display: block; font-size: 12px; line-height: 1.5; margin-top: 3px; font-weight: 400 }
   }
+  .optionalLink {
+    display: grid; gap: 12px; padding: 14px; border: 1px solid var(--edge);
+    border-radius: 16px; background: var(--tile); min-width: 0;
+  }
+  .linkToggle, .inlineCheck {
+    display: flex; align-items: flex-start; gap: 10px; cursor: pointer; margin: 0; font-weight: 550; font-size: 13px;
+    input { flex: none; padding: 0; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--blue) }
+    small { display: block; font-size: 12px; line-height: 1.45; margin-top: 2px; font-weight: 400; color: var(--sub) }
+  }
+  .inlineCheck { align-items: center; input { margin-top: 0 } }
+  .linkModes {
+    display: flex; gap: 6px; padding: 3px; border-radius: 12px; background: var(--wash);
+    button {
+      flex: 1; min-height: 32px; border-radius: 9px; font-size: 12.5px; color: var(--sub); cursor: pointer;
+      &[aria-pressed=true] { background: var(--paper); color: var(--ink); font-weight: 550; box-shadow: 0 1px 4px var(--glow) }
+    }
+  }
+  .createRepoBox {
+    display: grid; gap: 10px; min-width: 0;
+    label:not(.inlineCheck) { margin: 0; align-content: start }
+    > small { font-size: 11.5px; line-height: 1.45; color: var(--sub) }
+  }
   @media (max-width: 480px) { .settings { grid-template-columns: 1fr } }
 }
 .trustDialog {
   position: fixed;
-  z-index: 100;
+  z-index: 121;
   left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(440px, 92vw);
   padding: 24px;
@@ -79,7 +117,7 @@
   button { min-height: 40px; padding: 8px 14px; border-radius: 11px; background: var(--wash); }
   button:last-child { background: var(--cta); color: var(--on); }
 }
-.overlay { position: fixed; inset: 0; z-index: 90; background: #10152566; backdrop-filter: blur(4px); }
+.overlay { position: fixed; inset: 0; z-index: 120; background: #10152566; backdrop-filter: blur(4px); }
 .history {
   margin-top: 30px; font-variant-numeric: tabular-nums;
   header, h2, li div { display: flex; gap: 8px; align-items: center }

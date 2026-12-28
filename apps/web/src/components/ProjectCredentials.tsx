@@ -23,8 +23,10 @@ function errorMessage(error: unknown) {
   return '暂时无法完成，请稍后重试。'
 }
 
-export function GitHubAuthorization({ auto = false, onSelect, repository, disabled }: {
+export function GitHubAuthorization({ auto = false, compact = false, bare = false, onSelect, repository, disabled }: {
   auto?: boolean
+  compact?: boolean
+  bare?: boolean
   repository?: GitHubRepository | null
   onSelect?(repo: GitHubRepository | null): void
   disabled?: boolean
@@ -107,12 +109,12 @@ export function GitHubAuthorization({ auto = false, onSelect, repository, disabl
       {start.isPending ? '正在获取设备码…' : login ? '重新授权 GitHub' : '授权 GitHub'}
     </button>
   )
-  return <section className={onSelect ? s.credentialsCard : s.credentials}>
+  return <section className={bare ? s.credentialsBare : onSelect ? s.credentialsCard : s.credentials}>
     {info.isError && <button type="button" className={s.credentialBtn} onClick={() => void info.refetch()}>读取失败，重试</button>}
     {info.data && !info.data.configured && <p>管理员需要在服务端配置 GitHub App，并在 GitHub 启用设备授权。</p>}
-    {onSelect ? <>
+    {onSelect || compact ? <>
       <div className={s.credentialsRow}>
-        {ready ? <span>当前 GitHub 账号 <b>@{login}</b></span> : <span>{device ? '正在等待 GitHub 授权确认' : '连接 GitHub 账号以选择仓库'}</span>}
+        {ready ? <span>当前 GitHub 账号 <b>@{login}</b></span> : <span>{device ? '正在等待 GitHub 授权确认' : '连接 GitHub 账号以继续'}</span>}
         {authButton}
       </div>
     </> : <>
@@ -144,12 +146,13 @@ export function GitHubAuthorization({ auto = false, onSelect, repository, disabl
   </section>
 }
 
-export function GitHubRepositoryPicker({ repository, onSelect, disabled }: {
+export function GitHubRepositoryPicker({ repository, onSelect, disabled, bare = false }: {
   repository: GitHubRepository | null
   onSelect(repo: GitHubRepository | null): void
   disabled: boolean
+  bare?: boolean
 }) {
-  return <GitHubAuthorization auto repository={repository} onSelect={onSelect} disabled={disabled} />
+  return <GitHubAuthorization auto bare={bare} repository={repository} onSelect={onSelect} disabled={disabled} />
 }
 
 type CredentialKey = 'github' | 'figma' | 'network'

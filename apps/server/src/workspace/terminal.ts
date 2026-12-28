@@ -67,10 +67,19 @@ const policy = String.raw`(version 1)
 (deny file-write* (regex #"${insensitive(String.raw`/\.git/(config|hooks)(/|$)`)}"))
 `
 
+function escapeRegex(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 function launch(root: string, home: string, port: number, command: string) {
   const params = { ROOT: root, TEMP: home, NODE: dirname(process.execPath) }
   const dirs = [params.NODE, '/usr/bin', '/bin', '/usr/local/bin', '/opt/homebrew/bin']
-  let profile = policy + '(allow network-outbound (remote tcp "localhost:' + port + '"))\n' +
+  // Allow project-local dev DBs and .env.local/.env.example strictly inside ROOT.
+  // Host secrets (config.json, ~/.ssh, data/studio.sqlite, .github-bindings*) remain denied.
+  const projectLocalDev = insensitive(String.raw`(\.env\.(local|example)|[^/]+\.(sqlite|sqlite3|db)(-wal|-shm|-journal)?)`)
+  let profile = policy +
+    '(allow file-read-data file-write* (regex #"^' + escapeRegex(root) + '/(.*/)?' + projectLocalDev + '$"))\n' +
+    '(allow network-outbound (remote tcp "localhost:' + port + '"))\n' +
     '(allow network-bind network-inbound (local tcp "localhost:*"))\n'
   const args = Object.entries(params).flatMap(([key, value]) => ['-D', key + '=' + value])
   for (const name of ['npm', 'pnpm']) {

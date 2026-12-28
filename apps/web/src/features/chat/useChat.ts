@@ -217,7 +217,7 @@ export function useChat() {
     const followUp = action && last?.traceId ? { action, traceId: last.traceId } : undefined
     if (action && !followUp) return
     const text = action === 'regenerate' ? last!.question
-      : action === 'continue' ? '请从上次回答结束处继续，不要重复已有内容。' : draft.trim()
+      : action === 'continue' ? '请基于已完成的操作继续推进未完成的任务，不要重复已完成的工作。' : draft.trim()
     if (!settings.ready || !settings.model || !text || job.current || turns.at(-1)?.status === 'running' || (id && !history.data)) return
     const active: Job = { id, controller: new AbortController() }
     const { signal } = active.controller
