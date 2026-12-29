@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { basename, dirname, isAbsolute } from 'node:path'
@@ -20,7 +20,9 @@ interface Options {
 type Command = Options['commands'][number]
 type Failure = 'START_FAILED' | 'EXITED' | 'START_TIMEOUT' | 'RUNTIME_LIMIT' | 'PUBLIC_LISTENER' | 'REVOKED'
 interface Run {
+  previewId: string
   name: string
+  port?: number
   state: 'starting' | 'running' | 'stopping' | 'error' | 'idle'
   startedAt: number
   expiresAt: number
@@ -30,6 +32,11 @@ interface Run {
   gateway?: Awaited<ReturnType<typeof createGateway>>
   timer?: NodeJS.Timeout
   stopped?: Promise<void>
+}
+
+export interface PreviewResolver {
+  resolvePort(projectId: string, previewId: string): number | null
+  listActive(projectId: string): Array<{ previewId: string; name: string }>
 }
 
 const startSchema = z.strictObject({ name: z.string().trim().min(1).max(48) })
@@ -81,6 +88,7 @@ function stop(run: Run, error?: Failure) {
       }
     }
     run.child = undefined
+    run.port = undefined
     run.error = error
     run.state = error ? 'error' : 'idle'
   })()
@@ -115,6 +123,7 @@ async function launch(run: Run, config: Command, root: string, permitted: () => 
         const gateway = await createGateway(port)
         if (signal.aborted) { gateway.close(); return }
         clearTimeout(run.timer)
+        run.port = port
         run.gateway = gateway
         run.state = 'running'
         run.timer = setTimeout(() => void stop(run, 'RUNTIME_LIMIT'), Math.max(0, run.expiresAt - Date.now()))
@@ -127,7 +136,7 @@ async function launch(run: Run, config: Command, root: string, permitted: () => 
   }
 }
 
-export function registerRunners(app: FastifyInstance, options: Options) {
+export function registerRunners(app: FastifyInstance, options: Options): PreviewResolver {
   const runs = new Map<string, Run>()
   let closing = false
   app.addHook('preClose', async () => {
@@ -149,6 +158,7 @@ export function registerRunners(app: FastifyInstance, options: Options) {
       const identity = createHash('sha256').update(req.headers.cookie ?? req.user?.id ?? '').digest('hex')
       return {
         commands: commands.map(entry => options.sanitize(entry.name)), local,
+        previewId: run?.state === 'running' ? run.previewId : null,
         name: run?.name ?? null, state: run?.state ?? 'idle', error: run?.error ?? null,
         startedAt: run?.startedAt ?? null, expiresAt: run?.expiresAt ?? null,
         url: local && run?.state === 'running' ? run.gateway?.url(identity, permitted) ?? null : null
@@ -180,7 +190,7 @@ export function registerRunners(app: FastifyInstance, options: Options) {
     }
     const startedAt = Date.now()
     const run: Run = {
-      name, startedAt, expiresAt: startedAt + spec.maxRuntimeMs, state: 'starting', controller: new AbortController()
+      previewId: randomUUID(), name, startedAt, expiresAt: startedAt + spec.maxRuntimeMs, state: 'starting', controller: new AbortController()
     }
     runs.set(id, run)
     run.timer = setTimeout(() => void stop(run, 'START_TIMEOUT'), spec.startupTimeoutMs)
@@ -198,4 +208,17 @@ export function registerRunners(app: FastifyInstance, options: Options) {
     }
     return status()
   })
+
+  return {
+    resolvePort(projectId, previewId) {
+      const run = runs.get(projectId)
+      if (!run || run.state !== 'running' || run.previewId !== previewId || !run.port) return null
+      return run.port
+    },
+    listActive(projectId) {
+      const run = runs.get(projectId)
+      if (!run || run.state !== 'running' || !run.port) return []
+      return [{ previewId: run.previewId, name: options.sanitize(run.name) }]
+    }
+  }
 }

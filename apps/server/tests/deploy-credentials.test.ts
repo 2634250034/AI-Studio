@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Fastify from 'fastify'
@@ -42,10 +42,18 @@ it('validates deployTargets schema and rejects duplicates or unsafe entries', ()
   })).toThrow()
 })
 
-it('gates deploy_project behind mandatory human approval and executes approved targets', async () => {
+it('gates deploy_project behind version-locked human approval and separates triggered/completed/healthy stages', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'studio-deploy-')))
+  writeFileSync(join(root, 'app.txt'), 'v1\n')
   let hits = 0
-  const server = createServer((_req, res) => {
+  let healthHits = 0
+  const server = createServer((req, res) => {
+    if (req.url === '/health') {
+      healthHits++
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: true }))
+      return
+    }
     hits++
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ deployed: true }))
@@ -60,7 +68,10 @@ it('gates deploy_project behind mandatory human approval and executes approved t
     const conversationId = store.createConversation('backend', { mode: 'project', projectId: project.id })
     const config = parseConfig({
       protocol: 'openai', API_KEY: 'mock', API_URL: 'https://mock.invalid', models: { main: 'test' },
-      deployTargets: [{ projectId: project.id, name: 'prod', kind: 'webhook', url: `http://127.0.0.1:${port}/hook` }]
+      deployTargets: [
+        { projectId: project.id, name: 'prod', kind: 'webhook', url: `http://127.0.0.1:${port}/hook` },
+        { projectId: project.id, name: 'prod_health', kind: 'webhook', url: `http://127.0.0.1:${port}/hook`, healthCheckUrl: `http://127.0.0.1:${port}/health` }
+      ]
     })
     let pendingCall: ToolCall | undefined
     const provider: Provider = async req => {
@@ -79,11 +90,11 @@ it('gates deploy_project behind mandatory human approval and executes approved t
         store, sanitize: v => v, projectId, conversationId, checks: [], deployTargets: config.deployTargets
       })
     })
-    async function runDeploy(approved: boolean) {
-      pendingCall = { name: 'deploy_project', arguments: { target: 'prod' }, callId: crypto.randomUUID() }
+    async function runTool(name: string, args: ToolCall['arguments'], approved = false) {
+      pendingCall = { name, arguments: args, callId: crypto.randomUUID() }
       const events: AgentEvent[] = []
       await runtime.run({
-        conversationId, text: 'deploy', signal: AbortSignal.timeout(10000),
+        conversationId, text: name, signal: AbortSignal.timeout(10000),
         emit(e) {
           events.push(e)
           if (e.type === 'review.requested') runtime.review(e.traceId, e.requestId, approved)
@@ -92,14 +103,47 @@ it('gates deploy_project behind mandatory human approval and executes approved t
       return { events, result: store.history(conversationId).map(r => r.message).findLast(m => m.role === 'tool') }
     }
 
-    const denied = await runDeploy(false)
+    const verRes = await runTool('get_deploy_version', {})
+    expect(verRes.result?.isError).toBe(false)
+    const version = (verRes.result?.result as { version: string }).version
+    expect(version).toMatch(/^tree:[a-f0-9]{16}$/)
+
+    const denied = await runTool('deploy_project', { target: 'prod', version }, false)
     expect(denied.events.some(e => e.type === 'review.requested')).toBe(true)
     expect(denied.result?.isError).toBe(true)
     expect(hits).toBe(0)
 
-    const allowed = await runDeploy(true)
-    expect(allowed.result).toMatchObject({ isError: false, result: { target: 'prod', kind: 'webhook', passed: true, status: 200 } })
+    // Drifted project version must be rejected even if approved
+    writeFileSync(join(root, 'app.txt'), 'v2-changed-after-approval\n')
+    const stale = await runTool('deploy_project', { target: 'prod', version }, true)
+    expect(stale.result?.isError).toBe(true)
+    expect(stale.result?.result).toMatchObject({ code: 'VERSION_CONFLICT' })
+    expect(hits).toBe(0)
+
+    // Fresh version triggers webhook (not falsely marked completed)
+    const ver2 = ((await runTool('get_deploy_version', {})).result?.result as { version: string }).version
+    const allowed = await runTool('deploy_project', { target: 'prod', version: ver2 }, true)
+    expect(allowed.result).toMatchObject({
+      isError: false,
+      result: {
+        target: 'prod', kind: 'webhook', version: ver2, stage: 'triggered',
+        stages: { triggered: true, completed: false, healthy: null },
+        passed: true, status: 200, healthStatus: null
+      }
+    })
     expect(hits).toBe(1)
+
+    // Target with healthCheckUrl transitions to healthy stage
+    const healthy = await runTool('deploy_project', { target: 'prod_health', version: ver2 }, true)
+    expect(healthy.result).toMatchObject({
+      isError: false,
+      result: {
+        target: 'prod_health', kind: 'webhook', version: ver2, stage: 'healthy',
+        stages: { triggered: true, completed: false, healthy: true },
+        passed: true, status: 200, healthStatus: 200
+      }
+    })
+    expect(healthHits).toBe(1)
   } finally {
     server.close()
     server.closeAllConnections()

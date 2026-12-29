@@ -7,13 +7,14 @@ import { applyEdit, create, difference, digest, filePath, patch, rejectContent, 
 import { shellInput, shellOutput, type createTerminals } from './terminal'
 import { baselineInput, baselineOutput, branchInput, commitInput, githubWorkspace, gitOutput, publishInput, publishOutput } from './github'
 import { downloadAsset, readWeb, searchWeb, sources, webUrl } from './web'
-import { findChrome, httpProbeInput, httpProbeOutput, inspectLocalPage, inspectPageInput, inspectPageOutput, runLocalHttpProbe } from './inspect'
+import { findChrome, httpMutateInput, httpProbeInput, httpProbeOutput, inspectLocalPage, inspectPageInput, inspectPageOutput, runLocalHttpProbe } from './inspect'
 import { collectEnvInfo, envInfoOutput } from './sandbox'
-import { deployOutput, executeDeploy, type DeployTarget } from './deploy'
+import { deployOutput, deployVersionOutput, executeDeploy, snapshotDeployVersion, type DeployTarget } from './deploy'
+import type { PreviewResolver } from '../runners'
 import { figmaReadInput, figmaReadOutput, readFigmaNode } from './figma'
 import { runCheck } from './checks'
 
-export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'project_env_info', 'local_http_request', 'inspect_local_page', 'read_figma_node', 'deploy_project', 'web_search', 'read_web_page', 'download_asset', 'git_init_baseline', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
+export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'project_env_info', 'list_project_previews', 'local_http_request', 'local_http_mutate', 'inspect_local_page', 'read_figma_node', 'get_deploy_version', 'deploy_project', 'web_search', 'read_web_page', 'download_asset', 'git_init_baseline', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
 const folder = z.string().max(4096).default('')
 const offset = z.int().min(0).max(1000000).default(0)
 const match = z.strictObject({ path: filePath, line: z.int().positive(), text: z.string() })
@@ -64,9 +65,10 @@ type WorkspaceOptions = Pick<Workspace, 'store' | 'projectId' | 'conversationId'
   checks: RuntimeConfig['checkCommands']
   deployTargets?: readonly DeployTarget[]
   figmaToken?: () => string | null
+  preview?: PreviewResolver | null
 }
 
-export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks, terminals, githubApp, currentGitHubApp, deployTargets = [], figmaToken }: WorkspaceOptions): Tool[] {
+export function createWorkspaceTools({ store, projectId, conversationId, sanitize, checks, terminals, githubApp, currentGitHubApp, deployTargets = [], figmaToken, preview }: WorkspaceOptions): Tool[] {
   const project = store.listProjects().find(project => project.id === projectId)
   const root = project?.path
   if (!root) throw new StudioError('NOT_FOUND')
@@ -89,7 +91,8 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
         workspace.verify()
         if (!span) throw new StudioError('TOOL_FORBIDDEN')
         const params = input.parse(value)
-        if (params && typeof params === 'object' && 'path' in params && typeof params.path === 'string' && params.path) {
+        const isHttpTool = name === 'local_http_request' || name === 'local_http_mutate' || name === 'inspect_local_page'
+        if (!isHttpTool && params && typeof params === 'object' && 'path' in params && typeof params.path === 'string' && params.path) {
           verifyPath(workspace, params.path)
         }
         try {
@@ -216,13 +219,32 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
       '探测当前项目沙箱后端（seatbelt/docker）、已安装的语言工具链版本（node/npm/pnpm/python3/go/git/docker）及允许访问的包源白名单。',
       z.strictObject({}), envInfoOutput, async (_, __, signal) =>
         sanitize(await collectEnvInfo(terminals?.backend ?? 'unavailable', terminals?.allowedRegistries ?? [], signal))))
+    const resolvePreviewPort = (previewId: string) => {
+      const port = preview?.resolvePort(projectId, previewId) ?? null
+      if (!port) throw new StudioError('TOOL_FORBIDDEN')
+      return port
+    }
+    tools.push(tool('list_project_previews', 'read',
+      '列出当前项目正在运行的预览任务（返回 previewId 与名称）。调用 HTTP 探测或页面自审前先获取 previewId。',
+      z.strictObject({}),
+      z.strictObject({ previews: z.array(z.strictObject({ previewId: z.uuid(), name: z.string() })) }),
+      async () => ({ previews: preview?.listActive(projectId) ?? [] })))
     tools.push(tool('local_http_request', 'read',
-      '向本机回环服务 http://127.0.0.1:<port> 或 http://localhost:<port> 发送 HTTP 请求自测后端 API（禁用 8787 与外网、不跟随重定向）。返回状态码、响应头和响应体。',
-      httpProbeInput, httpProbeOutput, async (input, _, signal) => sanitize(await runLocalHttpProbe(input, signal))))
+      '向当前项目已启动的预览服务（通过 previewId 解析实际端口）发送只读 GET/HEAD 请求，禁止访问任意端口或 8787。',
+      httpProbeInput, httpProbeOutput, async (input, _, signal) => sanitize(await runLocalHttpProbe(input, resolvePreviewPort(input.previewId), signal))))
+    const httpMutate = tool('local_http_mutate', 'write',
+      '申请人工批准后，向当前项目已启动的预览服务（通过 previewId 解析实际端口）发送会修改状态的 POST/PUT/PATCH/DELETE 请求。',
+      httpMutateInput, httpProbeOutput, async (input, _, signal) => sanitize(await runLocalHttpProbe(input, resolvePreviewPort(input.previewId), signal)))
+    httpMutate.requiresReview = true
+    httpMutate.commandPreview = input => {
+      const parsed = httpMutateInput.parse(input)
+      return sanitize(`${parsed.method} ${parsed.path} (preview:${parsed.previewId.slice(0, 8)})`)
+    }
+    tools.push(httpMutate)
     if (findChrome()) {
       tools.push(tool('inspect_local_page', 'read',
-        '用无头 Chrome 打开本机回环页面 http://127.0.0.1:<port> 进行运行态与 UI 自审（禁用 8787、外网及跨源子资源请求），返回状态码、标题、可见文本摘要、桌面/移动端横向溢出、Console 报错、JS 异常与失败请求。不保存截图。',
-        inspectPageInput, inspectPageOutput, async (input, _, signal) => sanitize(await inspectLocalPage(input, signal))))
+        '用无头 Chrome 打开当前项目已启动的预览页面（通过 previewId 解析实际端口）进行运行态与 UI 自审（禁止任意端口、外网及跨源子资源请求），返回状态码、标题、可见文本摘要、桌面/移动端横向溢出、Console 报错、JS 异常与失败请求。不保存截图。',
+        inspectPageInput, inspectPageOutput, async (input, _, signal) => sanitize(await inspectLocalPage(input, resolvePreviewPort(input.previewId), signal))))
     }
     if (figmaToken?.()) {
       tools.push(tool('read_figma_node', 'read',
@@ -236,13 +258,22 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
   }
   const projectDeploys = deployTargets.filter(d => d.projectId === projectId)
   if (projectDeploys.length) {
-    const deploySchema = z.strictObject({ target: z.enum(projectDeploys.map(d => d.name) as [string, ...string[]]) })
+    tools.push(tool('get_deploy_version', 'read',
+      '获取当前项目待发布的锁定版本标识（Git 提交哈希/脏工作区摘要，或非 Git 项目目录摘要），调用 deploy_project 前先读取并填入 version。',
+      z.strictObject({}), deployVersionOutput, async (_, __, signal) => sanitize(await snapshotDeployVersion(workspace, signal))))
+    const deploySchema = z.strictObject({
+      target: z.enum(projectDeploys.map(d => d.name) as [string, ...string[]]),
+      version: z.string().trim().min(1).max(128)
+    })
     const findTarget = (name: string) => projectDeploys.find(d => d.name === name)!
     const deploy = tool('deploy_project', 'git',
-      '申请人工批准后触发管理员预设的受控发布/部署目标（webhook 或固定命令）。模型不可更改目标地址、密钥或参数。',
-      deploySchema, deployOutput, async ({ target }, _, signal) => sanitize(await executeDeploy(workspace, findTarget(target), signal)))
+      '申请人工批准后触发管理员预设的受控发布/部署目标。必须传入 get_deploy_version 返回的 version，执行前二次核对一致才放行；结果分别记录 triggered/completed/healthy。',
+      deploySchema, deployOutput, async ({ target, version }, _, signal) => sanitize(await executeDeploy(workspace, findTarget(target), version, signal)))
     deploy.requiresReview = true
-    deploy.commandPreview = input => sanitize(`deploy:${deploySchema.parse(input).target}`)
+    deploy.commandPreview = input => {
+      const parsed = deploySchema.parse(input)
+      return sanitize(`deploy:${parsed.target}@${parsed.version.slice(0, 18)}`)
+    }
     tools.push(deploy)
   }
   if (allowed.length && !project.executionMode) {

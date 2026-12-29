@@ -40,9 +40,35 @@ export function assertLocalTarget(raw: string): URL {
   return url
 }
 
+export function buildPreviewUrl(port: number, path: string): URL {
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || blockedPorts.has(port)) {
+    throw new StudioError('TOOL_FORBIDDEN')
+  }
+  if (!path.startsWith('/') || path.startsWith('//') || /[\r\n\0]/.test(path)) {
+    throw new StudioError('TOOL_FORBIDDEN')
+  }
+  const url = new URL(`http://127.0.0.1:${port}${path}`)
+  if (url.hostname !== '127.0.0.1' || Number(url.port) !== port) {
+    throw new StudioError('TOOL_FORBIDDEN')
+  }
+  url.hash = ''
+  return url
+}
+
+export const previewPath = z.string().min(1).max(1024).refine(p => p.startsWith('/') && !p.startsWith('//'))
+
 export const httpProbeInput = z.strictObject({
-  url: z.string().min(1).max(2048),
-  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']).default('GET'),
+  previewId: z.uuid(),
+  path: previewPath.default('/'),
+  method: z.enum(['GET', 'HEAD']).default('GET'),
+  headers: z.record(z.string().min(1).max(64), z.string().max(1024)).default({}),
+  timeoutMs: z.int().min(500).max(10000).default(8000)
+})
+
+export const httpMutateInput = z.strictObject({
+  previewId: z.uuid(),
+  path: previewPath,
+  method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']),
   headers: z.record(z.string().min(1).max(64), z.string().max(1024)).default({}),
   body: z.string().max(65536).optional(),
   timeoutMs: z.int().min(500).max(10000).default(8000)
@@ -60,14 +86,18 @@ export const httpProbeOutput = z.strictObject({
 
 const maxProbeBytes = 64 * 1024
 
-export async function runLocalHttpProbe(input: z.infer<typeof httpProbeInput>, signal: AbortSignal) {
-  const target = assertLocalTarget(input.url)
+export async function runLocalHttpProbe(
+  input: z.infer<typeof httpProbeInput> | z.infer<typeof httpMutateInput>,
+  port: number,
+  signal: AbortSignal
+) {
+  const target = buildPreviewUrl(port, input.path)
   const headers = new Headers()
   for (const [key, value] of Object.entries(input.headers)) {
     if (/^(host|connection|content-length|transfer-encoding)$/i.test(key)) continue
     headers.set(key, value)
   }
-  const hasBody = input.body !== undefined && !['GET', 'HEAD'].includes(input.method)
+  const hasBody = 'body' in input && input.body !== undefined && !['GET', 'HEAD'].includes(input.method)
   const started = Date.now()
   const budget = AbortSignal.any([signal, AbortSignal.timeout(input.timeoutMs)])
   const response = await fetch(target.href, {
@@ -115,7 +145,8 @@ export async function runLocalHttpProbe(input: z.infer<typeof httpProbeInput>, s
 }
 
 export const inspectPageInput = z.strictObject({
-  url: z.string().min(1).max(2048),
+  previewId: z.uuid(),
+  path: previewPath.default('/'),
   waitSelector: z.string().trim().min(1).max(256).optional(),
   waitMs: z.int().min(0).max(3000).default(400),
   timeoutMs: z.int().min(2000).max(20000).default(15000)
@@ -240,8 +271,8 @@ function createCdpClient(wsUrl: string, signal: AbortSignal) {
 
 const limitList = (items: string[], max = 20) => items.slice(0, max).map(item => item.slice(0, 400))
 
-export async function inspectLocalPage(input: z.infer<typeof inspectPageInput>, signal: AbortSignal) {
-  const target = assertLocalTarget(input.url)
+export async function inspectLocalPage(input: z.infer<typeof inspectPageInput>, port: number, signal: AbortSignal) {
+  const target = buildPreviewUrl(port, input.path)
   const chromePath = findChrome()
   if (!chromePath) throw new StudioError('TOOL_FORBIDDEN')
 

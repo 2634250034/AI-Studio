@@ -79,7 +79,8 @@ export function createServer({ config, database, configRoot, provider, tools = [
     publicOrigin ? new URL(publicOrigin).host : undefined
   )
   figmaHub.attach(app.server)
-  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview, github.current, credentials.figmaToken, figmaHub)
+  const previewRef: { current: ReturnType<typeof registerRunners> | null } = { current: null }
+  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview, github.current, credentials.figmaToken, figmaHub, () => previewRef.current)
   const taskManager = new GenerationManager()
   const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
   app.addHook('preClose', async () => {
@@ -188,7 +189,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
   registerFiles(app, { scope: workspace, sanitize })
   if (!preview) registerInspector(app, workspace, sanitize)
   registerChanges(app, { scope: workspace, sanitize, canWrite: path => !preview || path === demo?.path })
-  registerRunners(app, {
+  previewRef.current = registerRunners(app, {
     scope: workspace, sanitize, isCurrentSession,
     commands: !preview ? config.previewCommands : demo ? [{
       projectId: demo.id, name: '响应式网页', command: process.execPath,

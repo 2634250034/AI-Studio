@@ -68,6 +68,7 @@ const deployTarget = z.discriminatedUnion('kind', [
     kind: z.literal('webhook'),
     url: endpoint,
     headers: z.record(z.string(), value).default({}),
+    healthCheckUrl: endpoint.optional(),
     timeoutMs: positive.max(60000).default(30000)
   }),
   z.strictObject({
@@ -76,6 +77,7 @@ const deployTarget = z.discriminatedUnion('kind', [
     kind: z.literal('command'),
     command: value.refine(path => isAbsolute(path) && !path.includes('\0')),
     args: z.array(z.string().max(2048).refine(arg => !arg.includes('\0'))).max(48).default([]),
+    healthCheckUrl: endpoint.optional(),
     timeoutMs: positive.max(300000).default(120000)
   })
 ])
