@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { StudioError } from '@studio/shared'
+import { hashBridgeToken } from '../figma-bridge/hub'
 
 const figmaEntry = z.object({
   token: z.string().min(10).max(512),
@@ -26,9 +27,16 @@ const apiEntry = z.object({
   updatedAt: z.number()
 })
 
+const bridgeTokenEntry = z.object({
+  hash: z.string().regex(/^[a-f0-9]{64}$/),
+  hint: z.string(),
+  createdAt: z.number()
+})
+
 const savedSchema = z.object({
   figma: figmaEntry.optional(),
-  apis: z.array(apiEntry).max(32).default([])
+  apis: z.array(apiEntry).max(32).default([]),
+  bridgeTokens: z.record(z.string(), bridgeTokenEntry).default({})
 })
 
 const figmaInput = z.strictObject({ token: z.string().trim().min(10).max(512) })
@@ -66,7 +74,7 @@ async function verifyFigmaToken(token: string, signal: AbortSignal) {
 export function userCredentials(root?: string) {
   const directory = root && join(root, 'data')
   const filePath = directory && join(directory, '.user-credentials.json')
-  let state: z.infer<typeof savedSchema> = { apis: [] }
+  let state: z.infer<typeof savedSchema> = { apis: [], bridgeTokens: {} }
 
   if (filePath && lstatSync(filePath, { throwIfNoEntry: false })) {
     const stat = lstatSync(filePath)
@@ -173,6 +181,28 @@ export function userCredentials(root?: string) {
     register,
     figmaToken: () => state.figma?.token ?? null,
     hasFigma: () => Boolean(state.figma?.token),
+    getBridgeTokenMeta: (userId: string) => {
+      const entry = state.bridgeTokens[userId]
+      return entry ? { hint: entry.hint, createdAt: entry.createdAt } : null
+    },
+    issueBridgeToken: (userId: string) => {
+      const token = 'figb_' + randomBytes(24).toString('base64url')
+      const entry = { hash: hashBridgeToken(token), hint: maskSecret(token), createdAt: Date.now() }
+      persist({ ...state, bridgeTokens: { ...state.bridgeTokens, [userId]: entry } })
+      return { token, hint: entry.hint, createdAt: entry.createdAt }
+    },
+    revokeBridgeToken: (userId: string) => {
+      if (!(userId in state.bridgeTokens)) return false
+      const { [userId]: _removed, ...rest } = state.bridgeTokens
+      persist({ ...state, bridgeTokens: rest })
+      return true
+    },
+    findUserByBridgeHash: (hash: string) => {
+      for (const [userId, entry] of Object.entries(state.bridgeTokens)) {
+        if (entry.hash === hash) return userId
+      }
+      return null
+    },
     secrets: () => [
       ...(state.figma ? [state.figma.token] : []),
       ...state.apis.map(item => item.token)

@@ -11,6 +11,7 @@ import { createSkillRegistry } from './skills'
 export function createRuntime(dependencies: ModelDependencies & {
   tools?: Tool[]
   projectTools?: (projectId: string, conversationId: string) => Tool[]
+  dynamicTools?: () => Tool[]
   resolve?: (model?: string, bot?: Bot) => Pick<ModelDependencies, 'provider' | 'config'>
 }) {
   const { store } = dependencies
@@ -92,7 +93,9 @@ export function createRuntime(dependencies: ModelDependencies & {
     }
     const project = binding.projectId && binding.mode === 'project' && dependencies.projectTools
       ? dependencies.projectTools(binding.projectId, conversationId) : []
-    const scoped = [...registered, ...project].filter(tool => review !== 'readonly' || tool.access === 'read')
+    const taken = new Set([...registered.map(tool => tool.name), ...project.map(tool => tool.name)])
+    const dynamic = (dependencies.dynamicTools?.() ?? []).filter(tool => !taken.has(tool.name))
+    const scoped = [...registered, ...dynamic, ...project].filter(tool => review !== 'readonly' || tool.access === 'read')
     const permitted = bot ? scoped.filter(tool => bot.tools.includes(tool.name) || (!!mode && project.includes(tool))).map(tool => ({
       ...tool, execute: (...args: Parameters<Tool['execute']>) => {
         checkBot()
@@ -101,7 +104,7 @@ export function createRuntime(dependencies: ModelDependencies & {
     })) : scoped
     const tools = selected
       ? createToolset(permitted.filter(tool => selected.boundTools.includes(tool.name)))
-      : bot || project.length || review === 'readonly' ? createToolset(permitted) : allTools
+      : bot || project.length || dynamic.length || review === 'readonly' ? createToolset(permitted) : allTools
     const available = { tools: tools.index, skills: skills.index('chat', role).filter(s => !bot || bot.skills.includes(s.name)) }
     const context = bot && {
       ...BotIdentity.strip().parse(bot), id: bot.id, revision: bot.revision, memory: bot.projects[0].memory

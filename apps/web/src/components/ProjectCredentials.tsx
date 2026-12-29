@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Figma, Github, Globe, Trash2 } from 'lucide-react'
+import { Check, Copy, ExternalLink, Figma, Github, Globe, Terminal, Trash2 } from 'lucide-react'
 import { api, ApiError } from '../api'
 import { GlassSelect } from './GlassSelect'
 import s from './library.module.scss'
@@ -164,11 +164,89 @@ export function GitHubRepositoryPicker({ repository, onSelect, disabled, bare = 
   return <GitHubAuthorization auto bare={bare} repository={repository} onSelect={onSelect} disabled={disabled} />
 }
 
+function CopySnippet({ label, value, wrap = false }: { label: string; value: string; wrap?: boolean }) {
+  const [copied, setCopied] = useState(false)
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1800)
+    } catch { /* clipboard unavailable */ }
+  }
+  return <div className={s.snippetBox}>
+    <div className={s.snippetHead}>
+      <span>{label}</span>
+      <button type="button" className={s.credentialBtn} onClick={() => void copy()}>
+        {copied ? <><Check size={13} />已复制</> : <><Copy size={13} />复制</>}
+      </button>
+    </div>
+    <pre className={`${s.snippetCode} ${wrap ? s.snippetWrap : ''}`}><code>{value}</code></pre>
+  </div>
+}
+
+interface FigmaBridgeStatus {
+  hasToken: boolean
+  hint: string | null
+  createdAt: number | null
+  connected: boolean
+  connectedAt: number | null
+  pluginVersion: string | null
+  token?: string
+}
+
+const figmaBridgeKey = ['credentials', 'figma', 'bridge'] as const
+
 function FigmaCredentials() {
   const client = useQueryClient()
   const [token, setToken] = useState('')
   const [notice, setNotice] = useState('')
+  const [bridgeToken, setBridgeToken] = useState<string | null>(null)
+  const [bridgeNotice, setBridgeNotice] = useState('')
   const info = useQuery({ queryKey: figmaKey, queryFn: ({ signal }) => api<FigmaStatus>('/api/credentials/figma', { signal }) })
+  const bridge = useQuery({
+    queryKey: figmaBridgeKey,
+    queryFn: ({ signal }) => api<FigmaBridgeStatus>('/api/credentials/figma/bridge', { signal }),
+    refetchInterval: 4000
+  })
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://your-studio-origin'
+  const pluginInstallCmd = `curl -fsSL ${origin}/figma-bridge/plugin-install.sh | sh`
+  const installCmd = `curl -fsSL ${origin}/figma-bridge/install.sh | sh`
+  const mcpSnippet = JSON.stringify({
+    name: 'figmaLocal',
+    enabled: true,
+    transport: 'stdio',
+    timeoutMs: 30000,
+    command: 'node',
+    args: ['<HOME>/.ai-studio/figma-bridge/server.mjs']
+  }, null, 2)
+
+  const issueBridge = useMutation({
+    mutationFn: () => api<FigmaBridgeStatus>('/api/credentials/figma/bridge/token', { method: 'POST', body: {} }),
+    onSuccess: data => {
+      setBridgeToken(data.token ?? null)
+      const { token: _t, ...status } = data
+      client.setQueryData(figmaBridgeKey, status)
+      setBridgeNotice('已生成专属连接码（仅本次显示），请立即复制并粘贴到 Figma 插件。')
+    },
+    onError: error => setBridgeNotice(errorMessage(error))
+  })
+  const disconnectBridge = useMutation({
+    mutationFn: () => api<FigmaBridgeStatus>('/api/credentials/figma/bridge/disconnect', { method: 'POST', body: {} }),
+    onSuccess: data => {
+      client.setQueryData(figmaBridgeKey, data)
+      setBridgeNotice('已断开当前 Figma 插件连接。')
+    },
+    onError: error => setBridgeNotice(errorMessage(error))
+  })
+  const revokeBridge = useMutation({
+    mutationFn: () => api<FigmaBridgeStatus>('/api/credentials/figma/bridge', { method: 'DELETE' }),
+    onSuccess: data => {
+      setBridgeToken(null)
+      client.setQueryData(figmaBridgeKey, data)
+      setBridgeNotice('已吊销连接码。')
+    },
+    onError: error => setBridgeNotice(errorMessage(error))
+  })
 
   const save = useMutation({
     mutationFn: () => api<FigmaStatus>('/api/credentials/figma', { method: 'PUT', body: { token: token.trim() } }),
@@ -197,36 +275,83 @@ function FigmaCredentials() {
   })
 
   return <section className={s.credentials}>
-    {info.data?.configured && <div className={s.credentialsCard}>
+    <div className={s.bridgeSection} style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
       <div className={s.credentialsRow}>
-        <span>账号 <b>{info.data.handle}</b>{info.data.email ? ` · ${info.data.email}` : ''}</span>
-        <code className={s.secretMask}>{info.data.hint}</code>
+        <h4><Terminal size={15} />直连 Figma 桌面插件（推荐 · 免配 config.json）</h4>
+        <span className={s.bridgeStatus}>
+          <span className={`${s.bridgeDot} ${bridge.data?.connected ? s.bridgeDotOn : ''}`} />
+          {bridge.data?.connected ? '已连接' : '未连接'}
+        </span>
       </div>
-      <div className={s.credentialsActions}>
-        <button type="button" className={s.credentialBtn} disabled={verify.isPending} onClick={() => verify.mutate()}>
-          {verify.isPending ? '验证中…' : '验证连接'}
-        </button>
-        <button type="button" className={s.credentialBtn} disabled={remove.isPending} onClick={() => remove.mutate()}>
-          断开 Figma
-        </button>
+      <p>只需下载插件并在 Figma 导入连接一次，无需安装 Node.js、无需改 <code>config.json</code>、无需重启服务，连接后 AI 对话自动获得 8 个画布读写工具。</p>
+      <div className={s.credentialsCard}>
+        <div className={s.credentialsRow}>
+          <span>{bridge.data?.hasToken ? '当前连接码' : '尚未生成连接码'}</span>
+          {bridge.data?.hint && <code className={s.secretMask}>{bridge.data.hint}</code>}
+        </div>
+        <div className={s.credentialsActions}>
+          <button type="button" className={s.credentialBtn} disabled={issueBridge.isPending} onClick={() => issueBridge.mutate()}>
+            {issueBridge.isPending ? '生成中…' : bridge.data?.hasToken ? '重置连接码' : '生成连接码'}
+          </button>
+          {bridge.data?.connected && <button type="button" className={s.credentialBtn} disabled={disconnectBridge.isPending} onClick={() => disconnectBridge.mutate()}>
+            断开连接
+          </button>}
+          {bridge.data?.hasToken && <button type="button" className={s.credentialBtn} disabled={revokeBridge.isPending} onClick={() => revokeBridge.mutate()}>
+            吊销连接码
+          </button>}
+        </div>
       </div>
-    </div>}
-    <form className={s.credentialForm} onSubmit={event => {
-      event.preventDefault()
-      if (token.trim().length >= 10 && !save.isPending) save.mutate()
-    }}>
-      <label>{info.data?.configured ? '更新 Personal Access Token' : 'Personal Access Token'}
-        <input type="password" autoComplete="off" placeholder="粘贴 figd_...（仅保存在服务端 0600 文件）"
-          value={token} disabled={save.isPending} onChange={e => setToken(e.target.value)} />
-      </label>
-      <div className={s.credentialsActions}>
-        <button type="submit" className={s.credentialBtn} disabled={token.trim().length < 10 || save.isPending}>
-          {save.isPending ? '正在验证并保存…' : info.data?.configured ? '更新并验证' : '验证并连接'}
-        </button>
-      </div>
-      <small>配置后，对话中自动挂载 <code>read_figma_node</code> 只读工具，模型不接触原始 Token。</small>
-    </form>
-    {notice && <p role="status">{notice}</p>}
+      {bridgeToken && <CopySnippet label="专属连接码（仅本次显示，请立即复制）" value={bridgeToken} wrap />}
+      {bridgeNotice && <p role="status">{bridgeNotice}</p>}
+      <CopySnippet label="一键下载 Figma 插件（不含脚本服务）" value={pluginInstallCmd} wrap />
+      <ol className={s.bridgeSteps}>
+        <li>复制上方指令到终端运行，插件会下载到 <code>~/.ai-studio/figma-bridge/</code>。</li>
+        <li>在 Figma 桌面端打开 <b>Plugins → Development → Import plugin from manifest...</b>，选择 <code>manifest.json</code>。</li>
+        <li>打开插件，粘贴上方「专属连接码」并点连接，此处显示绿灯「已连接」即可在对话里读写画布。</li>
+      </ol>
+      <details className={s.bridgeAdvanced}>
+        <summary>高级模式：纯本机 stdio MCP 桥接（可选）</summary>
+        <div className={s.bridgeAdvancedBody}>
+          <p>供离线本机或第三方 MCP 客户端使用，需本机 Node 22+ 并监听 <code>localhost:3055</code>。</p>
+          <CopySnippet label="1. 一键安装插件 + server.mjs" value={installCmd} wrap />
+          <CopySnippet label="2. config.json → mcpServers 配置片段" value={mcpSnippet} />
+        </div>
+      </details>
+    </div>
+
+    <div className={s.bridgeSection}>
+      <h4>Figma REST API Token（可选 · 仅用于只读设计稿链接）</h4>
+      {info.data?.configured && <div className={s.credentialsCard}>
+        <div className={s.credentialsRow}>
+          <span>账号 <b>{info.data.handle}</b>{info.data.email ? ` · ${info.data.email}` : ''}</span>
+          <code className={s.secretMask}>{info.data.hint}</code>
+        </div>
+        <div className={s.credentialsActions}>
+          <button type="button" className={s.credentialBtn} disabled={verify.isPending} onClick={() => verify.mutate()}>
+            {verify.isPending ? '验证中…' : '验证连接'}
+          </button>
+          <button type="button" className={s.credentialBtn} disabled={remove.isPending} onClick={() => remove.mutate()}>
+            断开 Figma
+          </button>
+        </div>
+      </div>}
+      <form className={s.credentialForm} onSubmit={event => {
+        event.preventDefault()
+        if (token.trim().length >= 10 && !save.isPending) save.mutate()
+      }}>
+        <label>{info.data?.configured ? '更新 Personal Access Token' : 'Personal Access Token'}
+          <input type="password" autoComplete="off" placeholder="粘贴 figd_...（仅保存在服务端 0600 文件）"
+            value={token} disabled={save.isPending} onChange={e => setToken(e.target.value)} />
+        </label>
+        <div className={s.credentialsActions}>
+          <button type="submit" className={s.credentialBtn} disabled={token.trim().length < 10 || save.isPending}>
+            {save.isPending ? '正在验证并保存…' : info.data?.configured ? '更新并验证' : '验证并连接'}
+          </button>
+        </div>
+        <small>配置后，对话中自动挂载 <code>read_figma_node</code> 只读工具，模型不接触原始 Token。</small>
+      </form>
+      {notice && <p role="status">{notice}</p>}
+    </div>
   </section>
 }
 
@@ -311,7 +436,7 @@ const credentialEntries: readonly CredentialEntry[] = [
   {
     id: 'figma',
     label: 'Figma',
-    description: '连接 Figma 后，AI 可直接读取设计稿节点进行 UI 还原。',
+    description: '连接 Figma 后，AI 可直接读写当前画布，或通过 Token 读取设计稿链接。',
     icon: <Figma size={17} />
   },
   {
@@ -326,12 +451,19 @@ export function CredentialsPanel() {
   const [selected, setSelected] = useState<CredentialKey>('github')
   const githubInfo = useQuery({ queryKey: credentialsKey, queryFn: ({ signal }) => api<Credentials>(endpoint, { signal }) })
   const figmaInfo = useQuery({ queryKey: figmaKey, queryFn: ({ signal }) => api<FigmaStatus>('/api/credentials/figma', { signal }) })
+  const figmaBridgeInfo = useQuery({
+    queryKey: figmaBridgeKey,
+    queryFn: ({ signal }) => api<FigmaBridgeStatus>('/api/credentials/figma/bridge', { signal }),
+    refetchInterval: 4000
+  })
   const apisInfo = useQuery({ queryKey: apisKey, queryFn: ({ signal }) => api<ApiCredential[]>('/api/credentials/apis', { signal }) })
 
   const active = credentialEntries.find(item => item.id === selected) ?? credentialEntries[0]
+  const figmaBridgeConnected = !!figmaBridgeInfo.data?.connected
+  const figmaTokenConfigured = !!figmaInfo.data?.configured
   const connectedMap: Record<CredentialKey, boolean> = {
     github: !!githubInfo.data?.login,
-    figma: !!figmaInfo.data?.configured,
+    figma: figmaBridgeConnected || figmaTokenConfigured,
     network: !!apisInfo.data?.length
   }
   const statusMap: Record<CredentialKey, string> = {
@@ -341,7 +473,11 @@ export function CredentialsPanel() {
   }
   const badgeMap: Record<CredentialKey, string> = {
     github: connectedMap.github ? '@' + githubInfo.data!.login : '未连接',
-    figma: connectedMap.figma ? figmaInfo.data!.handle || '已连接' : '未连接',
+    figma: figmaBridgeConnected
+      ? '插件已连接'
+      : figmaTokenConfigured
+        ? figmaInfo.data!.handle || '已连接'
+        : '未连接',
     network: apisInfo.data?.length ? `已存 ${apisInfo.data.length} 项` : '未添加'
   }
 

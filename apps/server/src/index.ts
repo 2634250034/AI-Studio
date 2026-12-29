@@ -9,6 +9,8 @@ import { GenerationManager } from './tasks/manager'
 import { registerBots } from './bots'
 import { createModelCenter } from './models'
 import { registerAuth } from './auth'
+import { registerFigmaBridge } from './figma-bridge/routes'
+import { createFigmaBridgeHub } from './figma-bridge/hub'
 import { registerChanges } from './repositories/changes'
 import { registerFiles } from './repositories/files'
 import { registerRunners } from './runners'
@@ -71,12 +73,18 @@ export function createServer({ config, database, configRoot, provider, tools = [
   const dependencies = { config, store, provider: provider ?? createProvider(config), skills }
   const github = githubCredentials(config.githubApp, preview ? undefined : configRoot)
   const credentials = userCredentials(preview ? undefined : configRoot)
-  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview, github.current, credentials.figmaToken)
+  const publicOrigin = config.auth?.publicOrigin
+  const figmaHub = createFigmaBridgeHub(
+    credentials.findUserByBridgeHash,
+    publicOrigin ? new URL(publicOrigin).host : undefined
+  )
+  figmaHub.attach(app.server)
+  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview, github.current, credentials.figmaToken, figmaHub)
   const taskManager = new GenerationManager()
   const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
-  const publicOrigin = config.auth?.publicOrigin
   app.addHook('preClose', async () => {
     stop()
+    figmaHub.close()
     taskManager.close()
   })
   app.addHook('onClose', async () => {
@@ -168,6 +176,14 @@ export function createServer({ config, database, configRoot, provider, tools = [
   })
   github.register(app, isCurrentSession)
   credentials.register(app, isCurrentSession)
+  registerFigmaBridge(app, publicOrigin, {
+    hub: figmaHub,
+    canUse: () => !preview && Boolean(configRoot),
+    isCurrent: isCurrentSession,
+    getTokenMeta: credentials.getBridgeTokenMeta,
+    issueToken: credentials.issueBridgeToken,
+    revokeToken: credentials.revokeBridgeToken
+  })
   registerProjects(app, workspace, !!demo, sanitize, preview)
   registerFiles(app, { scope: workspace, sanitize })
   if (!preview) registerInspector(app, workspace, sanitize)

@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 12px 14px;
+      font: 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--figma-color-text, #1f2328);
+      background: var(--figma-color-bg, #ffffff);
+      display: grid; gap: 10px;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #9aa0a6; flex: none; }
+    .dot.on { background: #16a34a; }
+    .dot.warn { background: #d97706; }
+    .tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+      padding: 3px; border-radius: 9px;
+      background: var(--figma-color-bg-secondary, #f2f4f7);
+      border: 1px solid var(--figma-color-border, #e5e7eb);
+    }
+    .tab {
+      border: 0; background: transparent; color: inherit;
+      padding: 5px 8px; border-radius: 6px; font-size: 11.5px; cursor: pointer;
+    }
+    .tab.active {
+      background: var(--figma-color-bg, #ffffff);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+    .field { display: grid; gap: 4px; font-size: 11px; color: var(--figma-color-text-secondary, #57606a); }
+    input {
+      width: 100%; border-radius: 7px; padding: 6px 8px; font-size: 11.5px;
+      border: 1px solid var(--figma-color-border, #d0d7de);
+      background: var(--figma-color-bg, #ffffff); color: inherit;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    button.btn {
+      border: 1px solid var(--figma-color-border, #d0d7de);
+      background: var(--figma-color-bg-secondary, #f6f8fa);
+      color: inherit; border-radius: 7px; padding: 5px 10px;
+      font-size: 12px; cursor: pointer;
+    }
+    button.primary {
+      background: #0d99ff; color: #fff; border-color: #0d99ff; font-weight: 500;
+    }
+    .hint { margin: 0; color: var(--figma-color-text-secondary, #57606a); font-size: 11px; }
+    .hidden { display: none; }
+    #log {
+      height: 125px; overflow: auto;
+      padding: 8px; border-radius: 8px;
+      border: 1px solid var(--figma-color-border, #d0d7de);
+      background: var(--figma-color-bg-secondary, #f6f8fa);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px; white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <span class="badge"><span id="dot" class="dot"></span><span id="status">未连接</span></span>
+    <div style="display:flex;gap:6px">
+      <button id="connectBtn" class="btn primary" type="button">连接</button>
+      <button id="disconnectBtn" class="btn hidden" type="button">断开</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button id="tabCloud" class="tab active" type="button">直连平台</button>
+    <button id="tabLocal" class="tab" type="button">本机 stdio</button>
+  </div>
+
+  <div id="cloudPane" style="display:grid;gap:8px">
+    <label class="field">平台地址
+      <input id="originInput" type="text" placeholder="https://your-studio-origin" />
+    </label>
+    <label class="field">连接码（来自网页「我的凭证 → Figma」）
+      <input id="tokenInput" type="password" autocomplete="off" placeholder="粘贴 figb_..." />
+    </label>
+    <p class="hint">免装 Node、免改 config.json，连接后 AI 对话可直接读写当前画布。</p>
+  </div>
+
+  <div id="localPane" class="hidden">
+    <p class="hint">连接地址：<code>ws://localhost:3055</code>（配合本机 <code>server.mjs</code> 使用）。</p>
+  </div>
+
+  <div id="log">等待连接 AI Studio…</div>
+
+  <script>
+    const RAW_DEFAULT = '__STUDIO_ORIGIN__'
+    const DEFAULT_ORIGIN = RAW_DEFAULT.startsWith('http') ? RAW_DEFAULT : ''
+    const LOCAL_WS = 'ws://localhost:3055'
+    const PLUGIN_VERSION = '1.1.0'
+
+    const dot = document.getElementById('dot')
+    const statusEl = document.getElementById('status')
+    const connectBtn = document.getElementById('connectBtn')
+    const disconnectBtn = document.getElementById('disconnectBtn')
+    const tabCloud = document.getElementById('tabCloud')
+    const tabLocal = document.getElementById('tabLocal')
+    const cloudPane = document.getElementById('cloudPane')
+    const localPane = document.getElementById('localPane')
+    const originInput = document.getElementById('originInput')
+    const tokenInput = document.getElementById('tokenInput')
+    const logEl = document.getElementById('log')
+
+    let mode = 'cloud'
+    let ws = null
+    let timer = null
+    let manualClose = false
+    let openedOnce = false
+    let failCount = 0
+
+    originInput.value = DEFAULT_ORIGIN
+
+    function append(line) {
+      const time = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+      logEl.textContent = ('[' + time + '] ' + line + '\n' + logEl.textContent).slice(0, 4000)
+    }
+
+    function setState(state, label) {
+      dot.className = 'dot' + (state === 'on' ? ' on' : state === 'warn' ? ' warn' : '')
+      statusEl.textContent = label
+      const connected = state === 'on'
+      connectBtn.classList.toggle('hidden', connected)
+      disconnectBtn.classList.toggle('hidden', !connected)
+    }
+
+    function saveConfig() {
+      parent.postMessage({
+        pluginMessage: {
+          type: 'storage-save',
+          config: {
+            mode,
+            origin: originInput.value.trim(),
+            token: tokenInput.value.trim()
+          }
+        }
+      }, '*')
+    }
+
+    function setMode(next) {
+      mode = next === 'local' ? 'local' : 'cloud'
+      tabCloud.classList.toggle('active', mode === 'cloud')
+      tabLocal.classList.toggle('active', mode === 'local')
+      cloudPane.classList.toggle('hidden', mode !== 'cloud')
+      localPane.classList.toggle('hidden', mode !== 'local')
+    }
+
+    function buildWsUrl() {
+      if (mode === 'local') return LOCAL_WS
+      const rawOrigin = originInput.value.trim().replace(/\/+$/, '')
+      const token = tokenInput.value.trim()
+      if (!rawOrigin || !token) return null
+      let parsed
+      try { parsed = new URL(rawOrigin) } catch { return null }
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null
+      parsed.protocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:'
+      parsed.pathname = '/figma-bridge/ws'
+      parsed.search = '?token=' + encodeURIComponent(token)
+      parsed.hash = ''
+      return parsed.href
+    }
+
+    function stopSocket() {
+      if (timer) { clearTimeout(timer); timer = null }
+      if (ws) {
+        const old = ws
+        ws = null
+        try { old.onclose = null; old.onerror = null; old.close() } catch {}
+      }
+    }
+
+    function connect(isRetry) {
+      stopSocket()
+      manualClose = false
+      if (!isRetry) { failCount = 0; openedOnce = false; saveConfig() }
+      const url = buildWsUrl()
+      if (!url) {
+        setState('off', '未连接')
+        if (mode === 'cloud') append('请填写平台地址与连接码（figb_...）')
+        return
+      }
+      setState('warn', '连接中…')
+      try {
+        ws = new WebSocket(url)
+      } catch {
+        setState('off', '连接失败')
+        append('无法发起 WebSocket 连接，请检查地址')
+        return
+      }
+      const current = ws
+      current.onopen = () => {
+        if (ws !== current) return
+        openedOnce = true
+        failCount = 0
+        setState('on', '已连接')
+        if (mode === 'cloud') {
+          current.send(JSON.stringify({ type: 'hello', version: PLUGIN_VERSION }))
+          append('已直连平台：' + originInput.value.trim())
+        } else {
+          append('已连接本机 stdio：' + LOCAL_WS)
+        }
+      }
+      current.onmessage = event => {
+        let msg
+        try { msg = JSON.parse(event.data) } catch { return }
+        if (msg.type === 'command') {
+          append('执行 → ' + msg.name)
+          parent.postMessage({ pluginMessage: msg }, '*')
+        }
+      }
+      current.onclose = () => {
+        if (ws !== current) return
+        ws = null
+        if (manualClose) {
+          setState('off', '已断开')
+          return
+        }
+        failCount += 1
+        if (mode === 'cloud' && !openedOnce && failCount >= 2) {
+          setState('off', '鉴权失败')
+          append('连接被拒绝，请检查连接码是否过期或已在网页重置')
+          return
+        }
+        setState('off', '未连接')
+        const waitMs = Math.min(2500 * failCount, 10000)
+        timer = setTimeout(() => connect(true), waitMs)
+      }
+      current.onerror = () => {
+        if (ws !== current) return
+        setState('off', '连接中断')
+      }
+    }
+
+    window.onmessage = event => {
+      const msg = event.data && event.data.pluginMessage
+      if (!msg) return
+      if (msg.type === 'storage-loaded') {
+        const cfg = msg.config
+        if (cfg && typeof cfg === 'object') {
+          if (typeof cfg.origin === 'string' && cfg.origin) originInput.value = cfg.origin
+          if (typeof cfg.token === 'string') tokenInput.value = cfg.token
+          setMode(cfg.mode === 'local' ? 'local' : 'cloud')
+        }
+        if (mode === 'local' || (originInput.value.trim() && tokenInput.value.trim())) {
+          connect(true)
+        }
+        return
+      }
+      if (msg.type !== 'response') return
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(msg))
+        append((msg.ok ? '完成 ← ' : '报错 ← ') + msg.id.slice(0, 8))
+      }
+    }
+
+    tabCloud.onclick = () => { setMode('cloud'); saveConfig() }
+    tabLocal.onclick = () => { setMode('local'); saveConfig(); connect(false) }
+    connectBtn.onclick = () => connect(false)
+    disconnectBtn.onclick = () => {
+      manualClose = true
+      stopSocket()
+      setState('off', '已断开')
+      append('已手动断开连接')
+    }
+
+    parent.postMessage({ pluginMessage: { type: 'storage-load' } }, '*')
+  </script>
+</body>
+</html>

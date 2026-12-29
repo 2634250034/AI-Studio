@@ -6,13 +6,15 @@ import { openDatabase } from '@studio/database'
 import { createRuntime, type ModelDependencies } from '@studio/ai-core'
 import { createTerminals } from './workspace/terminal'
 import { createWorkspaceTools } from './workspace'
+import { createFigmaBridgeTools } from './figma-bridge/tools'
+import type { FigmaBridgeHub } from './figma-bridge/hub'
 import { createMeetingService } from './meetings/service'
 import type { ModelRegistry } from './models'
 
 type Base = ModelDependencies & { skills: NonNullable<ModelDependencies['skills']> }
 export const administrator: User = { id: 'admin', name: '管理员', provider: 'admin', admin: true }
 
-export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T, models: ModelRegistry, enableWorkspace: boolean, githubApp = () => base.config.githubApp, figmaToken?: () => string | null) {
+export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T, models: ModelRegistry, enableWorkspace: boolean, githubApp = () => base.config.githubApp, figmaToken?: () => string | null, figmaHub?: FigmaBridgeHub) {
   const terminals = createTerminals(base.config.terminal, database)
   const shutdown = new AbortController()
   const members = new Map<string, ReturnType<typeof create>>()
@@ -51,6 +53,7 @@ export function createScopes(base: Base, database: string, tools: Tool[], saniti
       workspace, personal,
       runtime: createRuntime({
         ...base, store: chat, resolve: (name, bot) => models.resolve(user, name, bot), tools: user.admin ? tools : [],
+        dynamicTools: figmaHub ? () => createFigmaBridgeTools(user.id, figmaHub, sanitize) : undefined,
         projectTools: enableWorkspace && user.admin ? (projectId, conversationId) => createWorkspaceTools({
           store: chat, projectId, conversationId, sanitize, terminals, githubApp: githubApp(), currentGitHubApp: githubApp,
           checks: base.config.checkCommands, deployTargets: base.config.deployTargets, figmaToken

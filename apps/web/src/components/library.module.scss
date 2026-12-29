@@ -161,6 +161,7 @@
   grid-template-columns: 204px minmax(0, 1fr);
   gap: 16px;
   min-height: 330px;
+  min-width: 0;
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--edge);
@@ -169,6 +170,9 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  align-self: start;
+  position: sticky;
+  top: 0;
   padding-right: 12px;
   border-right: 1px solid var(--edge);
   min-width: 0;
@@ -221,7 +225,7 @@
   flex-direction: column;
   gap: 16px;
   min-width: 0;
-  padding: 2px 2px 2px 4px;
+  padding: 2px 4px 20px 4px;
 }
 .credentialsPaneHead {
   display: flex;
@@ -330,6 +334,52 @@
   flex: none; display: grid; place-items: center; width: 32px; height: 32px;
   border-radius: 8px; color: var(--sub); cursor: pointer;
   &:hover:not(:disabled) { background: var(--hover); color: var(--danger) }
+}
+.bridgeSection {
+  display: grid; gap: 10px; min-width: 0; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--edge);
+  h4 { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; color: var(--ink); svg { flex: none } }
+  p { margin: 0; font-size: 12px; color: var(--sub); line-height: 1.55; overflow-wrap: anywhere }
+  code { background: var(--wash); padding: 1px 5px; border-radius: 5px; font-size: 11.5px }
+}
+.snippetBox {
+  display: grid; gap: 6px; min-width: 0; max-width: 100%; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--edge); background: var(--tile);
+}
+.snippetHead {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+  font-size: 12px; font-weight: 550; color: var(--sub);
+  > span { min-width: 0; overflow-wrap: anywhere }
+  > button { flex: none; min-height: 30px; padding: 4px 10px; font-size: 12px }
+}
+.snippetCode {
+  margin: 0; padding: 9px 10px; border-radius: 8px; background: var(--wash);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px; line-height: 1.5; overflow-x: auto; scrollbar-width: thin;
+  user-select: all; color: var(--ink); max-width: 100%;
+  code { background: none; padding: 0; font-size: inherit }
+}
+.snippetWrap {
+  white-space: pre-wrap; word-break: break-all; overflow-x: hidden;
+}
+.bridgeSteps {
+  margin: 0; padding-left: 18px; display: grid; gap: 4px;
+  font-size: 12px; color: var(--sub); line-height: 1.55; overflow-wrap: anywhere;
+}
+.bridgeStatus {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 550; color: var(--sub); white-space: nowrap;
+}
+.bridgeDot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none;
+}
+.bridgeDotOn { background: light-dark(#16a34a, #4ade80) }
+.bridgeAdvanced {
+  min-width: 0; max-width: 100%; margin-top: 2px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--edge); background: var(--wash);
+  summary { cursor: pointer; font-size: 12px; font-weight: 550; color: var(--sub) }
+}
+.bridgeAdvancedBody {
+  display: grid; gap: 8px; min-width: 0; margin-top: 8px;
 }
 @media (max-width: 580px) {
   .credentialGrid { grid-template-columns: 1fr }
