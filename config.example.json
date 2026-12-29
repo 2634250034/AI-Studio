@@ -17,8 +17,19 @@
     "judge": "<JUDGE_MODEL>"
   },
   "previewCommands": [],
+  "deployTargets": [],
   "terminal": {
     "enabled": true,
+    "backend": "auto",
+    "dockerImage": "node:22-bookworm",
+    "dockerNetwork": "bridge",
+    "allowedRegistries": [
+      "registry.npmjs.org",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "proxy.golang.org",
+      "sum.golang.org"
+    ],
     "timeoutMs": 90000,
     "backgroundMs": 3600000,
     "maxOutputChars": 12000,

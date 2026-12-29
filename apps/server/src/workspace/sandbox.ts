@@ -68,14 +68,45 @@ export function buildDockerArgs(
 export const envInfoOutput = z.strictObject({
   backend: z.enum(['seatbelt', 'docker', 'unavailable']),
   available: z.boolean(),
+  networkMode: z.enum(['proxy', 'bridge', 'none', 'unavailable']),
+  registryProxyActive: z.boolean(),
+  probeSource: z.enum(['host', 'container', 'none']),
   localSqliteAndEnvLocal: z.boolean(),
   allowedRegistries: z.array(z.string()),
+  notes: z.array(z.string()),
   toolchains: z.array(z.strictObject({
     name: z.string(),
     available: z.boolean(),
     version: z.string().nullable()
   }))
 })
+
+const containerProbeNames = ['node', 'npm', 'pnpm', 'python3', 'go', 'git'] as const
+const containerProbeScript = [
+  'for t in node npm pnpm python3 go git; do',
+  '  if command -v "$t" >/dev/null 2>&1; then',
+  '    if [ "$t" = "go" ]; then v=$("$t" version 2>&1 | head -n1); else v=$("$t" --version 2>&1 | head -n1); fi',
+  '    printf "%s\\t1\\t%s\\n" "$t" "$v"',
+  '  else',
+  '    printf "%s\\t0\\t\\n" "$t"',
+  '  fi',
+  'done'
+].join('\n')
+
+export function parseContainerToolchainOutput(stdout: string) {
+  const byName = new Map<string, { available: boolean; version: string | null }>()
+  for (const line of stdout.split('\n')) {
+    const [name, flag, ...rest] = line.split('\t')
+    if (!name || !flag) continue
+    const version = rest.join('\t').trim().slice(0, 80)
+    byName.set(name.trim(), { available: flag === '1', version: version || null })
+  }
+  return containerProbeNames.map(name => ({
+    name,
+    available: byName.get(name)?.available ?? false,
+    version: byName.get(name)?.version ?? null
+  }))
+}
 
 async function probeVersion(name: string, binary: string | null, args: string[], signal: AbortSignal) {
   if (!binary) return { name, available: false, version: null }
@@ -96,8 +127,80 @@ async function probeVersion(name: string, binary: string | null, args: string[],
 export async function collectEnvInfo(
   backend: SandboxBackend,
   allowedRegistries: readonly string[],
-  signal: AbortSignal
-) {
+  signal: AbortSignal,
+  dockerOptions?: { dockerImage: string; dockerNetwork: 'none' | 'bridge' }
+): Promise<z.infer<typeof envInfoOutput>> {
+  if (backend === 'unavailable') {
+    return {
+      backend,
+      available: false,
+      networkMode: 'unavailable',
+      registryProxyActive: false,
+      probeSource: 'none',
+      localSqliteAndEnvLocal: false,
+      allowedRegistries: [...allowedRegistries],
+      notes: ['当前未检测到可用沙箱后端（macOS Seatbelt 或 Docker），终端执行已禁用。'],
+      toolchains: []
+    }
+  }
+
+  if (backend === 'docker') {
+    const dockerNetwork = dockerOptions?.dockerNetwork ?? 'bridge'
+    const dockerImage = dockerOptions?.dockerImage ?? 'node:22-bookworm'
+    const dockerBin = findBinary('docker')
+    const notes = [
+      `Docker 当前使用 ${dockerNetwork} 网络，未接入 Seatbelt 白名单包源代理。`,
+      '工具链版本来自容器镜像而非宿主机；对外放开前请验证网络限制、挂载权限与预览连通性。'
+    ]
+    if (!dockerBin) {
+      return {
+        backend,
+        available: false,
+        networkMode: dockerNetwork,
+        registryProxyActive: false,
+        probeSource: 'none',
+        localSqliteAndEnvLocal: false,
+        allowedRegistries: [],
+        notes: ['未找到 docker 可执行文件，无法探测容器工具链。', ...notes],
+        toolchains: []
+      }
+    }
+    try {
+      const { stdout } = await exec(dockerBin, [
+        'run', '--rm',
+        '--cap-drop=ALL',
+        '--security-opt=no-new-privileges',
+        '--network=none',
+        '--user=1000:1000',
+        dockerImage,
+        '/bin/sh', '-c', containerProbeScript
+      ], { timeout: 6000, maxBuffer: 16384, signal })
+      return {
+        backend,
+        available: true,
+        networkMode: dockerNetwork,
+        registryProxyActive: false,
+        probeSource: 'container',
+        localSqliteAndEnvLocal: true,
+        allowedRegistries: [],
+        notes,
+        toolchains: parseContainerToolchainOutput(stdout)
+      }
+    } catch {
+      return {
+        backend,
+        available: false,
+        networkMode: dockerNetwork,
+        registryProxyActive: false,
+        probeSource: 'container',
+        localSqliteAndEnvLocal: false,
+        allowedRegistries: [],
+        notes: [`无法在镜像 ${dockerImage} 内完成探测（请检查 Docker 守护进程与镜像是否已拉取）。`, ...notes],
+        toolchains: []
+      }
+    }
+  }
+
   const candidates: Array<[string, string | null, string[]]> = [
     ['node', process.execPath, ['--version']],
     ['npm', findBinary('npm'), ['--version']],
@@ -112,9 +215,13 @@ export async function collectEnvInfo(
   )
   return {
     backend,
-    available: backend !== 'unavailable',
-    localSqliteAndEnvLocal: backend !== 'unavailable',
+    available: true,
+    networkMode: 'proxy',
+    registryProxyActive: true,
+    probeSource: 'host',
+    localSqliteAndEnvLocal: true,
     allowedRegistries: [...allowedRegistries],
+    notes: [],
     toolchains
   }
 }

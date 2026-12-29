@@ -258,6 +258,8 @@ export function createTerminals(config: RuntimeConfig['terminal'], database: str
   return {
     enabled: config.enabled && backend !== 'unavailable',
     backend,
+    dockerImage: config.dockerImage,
+    dockerNetwork: config.dockerNetwork,
     allowedRegistries: config.allowedRegistries,
     lookup,
     run,

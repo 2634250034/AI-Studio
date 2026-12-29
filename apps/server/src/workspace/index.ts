@@ -216,9 +216,14 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
   }
   if (project.executionMode) {
     tools.push(tool('project_env_info', 'read',
-      '探测当前项目沙箱后端（seatbelt/docker）、已安装的语言工具链版本（node/npm/pnpm/python3/go/git/docker）及允许访问的包源白名单。',
+      '探测当前项目实际沙箱后端（seatbelt/docker）、网络模式（proxy/bridge/none）、包源代理状态、探测来源（host/container）与真实可用的语言工具链版本。',
       z.strictObject({}), envInfoOutput, async (_, __, signal) =>
-        sanitize(await collectEnvInfo(terminals?.backend ?? 'unavailable', terminals?.allowedRegistries ?? [], signal))))
+        sanitize(await collectEnvInfo(
+          terminals?.backend ?? 'unavailable',
+          terminals?.allowedRegistries ?? [],
+          signal,
+          terminals ? { dockerImage: terminals.dockerImage, dockerNetwork: terminals.dockerNetwork } : undefined
+        ))))
     const resolvePreviewPort = (previewId: string) => {
       const port = preview?.resolvePort(projectId, previewId) ?? null
       if (!port) throw new StudioError('TOOL_FORBIDDEN')
