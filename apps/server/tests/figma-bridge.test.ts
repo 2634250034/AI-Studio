@@ -6,6 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import Fastify from 'fastify'
 import { expect, it } from 'vitest'
 import { compileSchema } from '../../../packages/ai-core/src/tools/schema'
+import { createToolset } from '../../../packages/ai-core/src/agent/tools'
+import type { AgentEvent, Tracer } from '@studio/shared'
 import { createFigmaBridgeHub, hashBridgeToken } from '../src/figma-bridge/hub'
 import { createFigmaBridgeTools, figmaBridgeToolNames } from '../src/figma-bridge/tools'
 import { registerFigmaBridge } from '../src/figma-bridge/routes'
@@ -214,10 +216,10 @@ it('authenticates direct WebSocket plugins per user and mounts live figma tools 
     ws.addEventListener('message', event => {
       const msg = JSON.parse(String(event.data))
       if (msg.type !== 'command') return
-      if (msg.name === 'figma_create_frame') {
+      if (msg.name === 'figma_create_frame' || msg.name === 'figma_update_node') {
         ws!.send(JSON.stringify({
           type: 'response', id: msg.id, ok: true,
-          result: { node: { id: '2:1', name: msg.args.name, type: 'FRAME' } }
+          result: { node: { id: msg.args.nodeId ?? '2:1', name: msg.args.name, type: 'FRAME' } }
         }))
       } else if (msg.name === 'figma_delete_node') {
         ws!.send(JSON.stringify({
@@ -244,6 +246,32 @@ it('authenticates direct WebSocket plugins per user and mounts live figma tools 
     const delTool = tools.find(t => t.name === 'figma_delete_node')!
     const delRes = await delTool.execute(delTool.input.parse({ nodeId: '2:1' }), controller.signal)
     expect(delTool.output.parse(delRes)).toEqual({ deleted: true, id: '2:1', name: 'Banner' })
+
+    // Verify full Agent toolset invoke path does NOT misparse Figma writes as FileChange
+    const toolset = createToolset(tools)
+    const tracer: Tracer = {
+      async startTrace() { return { traceId: 't1', spanId: 's0' } },
+      async startSpan() { return { traceId: 't1', spanId: 's1', finish: async () => {} } },
+      async finish() {}
+    } as unknown as Tracer
+    const events: AgentEvent[] = []
+    for (const [name, args] of [
+      ['figma_create_frame', { name: 'Card', width: 320, height: 180 }],
+      ['figma_update_node', { nodeId: '2:1', name: 'Card v2' }],
+      ['figma_delete_node', { nodeId: '2:1' }]
+    ] as const) {
+      const msg = await toolset.invoke(
+        { callId: `c-${name}`, name, arguments: args },
+        tracer,
+        { traceId: 't1', spanId: 's0' },
+        1,
+        controller.signal,
+        event => events.push(event)
+      )
+      expect(msg.role).toBe('tool')
+      expect((msg as { isError: boolean }).isError, name).toBe(false)
+    }
+    expect(events.some(e => e.type === 'file.changed')).toBe(false)
 
     expect(hub.disconnect('user-1')).toBe(true)
     await delay(30)

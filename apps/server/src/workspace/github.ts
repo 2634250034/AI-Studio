@@ -14,6 +14,8 @@ const commit = z.string().regex(/^[a-f0-9]{40}$/)
 const title = z.string().trim().min(1).max(120).refine(t => !/[\r\n\0]/.test(t))
 export const branchInput = z.strictObject({ branch })
 export const commitInput = z.strictObject({ message: title, files: z.array(filePath).min(1).max(50) })
+export const baselineInput = z.strictObject({ message: title, files: z.array(filePath).min(1).max(50) })
+export const baselineOutput = z.strictObject({ repository: z.string(), base: z.string(), commit, initialized: z.literal(true) })
 export const publishInput = z.strictObject({
   repository: z.string(), branch, base: z.string(), commit, title, description: z.string().max(6000)
 })
@@ -43,6 +45,48 @@ export function githubWorkspace(workspace: Workspace, app: GitHubAppConfig, bind
     } finally { activeGitWrites.delete(root) }
   }
   return {
+    initBaseline(input: z.infer<typeof baselineInput>, signal: AbortSignal) {
+      return locked(signal, async run => {
+        safe(input.message)
+        const files = [...new Set(input.files)]
+        const status = await readStatus(root, sanitize)
+        if (status.head || status.branch !== base || status.conflict || status.blockedIndex || status.stagedObjects.size) {
+          throw new StudioError('GIT_PROTECTED')
+        }
+        for (const file of files) {
+          if (!isAllowedPath(file)) throw new StudioError('GIT_PROTECTED')
+          const entry = status.entries.find(change => change.file === file && change.worktree)
+          if (!entry) throw new StudioError('GIT_PROTECTED')
+          if (entry.worktree !== 'D' && (await lstat(join(root, file))).size > largeFileLimit) throw new StudioError('GIT_TOO_LARGE')
+          await diffText(root, entry, 'worktree', sanitize, true)
+        }
+        const client = githubClient(app, repository, signal)
+        const token = await client.installToken()
+        const remoteBase = await client.baseHeadOptional(base, token)
+        if (remoteBase !== null) throw new StudioError('GIT_STALE')
+        try {
+          await run(['add', '--', ...files])
+          const staged = await readStatus(root, sanitize)
+          if (staged.head || staged.branch !== base || staged.blockedIndex ||
+              files.length !== staged.stagedObjects.size || files.some(file => !staged.stagedObjects.has(file))) {
+            throw new StudioError('GIT_STALE')
+          }
+          if ((await largeEntries(root, staged.entries.filter(entry => entry.staged))).length) throw new StudioError('GIT_TOO_LARGE')
+          safe(await run(['diff', '--cached', '--no-ext-diff', '--no-textconv', '--binary']))
+          if ((await readStatus(root, sanitize)).revision !== staged.revision) throw new StudioError('GIT_STALE')
+          await run([...authorArgs('AI Studio'), 'commit', '--no-gpg-sign', '--no-status', '-m', input.message])
+        } catch (error) {
+          const current = await readStatus(root, sanitize)
+          if (!current.head && current.branch === base) {
+            await run(['restore', '--staged', '--', ...files]).catch(() => {})
+          }
+          throw error
+        }
+        const initialCommit = (await run(['rev-parse', 'HEAD'])).trim()
+        await run(['push', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', '--signed=false', '--porcelain', githubUrl(repository), initialCommit + ':refs/heads/' + base], token)
+        return { repository, base, commit: initialCommit, initialized: true as const }
+      })
+    },
     branch(input: z.infer<typeof branchInput>, signal: AbortSignal) {
       return locked(signal, async run => {
         const status = await readStatus(root, sanitize)

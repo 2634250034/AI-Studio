@@ -58,7 +58,7 @@ export function createToolset(tools: Tool[]) {
       if (data.command && value.data && typeof value.data === 'object' && 'passed' in value.data &&
           typeof value.data.passed === 'boolean') data.passed = value.data.passed
       await span.finish({ status: 'succeeded' }, data)
-      if (tool.access === 'write') {
+      if (tool.emitsFileChange) {
         emit({ type: 'file.changed', traceId: parent.traceId, change: FileChange.parse(value.data) })
       }
       return { ...message, result: value.data, isError: false }

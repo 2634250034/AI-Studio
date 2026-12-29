@@ -60,6 +60,28 @@ export function githubClient(app: GitHubAppConfig, repository: string, signal: A
       const ref = await request(repo + '/git/ref/heads/' + encodeURIComponent(base), token)
       return z.object({ object: z.object({ sha }) }).parse(ref).object.sha
     },
+    async baseHeadOptional(base: string, token: string) {
+      const response = await fetch(githubApi + repo + '/git/ref/heads/' + encodeURIComponent(base), {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+        headers: {
+          authorization: 'Bearer ' + token, accept: 'application/vnd.github+json',
+          'x-github-api-version': '2022-11-28'
+        }
+      }).catch(() => { throw new StudioError('GITHUB_NETWORK_ERROR') })
+      if (response.status === 404 || response.status === 409) {
+        await response.body?.cancel()
+        return null
+      }
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new StudioError(response.status === 401 || response.status === 403
+          ? 'GITHUB_APP_ACCESS_DENIED' : 'GITHUB_OPERATION_FAILED')
+      }
+      const ref = await response.json()
+      return z.object({ object: z.object({ sha }) }).parse(ref).object.sha
+    },
     async openPull(input: { branch: string; base: string; commit: string; title: string; description: string }, token: string) {
       const query = new URLSearchParams({ state: 'open', head: owner + ':' + input.branch, base: input.base })
       const existing = z.array(pull).parse(await request(repo + '/pulls?' + query, token))[0]

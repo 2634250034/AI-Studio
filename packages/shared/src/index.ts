@@ -254,6 +254,7 @@ export interface RunInput {
 }
 export interface Tool {
   requiresReview?: boolean
+  emitsFileChange?: boolean
   commandPreview?: (input: unknown) => string
   access?: 'read' | 'write' | 'check' | 'asset' | 'git'
   source?: ToolSource

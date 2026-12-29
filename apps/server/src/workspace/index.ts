@@ -5,7 +5,7 @@ import { FileChange, StudioError, type SpanRef, type Tool } from '@studio/shared
 import { content, list } from '../repositories/files'
 import { applyEdit, create, difference, digest, filePath, patch, rejectContent, remove, verifyPath, type Workspace } from './edits'
 import { shellInput, shellOutput, type createTerminals } from './terminal'
-import { branchInput, commitInput, githubWorkspace, gitOutput, publishInput, publishOutput } from './github'
+import { baselineInput, baselineOutput, branchInput, commitInput, githubWorkspace, gitOutput, publishInput, publishOutput } from './github'
 import { downloadAsset, readWeb, searchWeb, sources, webUrl } from './web'
 import { findChrome, httpProbeInput, httpProbeOutput, inspectLocalPage, inspectPageInput, inspectPageOutput, runLocalHttpProbe } from './inspect'
 import { collectEnvInfo, envInfoOutput } from './sandbox'
@@ -13,7 +13,7 @@ import { deployOutput, executeDeploy, type DeployTarget } from './deploy'
 import { figmaReadInput, figmaReadOutput, readFigmaNode } from './figma'
 import { runCheck } from './checks'
 
-export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'project_env_info', 'local_http_request', 'inspect_local_page', 'read_figma_node', 'deploy_project', 'web_search', 'read_web_page', 'download_asset', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
+export const workspaceNames = ['list_files', 'read_file', 'search_code', 'create_file', 'apply_patch', 'delete_file', 'get_diff', 'run_check', 'run_terminal', 'terminal_status', 'project_env_info', 'local_http_request', 'inspect_local_page', 'read_figma_node', 'deploy_project', 'web_search', 'read_web_page', 'download_asset', 'git_init_baseline', 'git_create_task_branch', 'git_commit_task', 'github_publish_pr']
 const folder = z.string().max(4096).default('')
 const offset = z.int().min(0).max(1000000).default(0)
 const match = z.strictObject({ path: filePath, line: z.int().positive(), text: z.string() })
@@ -131,12 +131,12 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
     tool('search_code', 'read', '在相对目录递归搜索字面文本，返回行号及片段。遇到截断时缩小目录或按 nextOffset 翻页。',
       searchInput, z.strictObject({ matches: z.array(match), truncated: z.boolean(), nextOffset: z.int().nullable() }),
       (input, _, signal) => search(workspace, input, signal)),
-    tool('create_file', 'write', '在项目中新建 UTF-8 文本（缺失的父目录会自动创建），不覆盖已有文件。仅在成功后报告修改。',
-      create, FileChange, (input, span, signal) => applyEdit(workspace, input, span, signal)),
-    tool('apply_patch', 'write', '使用 read_file 返回的 version，将唯一精确匹配的 oldText 替换为 newText。后续编辑使用 afterVersion。',
-      patch, FileChange, (input, span, signal) => applyEdit(workspace, input, span, signal)),
-    tool('delete_file', 'write', '仅在用户要求删除文件时调用。使用 read_file 返回的 version，不能删除目录。',
-      remove, FileChange, (input, span, signal) => applyEdit(workspace, input, span, signal)),
+    { ...tool('create_file', 'write', '在项目中新建 UTF-8 文本（缺失的父目录会自动创建），不覆盖已有文件。仅在成功后报告修改。',
+      create, FileChange, (input, span, signal) => applyEdit(workspace, input, span, signal)), emitsFileChange: true },
+    { ...tool('apply_patch', 'write', '使用 read_file 返回的 version，将唯一精确匹配的 oldText 替换为 newText。后续编辑使用 afterVersion。',
+      patch, FileChange, (input, span, signal) => applyEdit(workspace, input, span, signal)), emitsFileChange: true },
+    { ...tool('delete_file', 'write', '仅在用户要求删除文件时调用。使用 read_file 返回的 version，不能删除目录。',
+      remove, FileChange, (input, span, signal) => applyEdit(workspace, input, span, signal)), emitsFileChange: true },
     tool('get_diff', 'read', '查看本轮实际写入的单次差异。id 来自文件变更返回值，省略时取最近一次。',
       z.strictObject({ id: z.uuid().optional() }), z.strictObject({
         change: FileChange, diff: z.string(), truncated: z.boolean()
@@ -182,11 +182,16 @@ export function createWorkspaceTools({ store, projectId, conversationId, sanitiz
       }
     } }, { ...githubApp, installationId: githubBinding.installationId ?? githubApp.installationId }, githubBinding)
     const target = githubBinding.repository + ' → ' + githubBinding.baseBranch
+    const initBaseline = tool('git_init_baseline', 'git',
+      '仅用于尚无任何提交的空仓库：申请人工批准后，将明确列出的初始文件提交并推送到基线分支 ' + target + '。完成后即可正常使用 git_create_task_branch / github_publish_pr。',
+      baselineInput, baselineOutput, (input, _, signal) => delivery.initBaseline(input, signal))
+    initBaseline.requiresReview = true
     const publish = tool('github_publish_pr', 'git',
       '申请人工批准后推送指定提交并创建或复用 PR。目标 ' + target + '。请使用 git_commit_task 返回的完整提交哈希和分支。',
       publishInput, publishOutput, (input, _, signal) => delivery.publish(input, signal))
     publish.requiresReview = true
     tools.push(
+      initBaseline,
       tool('git_create_task_branch', 'git', '从配置的基线分支创建并切换到 studio/ 开头的新任务分支。目标 ' + target,
         branchInput, gitOutput, (input, _, signal) => delivery.branch(input, signal)),
       tool('git_commit_task', 'git', '只提交明确列出的文件。需先创建任务分支，暂存区必须为空。',
