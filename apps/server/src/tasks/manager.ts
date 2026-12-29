@@ -28,6 +28,17 @@ export class GenerationManager {
 
   get(store: Store, taskId: string) { return store.tasks.get(taskId) }
 
+  isLive(taskId: string) { return this.jobs.has(taskId) }
+
+  cancel(store: Store, taskId: string) {
+    const record = store.tasks.get(taskId)
+    if (!record) throw new StudioError('NOT_FOUND')
+    const job = this.jobs.get(taskId)
+    if (!job) return { ok: true, cancelled: false }
+    job.controller.abort(new StudioError('AGENT_CANCELLED'))
+    return { ok: true, cancelled: true }
+  }
+
   subscribe(store: Store, taskId: string, subscriber: Subscriber, after = 0) {
     const record = store.tasks.get(taskId)
     if (!record) throw new StudioError('NOT_FOUND')

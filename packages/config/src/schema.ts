@@ -120,6 +120,7 @@ const schema = z.strictObject({
     name: value.max(256),
     windowTokens: positive.optional(),
     maxInputTokens: positive.optional(),
+    maxOutputTokens: positive.optional(),
     efforts: z.array(z.enum(['default', 'low', 'medium', 'high'])).default([])
   })).default([]),
   terminal: z.strictObject({
@@ -157,7 +158,7 @@ const schema = z.strictObject({
     outputReserveTokens: positive
   }).default({ compressionThresholdRatio: 0.8, windowTokens: 16384, outputReserveTokens: 2048 }),
   agent: z.strictObject({
-    maxSteps: positive.max(200), timeoutMs: positive.max(1800000)
+    maxSteps: positive.max(500), timeoutMs: positive.max(7200000)
   }).default({ maxSteps: 8, timeoutMs: 90000 }),
   trace: z.strictObject({
     enabled: z.boolean(), logLevel: z.enum(['silent', 'error', 'warn', 'info', 'debug'])

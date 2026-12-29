@@ -24,7 +24,7 @@ const fields = new Set([
   'terminal', 'backend', 'dockerImage', 'dockerNetwork', 'allowedRegistries', 'backgroundMs', 'maxOutputChars', 'maxProcesses', 'projectReviewDefault', 'checkCommands', 'deployTargets', 'kind', 'previewCommands', 'command', 'args', 'auth', 'publicOrigin', 'admin', 'username', 'passwordHash', 'wecom', 'dingtalk', 'feishu', 'corpId', 'agentId', 'secret', 'clientId', 'clientSecret',
   'protocol', 'API_URL', 'API_KEY', 'models', 'main', 'light', 'judge', 'compressor',
   'agent', 'maxSteps', 'timeoutMs', 'trace', 'enabled', 'logLevel', 'context',
-  'compressionThresholdTokens', 'compressionThresholdRatio', 'maxInputTokens', 'windowTokens', 'outputReserveTokens',
+  'compressionThresholdTokens', 'compressionThresholdRatio', 'maxInputTokens', 'maxOutputTokens', 'windowTokens', 'outputReserveTokens',
   'pricingUsdPerMillion', 'tools', 'mcpServers', 'modelOptions', 'reviewDefault',
   'quota', 'monthlyTokens', 'provider', 'efforts'
 ])

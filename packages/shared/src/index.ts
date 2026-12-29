@@ -90,6 +90,7 @@ export interface AssemblyInput {
   available: Capabilities
   selectedSkills: string[]
   incoming: Message[]
+  forceCompress?: boolean
 }
 export type History = {
   messages: Message[]
@@ -217,6 +218,7 @@ export type Provider = (input: {
   layers: Layers
   model: string
   effort?: Effort
+  maxOutputTokens?: number
   signal: AbortSignal
   onRequest: (requestJson: string) => Promise<void>
   onDelta: (text: string) => void

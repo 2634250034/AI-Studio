@@ -5,7 +5,7 @@ import type { GenerationTaskRecord, GenerationTaskSummary, Role } from '@studio/
 import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
 import { workspaceUrl } from '../workspace/routes'
-import { useSettings } from './useSettings'
+import { useSettings, writeSavedModel } from './useSettings'
 import { createTextQueue, readChatStream } from './stream'
 import { advance, type Execution } from './execution'
 import { loadHistory, type Turn } from './history'
@@ -77,7 +77,8 @@ export function useChat() {
   const turns = history.data?.turns ?? []
   const role = history.data?.role ?? newRole
   const requestedBot = id ? current?.botId ?? 'none' : new URLSearchParams(location.search).get('bot') ?? undefined
-  const settings = useSettings(role, history.data, requestedBot)
+  const lastTaskModel = history.data?.tasks?.find(t => t.model && t.model !== 'default')?.model
+  const settings = useSettings(role, history.data, requestedBot, id, lastTaskModel)
   const { setSkill, selectScope } = settings
   const traceId = (current ?? turns.at(-1))?.traceId ?? null
   const title = (turns[0]?.question ?? '').replace(/\s+/g, ' ').slice(0, 36)
@@ -249,6 +250,7 @@ export function useChat() {
         })
         signal.throwIfAborted()
         conversationId = created.conversationId
+        writeSavedModel(conversationId, settings.model.name)
         active.id = conversationId
         setLive(old => old && { ...old, id: conversationId })
         navigate('/chat/' + conversationId)
@@ -344,7 +346,13 @@ export function useChat() {
 
   return {
     id, turns, live: current, draft, setDraft, role, settings, changeBot, changeScope, bindLegacy, binding,
-    send, notice, stop: () => job.current?.controller.abort(),
+    send, notice, stop: () => {
+      const activeTaskId = job.current?.taskId ?? history.data?.tasks.find(item => item.status === 'running' || item.status === 'queued')?.taskId
+      if (activeTaskId) {
+        void api('/api/tasks/' + encodeURIComponent(activeTaskId) + '/cancel', { method: 'POST', body: {} }).catch(() => {})
+      }
+      job.current?.controller.abort()
+    },
     loading: !!id && history.isPending && !current, history
   }
 }

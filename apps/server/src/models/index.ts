@@ -6,7 +6,7 @@ import { createProvider, createRedactor } from '@studio/ai-core'
 import { contextBudget, parseConfig, type RuntimeConfig } from '@studio/config'
 import { AccountInfo, Catalog, modelBrand, StudioError, type Bot, type ModelCenter, type ModelEntry, type Provider, type User } from '@studio/shared'
 import { createConnections, type PersonalModel } from '../connections'
-import { discover, discovery, endpoints } from './presets'
+import { discoverWithLimits, discovery, endpoints } from './presets'
 import { modelNetwork } from './network'
 import { persistCenter } from './persist'
 
@@ -152,12 +152,18 @@ export function createModelCenter({ config, root, preview, provider }: Options) 
       const { preset, key, id } = discovery.parse(req.body)
       if (preview) {
         if (key) throw new StudioError('INVALID_INPUT')
-        return { models: ['Demo Pro', 'Demo Lite'] }
+        return {
+          models: ['Demo Pro', 'Demo Lite'],
+          limits: {
+            'Demo Pro': { windowTokens: 128000, maxOutputTokens: 16384 },
+            'Demo Lite': { windowTokens: 128000, maxOutputTokens: 8192 }
+          }
+        }
       }
       const previous = center.providers.find(p => p.id === id && p.preset === preset && p.API_URL === endpoints[preset])
       const secret = key ?? previous?.API_KEY
       if (!secret) throw new StudioError('KEY_REQUIRED')
-      return { models: sanitize(await discover(preset, secret, network.send)) }
+      return sanitize(await discoverWithLimits(preset, secret, network.send))
     })
 
     app.put('/api/admin/models', async req => {

@@ -2,7 +2,9 @@ import { z } from 'zod'
 import type { RuntimeConfig } from '@studio/config'
 import { StudioError, type Json, type Layers, type Provider, type Usage } from '@studio/shared'
 
-export type Input = Parameters<Provider>[0]
+export type Input = Parameters<Provider>[0] & {
+  onActivity?: (kind: 'thought' | 'chunk') => void
+}
 
 const tokens = z.int().nonnegative()
 export const generationSchema = z.object({

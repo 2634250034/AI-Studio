@@ -5,6 +5,24 @@ import type { Binding, Bot, BotDirectory, Effort, Project, ReviewMode, Role, Wor
 import { api } from '../../api'
 import { useWorkspace } from '../../workspace'
 
+const storagePrefix = 'studio:chat-model:'
+
+export function readSavedModel(conversationId?: string): string {
+  if (!conversationId) return ''
+  try {
+    return window.localStorage.getItem(storagePrefix + conversationId) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function writeSavedModel(conversationId: string | undefined, name: string) {
+  if (!conversationId || !name) return
+  try {
+    window.localStorage.setItem(storagePrefix + conversationId, name)
+  } catch { /* storage unavailable */ }
+}
+
 interface SettingsInput extends Binding {
   role: Role
   bots?: readonly Bot[]
@@ -41,12 +59,13 @@ export function resolveSettings(input: SettingsInput) {
   }
 }
 
-export function useSettings(role: Role, binding?: Binding, requestedBot?: string) {
+export function useSettings(role: Role, binding?: Binding, requestedBot?: string, conversationId?: string, lastTaskModel?: string) {
   const [choice, setChoice] = useState({ id: '', model: '' })
+  const [convChoice, setConvChoice] = useState<{ id: string; model: string }>({ id: '', model: '' })
+  const navigate = useNavigate()
   const directory = useQuery({
     queryKey: ['bots'], refetchInterval: 30_000, queryFn: ({ signal }) => api<BotDirectory>('/api/bots', { signal })
   })
-  const navigate = useNavigate()
   const { mode, projectId, skill, setSkill, selectScope,
     modelName, depth, reviewMode, setModel, setDepth, setReview } = useWorkspace()
   const info = useQuery({
@@ -60,17 +79,28 @@ export function useSettings(role: Role, binding?: Binding, requestedBot?: string
     if (binding) selectScope(binding.mode === 'workflow' ? 'workflow' : 'project', binding.projectId)
   }, [binding?.mode, binding?.projectId, selectScope])
 
+  const savedConvModel = conversationId
+    ? (convChoice.id === conversationId ? convChoice.model : readSavedModel(conversationId))
+    : ''
   const preferred = projects.data?.find(p => p.id === projectId)?.defaultBotId
   const botId = binding ? binding.botId : requestedBot ?? preferred ?? undefined
   const useBot = !!botId && botId !== 'none'
+  const effectiveModel = useBot
+    ? (choice.id === botId ? choice.model : '')
+    : (savedConvModel || (lastTaskModel && lastTaskModel !== 'default' ? lastTaskModel : '') || modelName)
+
   const settings = resolveSettings({
     role, mode, projectId, binding, botId, bots: directory.data?.bots,
     info: info.data, projects: projects.data ?? [], depth, skill, reviewMode,
-    modelName: useBot ? (choice.id === botId ? choice.model : '') : modelName
+    modelName: effectiveModel
   })
   return {
     ...settings, showProjects: () => navigate('/projects'), selectScope, setDepth, setReview, setSkill,
     setModel: (name: string) => {
+      if (conversationId) {
+        writeSavedModel(conversationId, name)
+        setConvChoice({ id: conversationId, model: name })
+      }
       if (!botId || !useBot) return setModel(name)
       setChoice({ id: botId, model: name })
       setDepth('default')

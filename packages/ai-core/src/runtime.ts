@@ -82,8 +82,8 @@ export function createRuntime(dependencies: ModelDependencies & {
       if (question?.role !== 'user' || (followUp.action === 'regenerate' && text !== question.text)) {
         throw new StudioError('INVALID_INPUT')
       }
-      // Replaying a turn must never silently repeat a write.
-      if (review !== 'readonly') review = 'manual'
+      // Replaying a turn must never silently repeat a write; continuing respects the configured review mode.
+      if (followUp.action === 'regenerate' && review !== 'readonly') review = 'manual'
     }
     const selected = skills.route(text, role, skill, bot?.skills)
     function checkBot() {
@@ -163,8 +163,9 @@ export function createRuntime(dependencies: ModelDependencies & {
           if (!calls.length) break
           for (const call of calls) {
             signal.throwIfAborted()
+            const autoAllowed = project.some(t => t.name === call.name) || dynamic.some(t => t.name === call.name)
             const result = await tools.invoke(call, store.tracer, root, step, signal, emit,
-              review === 'manual' || (mode && !project.some(t => t.name === call.name)) ? reviews.request : undefined, reviews.request)
+              review === 'manual' || (mode && !autoAllowed) ? reviews.request : undefined, reviews.request)
             signal.throwIfAborted()
             store.append(conversationId, result)
           }

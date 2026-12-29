@@ -51,7 +51,7 @@ export async function anthropic(config: RuntimeConfig, input: Input, transport: 
   const controller = new AbortController()
   const response = await client.messages.create({
     ...(input.effort && input.effort !== 'default' ? { output_config: { effort: input.effort } } : {}),
-    model: input.model, stream: true, max_tokens: config.context.outputReserveTokens,
+    model: input.model, stream: true, max_tokens: input.maxOutputTokens ?? config.context.outputReserveTokens,
     system, messages: serialize(messages), tools: tools.length ? tools : undefined
   }, { signal: AbortSignal.any([input.signal, controller.signal]) }).asResponse()
   // SDK 0.71 defaults to console for malformed SSE unless the client is passed here.
@@ -65,6 +65,7 @@ export async function anthropic(config: RuntimeConfig, input: Input, transport: 
   let stop: string | null = null
   let ended = false
   for await (const event of stream) {
+    input.onActivity?.('chunk')
     const usage = event.type === 'message_start' ? event.message.usage
       : event.type === 'message_delta' ? event.usage : undefined
     if (usage) {

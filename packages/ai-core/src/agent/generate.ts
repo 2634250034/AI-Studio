@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { contextBudget, type RuntimeConfig } from '@studio/config'
-import { StudioError, type AssemblyInput, type Effort, type Layers, type Provider, type RunInput, type Snapshot,
-  type SpanData, type SpanHandle, type Store } from '@studio/shared'
+import { defaultModelLimits, modelBrand, StudioError, type AssemblyInput, type Effort, type Layers, type Provider,
+  type RunInput, type Snapshot, type SpanData, type SpanHandle, type Store } from '@studio/shared'
 import { createRedactor } from '../guardrails/redactor'
 import { createCalibration, estimateTokens } from '../context/tokens'
 import { createAssembler, parseSnapshot } from '../context/assembler'
@@ -16,6 +17,10 @@ export interface ModelDependencies {
   calibration?: ReturnType<typeof createCalibration>
 }
 
+const MAX_COMPRESSIONS_PER_TURN = 5
+const MAX_SILENT_RECOVERIES = 2
+const RECONNECT_DELAYS_MS = [1000, 2500, 5000] as const
+
 export async function generate(
   { config, store, provider, skills, calibration }: ModelDependencies, input: AssemblyInput, emit: RunInput['emit'],
   selection?: { model: string; effort: Effort }
@@ -25,8 +30,18 @@ export async function generate(
   const modelName = selected?.model ?? config.models[input.purpose] ?? config.models.main
   const compressor = config.models.compressor ?? config.models.main
   const limitsFor = (model: string) => {
-    const option = config.modelOptions.find(item => item.name === model) ?? config.context
-    return { ...config.context, windowTokens: option.windowTokens, ...contextBudget(config.context, option) }
+    const option = config.modelOptions.find(item => item.name === model)
+    const base = option ?? config.context
+    const windowTokens = base.windowTokens ?? config.context.windowTokens
+    const inferred = modelBrand(model) ? defaultModelLimits(model).maxOutputTokens : config.context.outputReserveTokens
+    const rawOutput = option?.maxOutputTokens ?? Math.max(config.context.outputReserveTokens, inferred)
+    const maxOutputTokens = Math.min(rawOutput, Math.max(256, Math.floor(windowTokens * 0.5)))
+    return {
+      ...config.context,
+      windowTokens,
+      maxOutputTokens,
+      ...contextBudget(config.context, { windowTokens, maxInputTokens: option?.maxInputTokens })
+    }
   }
   const limits = limitsFor(modelName)
   const compression = limitsFor(compressor)
@@ -39,13 +54,21 @@ export async function generate(
     counts.set(layers, used)
     return used
   }
-  let compressionAttempted = false
+  let compressionCount = 0
+  let activeCompressing = false
   const assembler = createAssembler(store, limits, async (request) => {
-    if (compressionAttempted) throw new StudioError('COMPRESSION_ALREADY_ATTEMPTED')
-    compressionAttempted = true
-    const result = await invoke(request)
-    if (!result.snapshot) throw new StudioError('INVALID_SNAPSHOT')
-    return result.snapshot
+    if (activeCompressing || compressionCount >= MAX_COMPRESSIONS_PER_TURN) {
+      throw new StudioError('COMPRESSION_ALREADY_ATTEMPTED')
+    }
+    compressionCount++
+    activeCompressing = true
+    try {
+      const result = await invoke(request)
+      if (!result.snapshot) throw new StudioError('INVALID_SNAPSHOT')
+      return result.snapshot
+    } finally {
+      activeCompressing = false
+    }
   }, skills, compression.inputBudget, count)
 
   async function invoke(request: AssemblyInput) {
@@ -55,6 +78,13 @@ export async function generate(
     const compressing = request.task === 'compress'
     const model = compressing ? compressor : modelName
     const effort = chat && selected ? selected.effort : 'default'
+    let outputBudget = compressing ? compression.maxOutputTokens : limits.maxOutputTokens
+    let recoveryCount = 0
+    let reconnectCount = 0
+    let forceCompressNext = false
+    let accumulated = ''
+    let activeIncoming = [...request.incoming]
+
     for (let attempt = 1; ; attempt++) {
       signal.throwIfAborted()
       const ref = { ...(request.stage && { stage: request.stage }), requestId: randomUUID(), purpose, model, attempt, effort }
@@ -70,7 +100,13 @@ export async function generate(
       }
       let partial = ''
       try {
-        const layers = await assembler.assemble({ ...request, parent: prompt })
+        const layers = await assembler.assemble({
+          ...request,
+          incoming: activeIncoming,
+          forceCompress: forceCompressNext,
+          parent: prompt
+        })
+        forceCompressNext = false
         context = { used: count(layers), limit: compressing ? compression.windowTokens : limits.windowTokens }
         if (chat) emit({
           type: 'context.updated', stage: request.stage, requestId: ref.requestId, traceId, model, attempt, effort,
@@ -83,7 +119,7 @@ export async function generate(
           await span.finish({ status: 'succeeded' }, activation)
         }
         const result = await interruptible(signal, () => provider({
-          model, layers, signal, effort,
+          model, layers, signal, effort, maxOutputTokens: outputBudget,
           async onRequest(body) {
             signal.throwIfAborted()
             requestJson = body
@@ -118,7 +154,8 @@ export async function generate(
         if (chat && !request.stage && request.conversationId) {
           calibration?.record(request.conversationId, model, layers, payload.usage.inputTokens)
         }
-        return { text: result.text, calls: result.calls, snapshot }
+        const fullText = accumulated ? accumulated + result.text : result.text
+        return { text: fullText, calls: result.calls, snapshot }
       } catch (error) {
         const outcome = failure(error, signal)
         const retained = partial && createRedactor(config).partial(partial)
@@ -127,11 +164,51 @@ export async function generate(
         } else {
           await prompt.finish(outcome, { ...ref, requestJson, context })
         }
-        if (chat && !request.stage && retained && request.conversationId) {
-          store.append(request.conversationId, { id: randomUUID(), role: 'assistant', text: retained, calls: [], partial: true })
+
+        // Silent recovery 1: context overflow -> force background 4-slot compression and retry
+        if (!signal.aborted && chat && !compressing && error instanceof StudioError && error.code === 'CONTEXT_OVERFLOW'
+            && recoveryCount < MAX_SILENT_RECOVERIES && compressionCount < MAX_COMPRESSIONS_PER_TURN && !partial) {
+          recoveryCount++
+          forceCompressNext = true
+          continue
+        }
+
+        // Silent recovery 2: output truncated -> either raise budget (zero output) or auto-continue (partial output)
+        if (!signal.aborted && chat && !compressing && error instanceof StudioError && error.code === 'PROVIDER_TRUNCATED'
+            && recoveryCount < MAX_SILENT_RECOVERIES) {
+          recoveryCount++
+          if (!partial) {
+            const raised = Math.min(
+              Math.max(outputBudget * 2, 16384),
+              Math.max(256, Math.floor(limits.windowTokens * 0.5))
+            )
+            outputBudget = raised
+            activeIncoming = [
+              ...activeIncoming,
+              { id: randomUUID(), role: 'user', text: '刚才思考耗时过多达到输出上限，请直接精简思考并分步给出下一步工具调用或核心内容。' }
+            ]
+            continue
+          }
+          accumulated += partial
+          activeIncoming = [
+            ...activeIncoming,
+            { id: randomUUID(), role: 'assistant', text: partial, calls: [] },
+            { id: randomUUID(), role: 'user', text: '刚才输出达到长度上限被截断，请紧接着上一句继续输出，不要重复已有内容。' }
+          ]
+          continue
+        }
+
+        if (chat && !request.stage && (accumulated || retained) && request.conversationId) {
+          store.append(request.conversationId, {
+            id: randomUUID(), role: 'assistant', text: accumulated + (retained || ''), calls: [], partial: true
+          })
         }
         signal.throwIfAborted()
-        if (attempt > 1 || partial || !(error instanceof StudioError && error.retryable)) throw error
+        const canReconnect = !partial && !accumulated && error instanceof StudioError &&
+          (error.retryable || error.code === 'PROVIDER_STREAM_INCOMPLETE')
+        if (!canReconnect || reconnectCount >= RECONNECT_DELAYS_MS.length) throw error
+        const waitMs = RECONNECT_DELAYS_MS[reconnectCount++]
+        await delay(waitMs, undefined, { signal })
       }
     }
   }

@@ -326,6 +326,12 @@ export function createServer({ config, database, configRoot, provider, tools = [
     return sanitize(trace)
   })
   function taskStream(req: FastifyRequest, reply: FastifyReply, store: Store, taskId: string, after = 0) {
+    const existingTask = taskManager.get(store, taskId)
+    if (!existingTask) throw new StudioError('NOT_FOUND')
+    if (existingTask.status === 'running' && !taskManager.isLive(taskId)) {
+      store.tasks.finish(taskId, 'failed', 'SERVER_RESTARTED')
+      throw new StudioError('TASK_INTERRUPTED')
+    }
     const raw = reply.raw
     const buffer = stream()
     let ended = false
@@ -369,6 +375,10 @@ export function createServer({ config, database, configRoot, provider, tools = [
     const task = taskManager.get(scope(req).workspace, id)
     if (!task) throw new StudioError('NOT_FOUND')
     return task
+  })
+  app.post('/api/tasks/:id/cancel', async req => {
+    const { id } = IdParam.parse(req.params)
+    return taskManager.cancel(scope(req).workspace, id)
   })
   app.get('/api/tasks/:id/events', async (req, reply) => {
     const { id } = IdParam.parse(req.params)

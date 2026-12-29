@@ -148,7 +148,7 @@ export function createAssembler(
       const original: Layers = [prefix, index, dynamic, history]
       const used = count(original)
       const legacyLimit = limits.compressionThresholdTokens
-      if (used < limits.compressionAt &&
+      if (!input.forceCompress && used < limits.compressionAt &&
           (legacyLimit === undefined || textTokens(JSON.stringify(history)) <= legacyLimit)) return original
 
       // Never split a turn. The current user and all subsequent tool exchanges stay live.

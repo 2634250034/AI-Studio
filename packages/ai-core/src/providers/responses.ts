@@ -44,6 +44,7 @@ export async function responses(config: RuntimeConfig, input: Input, transport: 
   let streamed = false
   let reasoningSummary = ''
   for await (const event of stream) {
+    input.onActivity?.('chunk')
     if (event.type === 'response.output_text.delta' || event.type === 'response.refusal.delta') {
       input.onDelta(event.delta)
       streamed = true

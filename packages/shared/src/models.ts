@@ -14,6 +14,15 @@ export function modelBrand(name: string): ApiPreset | undefined {
   return undefined
 }
 
+export function defaultModelLimits(name: string): { windowTokens: number; maxOutputTokens: number } {
+  const brand = modelBrand(name)
+  if (brand === 'gemini') return { windowTokens: 1_048_576, maxOutputTokens: 65_536 }
+  if (brand === 'claude') return { windowTokens: 200_000, maxOutputTokens: 16_384 }
+  if (brand === 'deepseek') return { windowTokens: 128_000, maxOutputTokens: 16_384 }
+  if (brand === 'openai') return { windowTokens: 200_000, maxOutputTokens: 16_384 }
+  return { windowTokens: 128_000, maxOutputTokens: 16_384 }
+}
+
 const providerId = z.union([z.uuid(), z.literal('system')])
 export const AccountInfo = z.strictObject({
   preset: ApiPreset.optional(), id: z.uuid(), name: label, protocol: z.enum(['openai', 'anthropic']), enabled: z.boolean()
@@ -21,6 +30,7 @@ export const AccountInfo = z.strictObject({
 export const ModelEntry = z.strictObject({
   providerId, name: label, modelId: label, enabled: z.boolean(),
   maxInputTokens: z.int().positive().max(100_000_000).optional(),
+  maxOutputTokens: z.int().positive().max(10_000_000).optional(),
   windowTokens: z.int().positive().max(100_000_000),
   efforts: z.array(z.enum(['low', 'medium', 'high'])).max(3),
   // null grants all members access; an empty list reserves the model for admins.

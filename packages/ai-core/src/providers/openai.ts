@@ -34,7 +34,7 @@ export async function openai(config: RuntimeConfig, input: Input, transport: typ
   const stream = await client.chat.completions.create({
     ...(input.effort && input.effort !== 'default' ? { reasoning_effort: input.effort } : {}),
     model: input.model, stream: true, stream_options: { include_usage: true },
-    max_completion_tokens: config.context.outputReserveTokens,
+    max_completion_tokens: input.maxOutputTokens ?? config.context.outputReserveTokens,
     messages: [{ role: 'system', content: system }, ...messages.map(serialize)],
     tools: tools.length ? tools : undefined
   }, { signal: input.signal })
@@ -44,6 +44,7 @@ export async function openai(config: RuntimeConfig, input: Input, transport: typ
   let usage
   let reasoningSummary = ''
   for await (const chunk of stream) {
+    input.onActivity?.('chunk')
     if (chunk.usage) usage = chunk.usage
     const choice = chunk.choices[0]
     if (!choice) continue

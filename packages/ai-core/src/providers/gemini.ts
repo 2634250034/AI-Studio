@@ -59,7 +59,7 @@ export async function gemini(config: RuntimeConfig, input: Input, transport: typ
   const stream = await client.models.generateContentStream({
     model: input.model, contents: contents(messages),
     config: {
-      systemInstruction: system, abortSignal: input.signal, maxOutputTokens: config.context.outputReserveTokens,
+      systemInstruction: system, abortSignal: input.signal, maxOutputTokens: input.maxOutputTokens ?? config.context.outputReserveTokens,
       tools: declarations.length ? [{ functionDeclarations: declarations }] : undefined
     }
   })
@@ -67,11 +67,15 @@ export async function gemini(config: RuntimeConfig, input: Input, transport: typ
   let stop: string | undefined
   let usage
   for await (const chunk of stream) {
+    input.onActivity?.('chunk')
     if (chunk.usageMetadata) usage = chunk.usageMetadata
     const candidate = chunk.candidates?.[0]
     if (candidate?.finishReason) stop = candidate.finishReason
     for (const part of candidate?.content?.parts ?? []) {
-      if (part.thought) continue
+      if (part.thought) {
+        input.onActivity?.('thought')
+        continue
+      }
       if (part.text) input.onDelta(part.text)
       if (part.functionCall?.name) calls.push({
         callId: randomUUID(), name: part.functionCall.name, arguments: z.json().parse(part.functionCall.args ?? {}),
