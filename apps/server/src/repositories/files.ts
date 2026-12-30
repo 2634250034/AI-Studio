@@ -7,16 +7,18 @@ import { IdParam, StudioError, type Store } from '@studio/shared'
 import { z } from 'zod'
 
 export const previewLimit = 512 * 1024
-const blocked = /^(?:\.github-bindings[^/]*|node_modules|data|dist|coverage|logs|config(?:\..*)?\.json(?:[.~_-].*)?|id_(?:rsa|ecdsa|ed25519|dsa).*|credentials?.*|secrets?(?:\..*)?|.*\.(?:pem|key|p12|pfx|jks|keystore|env|db|sqlite\d?|log)(?:[.~-].*)?)$/i
+const blocked = /^(?:\.github-bindings[^/]*|node_modules|dist|coverage|logs|config(?:\..*)?\.json(?:[.~_-].*)?|id_(?:rsa|ecdsa|ed25519|dsa).*|credentials?.*|secrets?(?:\..*)?|.*\.(?:pem|key|p12|pfx|jks|keystore|env|db|sqlite\d?|log)(?:[.~-].*)?)$/i
+const rootBlocked = /^data$/i
 const unsafe = /[\\:\u0000-\u001f\u007f]/
 
 // Syntax policy shared with Git. A successful match is not permission to follow a link.
 export function isAllowedPath(relative: string, allowProtected = false): boolean {
   if (!relative || relative.length > 4096) return false
   const parts = relative.split('/')
-  return parts.length <= 64 && parts.every(part => {
+  return parts.length <= 64 && parts.every((part, index) => {
     const normalized = part.normalize('NFKC')
     if (/^\.github-bindings/i.test(normalized)) return false
+    if (!allowProtected && index === 0 && rootBlocked.test(normalized)) return false
     return normalized && normalized !== '.' && normalized !== '..' && (allowProtected || !normalized.startsWith('.')) && (allowProtected || !/[. ~]$/.test(normalized))
       && !normalized.includes('/') && !unsafe.test(normalized) && (allowProtected || !blocked.test(normalized))
       && Buffer.byteLength(part) <= 255

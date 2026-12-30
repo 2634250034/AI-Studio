@@ -104,7 +104,9 @@ export function createServer({ config, database, configRoot, provider, tools = [
     }
     reply.header('Cache-Control', 'no-store')
     reply.header('X-Content-Type-Options', 'nosniff')
-    reply.header('X-Frame-Options', 'DENY')
+    if (!request.url.startsWith('/preview-view/')) {
+      reply.header('X-Frame-Options', 'DENY')
+    }
     reply.header('Referrer-Policy', 'no-referrer')
   })
   let isCurrentSession: (req: FastifyRequest) => boolean = () => true
