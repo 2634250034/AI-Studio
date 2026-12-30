@@ -70,7 +70,8 @@
   max-width: 780px; margin: auto;
   input[type=checkbox] { width: 16px; height: 16px; flex: none; accent-color: var(--blue) }
   .tabs {
-    max-width: 100%; width: fit-content; overflow-x: auto; scrollbar-width: none; border-radius: 99px;
+    max-width: 100%; width: fit-content; overflow-x: auto; border-radius: 99px; scrollbar-width: none;
+    &::-webkit-scrollbar { display: none }
     gap: 1px; padding: 4px; margin-bottom: 22px;
     button {
       color: var(--sub); font-weight: 500; white-space: nowrap; padding: 8px 14px; border-radius: 99px;

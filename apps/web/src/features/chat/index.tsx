@@ -3,6 +3,7 @@ import { Activity, CalendarDays, Check, ChevronRight, Copy, ListChecks, RefreshC
 import { Link, useParams, useNavigate, Navigate } from 'react-router-dom'
 import type { Bot } from '@studio/shared'
 import { Avatar } from '../bots/Avatar'
+import { LoadingState } from '../../components/LoadingState'
 import { pages, workspaceUrl, type Page } from '../workspace/routes'
 import { WorkspacePage } from '../workspace/WorkspacePage'
 import { InspectorLayout } from '../inspector/InspectorLayout'
@@ -87,7 +88,7 @@ export function Chat() {
     if (list && following.current) list.scrollTop = list.scrollHeight
   }, [turns.length, live, chat.notice, tab])
 
-  if (loading) return <p className={styles.info} role="status">正在读取对话…</p>
+  if (loading) return <LoadingState variant="page" label="正在读取对话" />
   if (id && history.isError && !history.data && !live) {
     return <div className={styles.info} role="alert">无法读取该对话
       <button className={styles.debug} onClick={() => void history.refetch()}>重新加载</button>
@@ -96,7 +97,7 @@ export function Chat() {
   }
 
   if (!pages.includes(tab as Page)) return <Navigate replace to="/" />
-  if (tab !== 'chat') return <Suspense fallback={<p className={styles.info}>正在加载页面…</p>}>
+  if (tab !== 'chat') return <Suspense fallback={<LoadingState variant="page" label="加载工作区" />}>
     <WorkspacePage page={tab as Page} chat={chat} />
   </Suspense>
 

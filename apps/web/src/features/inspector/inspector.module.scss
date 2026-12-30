@@ -57,7 +57,7 @@
 .bar, .toolbar, .location, .footer { flex: none; justify-content: space-between; gap: 6px; }
 .bar { background: var(--wash); padding-right: 6px; border-bottom: 1px solid var(--edge); }
 .controls { flex: none; font-variant-numeric: tabular-nums; }
-.tabs { overflow-x: auto; scrollbar-width: thin; align-items: stretch; }
+.tabs { overflow-x: auto; scrollbar-width: none; align-items: stretch; &::-webkit-scrollbar { display: none } }
 .tab {
   flex: none;
   border-right: 1px solid var(--edge);

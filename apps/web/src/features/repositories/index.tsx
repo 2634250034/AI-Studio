@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { GitCommitHorizontal, RefreshCw } from 'lucide-react'
 import { api } from '../../api'
+import { LoadingState } from '../../components/LoadingState'
 import s from './repositories.module.scss'
 
 export { ProjectImport } from './ProjectImport'
@@ -36,7 +37,7 @@ export function CommitHistory({ projectId }: { projectId: string }) {
       <h2><GitCommitHorizontal size={19} />Git 提交记录</h2>
       <button disabled={query.isFetching} onClick={() => query.refetch()}><RefreshCw size={14} />刷新</button>
     </header>
-    {query.isPending ? <p role="status">正在读取提交记录…</p> : query.isError ?
+    {query.isPending ? <LoadingState variant="section" rows={3} label="正在读取提交记录" /> : query.isError ?
       <p role="alert">无法读取提交记录，请检查仓库及项目权限。</p>
       : !query.data.pages[0].repository ? <p>此项目未关联 Git 仓库。上传文件不包含提交历史。</p>
       : !commits.length ? <p>仓库尚无提交。</p> : <>

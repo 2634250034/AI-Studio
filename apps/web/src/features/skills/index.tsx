@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
 import { FileDown, Plus, Sparkles, X } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
+import { LoadingState } from '../../components/LoadingState'
 import { api, ApiError } from '../../api'
 import s from './skills.module.scss'
 
@@ -40,7 +41,7 @@ export function SkillsPage() {
         <button className={s.primary} onClick={() => { setError(''); setAdding(true) }}><Plus size={16} />新增 Skill</button></div>
     </header>
     {error && <p className={s.error} role="alert">{error}</p>}
-    {catalog.isPending ? <p role="status">正在读取 Skills…</p> : catalog.isError ? <p role="alert">读取 Skill 目录失败。</p> :
+    {catalog.isPending ? <LoadingState variant="section" rows={3} label="正在读取 Skills" /> : catalog.isError ? <p role="alert">读取 Skill 目录失败。</p> :
       <div className={s.cards}>{catalog.data?.map(skill => <button key={skill.name} className={s.card} onClick={() => setDetail(skill)}>
         <span className={s.icon}><Sparkles size={20} /></span><strong>{skill.name}</strong><p>{skill.when}</p>
         <small>{skill.roles?.join(' · ') ?? '会议流程'}</small>

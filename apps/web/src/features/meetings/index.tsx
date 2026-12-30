@@ -4,6 +4,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
 import type { Meeting, MeetingListItem } from '@studio/shared'
 import { api } from '../../api'
+import { LoadingState } from '../../components/LoadingState'
 import { useWorkspace } from '../../workspace'
 import { dateTime, errorText, meetingKey } from './data'
 import { Editor } from './Editor'
@@ -27,7 +28,7 @@ function MeetingList() {
       <span className={s.meta}>{list.data && `${offset || next != null ? '本页' : '共'} ${list.data.items.length} 条会议记录`}</span>
       <Link to="/meetings/new" className={s.primary}><Plus size={17} />录入会议</Link>
     </header>
-    {list.isPending ? <p className={s.notice} role="status">正在读取会议…</p>
+    {list.isPending ? <LoadingState variant="section" rows={4} label="正在读取会议" />
       : list.isError ? <div className={s.notice} role="alert">{errorText(list.error)}
         <button onClick={() => list.refetch()}>重新加载</button></div>
       : list.data.items.length ? <ul className={s.list}>
@@ -70,7 +71,7 @@ function MeetingPage({ id }: { id: string }) {
   useEffect(() => {
     setTitle(editing ? '编辑会议' : query.data?.title || '会议详情')
   }, [editing, query.data?.title, setTitle])
-  if (query.isFetching || query.isPending) return <p role="status" className={s.notice}>正在读取会议…</p>
+  if (query.isPending) return <LoadingState variant="page" label="正在读取会议" />
   if (query.isError) return <div role="alert" className={s.notice}>{errorText(query.error)}
     <button onClick={() => query.refetch()}>重新加载</button></div>
   if (editing) return <Editor meeting={query.data} cancel={() => setEditing(false)} reload={() => {

@@ -1,4 +1,5 @@
 import { GlassSelect } from '../../components/GlassSelect'
+import { LoadingState } from '../../components/LoadingState'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -92,7 +93,7 @@ export function BotsPage() {
   if (directory.isError || projects.isError || info.isError) return <button className={s.empty} onClick={() => {
     void directory.refetch(); void projects.refetch(); void info.refetch()
   }}>读取失败，点击重试</button>
-  if (!directory.data || !projects.data || !info.data) return <p className={s.empty} role="status">加载中…</p>
+  if (!directory.data || !projects.data || !info.data) return <LoadingState variant="page" label="加载 Bots" />
   const props = { directory: directory.data, projects: projects.data, info: info.data }
   return <div key={id} className={s.scroll}><div className={s.page}>
     {!id ? <BotGrid {...props} /> : <>

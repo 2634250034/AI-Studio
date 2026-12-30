@@ -1,4 +1,5 @@
 import { GlassSelect } from '../../components/GlassSelect'
+import { LoadingState } from '../../components/LoadingState'
 import { Delivery } from './Delivery'
 import { CommitHistory } from '../repositories'
 import { useState } from 'react'
@@ -124,7 +125,7 @@ export function ProjectDetail({ project }: { project: ProjectProgress }) {
         <button disabled={changes.isPending || !title.trim()}><Plus size={16} />添加</button>
       </form>
       {changes.isError && <p role="alert">未能保存更改，请检查任务后重试。</p>}
-      {tasks.isPending ? <p role="status" className={s.notice}>正在读取任务…</p>
+      {tasks.isPending ? <LoadingState variant="section" rows={3} label="正在读取任务" />
         : tasks.isError ? <div role="alert" className={s.notice}>读取任务失败
           <button onClick={() => tasks.refetch()}>重试</button></div>
         : !tasks.data.length ? <p className={s.notice}>还没有任务，添加第一项来跟踪进度。</p>

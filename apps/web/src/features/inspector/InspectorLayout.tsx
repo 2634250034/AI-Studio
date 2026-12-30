@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type Re
 import * as Dialog from '@radix-ui/react-dialog'
 import type { FileChange } from '@studio/shared'
 import { OpenChanges, openTabs, type Tabs } from './tabs'
+import { LoadingState } from '../../components/LoadingState'
 import s from './inspector.module.scss'
 
 const Panel = lazy(() => import('./Panel'))
@@ -31,7 +32,7 @@ export function InspectorLayout({ projectId, children }: { projectId?: string; c
   }
   const resize = (value: number) => setWidth(Math.max(33, Math.min(74, Math.round(value))))
   const overlay = narrow || full
-  const panel = tabs.selected && projectId ? <Suspense fallback={<p className={s.message}>加载变更…</p>}>
+  const panel = tabs.selected && projectId ? <Suspense fallback={<LoadingState variant="section" label="加载变更" />}>
     <Panel tabs={tabs} setTabs={setTabs} projectId={projectId} onClose={close} full={full}
       onExpand={narrow ? undefined : () => setFull(!full)} />
   </Suspense> : null

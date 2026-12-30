@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, FileCode2, FileText, Folder, FolderOpen, LockKeyhole, RotateCw, WrapText } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
+import { LoadingState } from '../../components/LoadingState'
 import { z } from 'zod'
 import { api } from '../../api'
 import { content, fileUrl } from './source'
@@ -51,7 +52,7 @@ function Directory(props: TreeProps) {
   })
   const entries = query.data?.pages.flatMap(page => page.entries) ?? []
   if (query.isError) return <button className={s.retry} onClick={() => query.refetch()}>目录不可用，重试</button>
-  if (query.isPending) return <p className={s.empty} role="status">正在读取…</p>
+  if (query.isPending) return <LoadingState variant="inline" label="正在读取" />
   return <>
     {entries.length === 0 && !query.hasNextPage && <p className={s.empty}>无可显示的文件</p>}
     <ul>{entries.map(({ name, kind }) => {
@@ -128,7 +129,7 @@ function Explorer({ projectId }: { projectId: string }) {
           </header>
           {file.isError ? <p className={s.message} role="alert">文件不可用或无权限。
             <button className={s.retry} onClick={() => file.refetch()}>重新读取</button></p>
-            : file.isPending ? <p className={s.message} role="status">正在读取文件…</p>
+            : file.isPending ? <LoadingState variant="section" label="正在读取文件" />
               : <FileContent key={selected} value={file.data} wrap={wrap} />}
         </>}
       </div>

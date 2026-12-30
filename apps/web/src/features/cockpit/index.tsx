@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Glass } from 'open-glass-ui'
+import { LoadingState } from '../../components/LoadingState'
 import { ArrowUpRight, ChevronLeft, Folder, FolderPlus } from 'lucide-react'
 import type { ProjectProgress } from '@studio/shared'
 import { api } from '../../api'
@@ -75,7 +76,7 @@ export function Cockpit() {
   return <div className={s.scroll} key={id}>
     <div className={s.page}>
       {id && <Link className={s.back} to="/cockpit"><ChevronLeft size={15} />全部项目</Link>}
-      {query.isPending ? <p role="status" className={s.notice}>正在读取项目…</p>
+      {query.isPending ? <LoadingState variant="section" rows={4} label="正在读取项目" />
         : query.isError ? <div role="alert" className={s.notice}>项目读取失败
           <button onClick={() => query.refetch()}>重试</button></div>
         : project ? <ProjectDetail project={project} />

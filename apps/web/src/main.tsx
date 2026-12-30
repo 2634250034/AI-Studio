@@ -7,7 +7,15 @@ import './styles/base.scss'
 import { App } from './App'
 
 const client = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false } }
+  defaultOptions: {
+    queries: {
+      retry: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      staleTime: 30_000,
+      gcTime: 10 * 60_000
+    }
+  }
 })
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

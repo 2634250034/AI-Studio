@@ -87,7 +87,7 @@
   overflow: hidden;
   margin-bottom: 7px;
 }
-.skillScroller { display: flex; gap: 7px; overflow-x: auto; padding: 2px 3px 5px; scrollbar-width: none; }
+.skillScroller { display: flex; gap: 7px; overflow-x: auto; padding: 2px 3px 5px; scrollbar-width: none; &::-webkit-scrollbar { display: none } }
 .skillChip, .skillStore {
   display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 34px;
   padding: 5px 13px; border: 1px solid var(--edge); border-radius: 999px;
