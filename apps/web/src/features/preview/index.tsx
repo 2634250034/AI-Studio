@@ -6,13 +6,14 @@ import { Glass } from 'open-glass-ui'
 import { z } from 'zod'
 import { Account } from '../../account'
 import { api, ApiError } from '../../api'
+import { LoadingState } from '../../components/LoadingState'
 import s from './preview.module.scss'
 
 export const previewSchema = z.object({
   commands: z.array(z.string()), name: z.string().nullable(), local: z.boolean(),
   state: z.enum(['idle', 'starting', 'running', 'stopping', 'error']), error: z.string().nullable(),
   startedAt: z.number().nullable(), expiresAt: z.number().nullable(),
-  url: z.string().regex(/^http:\/\/[a-f0-9]{40}\.localhost:\d{1,5}\/$/).nullable()
+  url: z.string().regex(/^(?:http:\/\/[a-f0-9]{40}\.localhost:\d{1,5}\/|\/preview-view\/[A-Za-z0-9_-]{16,128}\/)$/).nullable()
 })
 type Status = z.infer<typeof previewSchema>
 
@@ -46,8 +47,8 @@ function Empty({ projectId, local }: { projectId: string; local: boolean }) {
   return <div className={s.empty}>
     <Monitor size={28} />
     <h2>{local ? '尚未配置预览' : '请从本机打开预览'}</h2>
-    <p>{!local ? '预览服务只在运行工作台的电脑上开放，请从该电脑的本地入口访问。'
-      : admin ? '在服务端配置 previewCommands，使用下方项目 ID 绑定受信任的启动命令，重启后生效。'
+    <p>{!local ? '预览服务只在运行工作台的电脑上开放，请从该电脑的本地入口（http://127.0.0.1:8787）访问。'
+      : admin ? '未检测到 package.json 的 dev/preview/start 脚本、server.js 或 index.html。也可在服务端 config.json 的 previewCommands 手动绑定。'
         : '请联系管理员为此项目授权预览命令。'}</p>
     {admin && local && <>
       <code>{projectId}</code>
@@ -74,13 +75,13 @@ function Preview({ projectId }: { projectId: string }) {
       if (state.data.state === 'starting' || state.data.state === 'stopping') return 800
       return state.data.state === 'running' ? 4000 : 15000
     },
-    refetchOnWindowFocus: true, retry: false, gcTime: 0
+    refetchOnWindowFocus: true, retry: false, staleTime: 0, gcTime: 5 * 60_000
   })
   const control = useMutation({
     mutationFn: async (action: { start: string } | { stop: true }) => {
       const result = 'start' in action
         ? await api(path + '/start', { method: 'POST', body: { name: action.start } })
-        : await api(path + '/stop', { method: 'POST' })
+        : await api(path + '/stop', { method: 'POST', body: {} })
       return previewSchema.parse(result)
     },
     retry: false,
@@ -89,14 +90,16 @@ function Preview({ projectId }: { projectId: string }) {
     onError: () => client.invalidateQueries({ queryKey: key })
   })
   const status = query.data
-  if (query.isError || !status) return <div className={s.empty} role="status">
-    {query.isError ? <><p>{explain(query.error)}</p><button onClick={() => query.refetch()}>重试</button></> : '读取项目预览…'}
-  </div>
-  if (!status.local || !status.commands.length) return <Empty projectId={projectId} local={status.local} />
+  if (query.isError || !status) return query.isError
+    ? <div className={s.empty} role="status"><p>{explain(query.error)}</p><button onClick={() => query.refetch()}>重试</button></div>
+    : <LoadingState variant="page" label="读取项目预览" />
+  if (!status.commands.length) return <Empty projectId={projectId} local={true} />
 
   const active = status.state === 'running' || status.state === 'starting'
   const running = status.state === 'running' && status.url
   const locked = control.isPending || status.state === 'stopping'
+  const stopping = status.state === 'stopping'
+  const showStop = active || stopping
   const selected = (active && status.name) || (status.commands.includes(choice) ? choice : status.commands[0])
   const failure = status.error && (descriptions[status.error] ?? '预览已停止。')
   return <div className={s.page}>
@@ -117,15 +120,17 @@ function Preview({ projectId }: { projectId: string }) {
           <button aria-label="刷新预览" title="刷新预览" onClick={() => reload(n => n + 1)}><RefreshCw size={16} /></button>
           <a href={status.url!} aria-label="在新标签页打开预览" title="在新标签页打开预览" target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /></a>
         </>}
-        <button className={s.run} disabled={locked} onClick={() => control.mutate(active ? { stop: true } : { start: selected })}>
-          {active ? <><Square size={13} />停止预览</> : <><Play size={14} />启动预览</>}
+        <button className={s.run} data-action={showStop ? 'stop' : 'start'} disabled={locked} onClick={() => control.mutate(active ? { stop: true } : { start: selected })}>
+          {showStop ? <><Square size={12} fill="currentColor" />{stopping ? '停止中…' : '停止预览'}</> : <><Play size={13} fill="currentColor" />启动预览</>}
         </button>
       </div>
     </div>
     {control.isError && <p role="alert">{explain(control.error)}</p>}
     <div className={s.canvas} data-mode={mode}>
       {running ? <div className={s.device}>
-        <iframe key={revision} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer"
+        <iframe key={revision}
+          sandbox={status.url!.startsWith('/preview-view/') ? 'allow-scripts allow-forms' : 'allow-scripts allow-same-origin'}
+          referrerPolicy="no-referrer"
           title="项目页面预览" src={status.url!} />
       </div> : <div className={s.empty}>
         <Monitor size={28} />

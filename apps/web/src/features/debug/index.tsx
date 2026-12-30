@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Activity, X } from 'lucide-react'
 import type { Trace } from '@studio/shared'
 import { api, ApiError } from '../../api'
+import { LoadingState } from '../../components/LoadingState'
 import { inspect } from './inspect'
 import { Requests, statuses, Timeline, Usage } from './TraceDetails'
 import css from './panel.module.scss'
@@ -68,7 +69,7 @@ function Inspector({ traceId, onClose }: Props) {
       </div>
       <div className={css.body} key={id + tab}>
         {linked && <button className={css.link} onClick={() => switchTrace()}>返回本轮记录</button>}
-        {query.isPending && <p role="status">正在读取运行记录…</p>}
+        {query.isPending && <LoadingState variant="section" rows={3} label="正在读取运行记录" />}
         {query.isError && <div role="alert">
           {query.error instanceof ApiError && query.error.status === 404 ? '找不到该运行记录。' : '无法更新运行记录。'}
           <button className={css.link} onClick={() => void query.refetch()}>重试</button>

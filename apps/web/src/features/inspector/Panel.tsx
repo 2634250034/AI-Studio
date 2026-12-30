@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Check, Copy, FileCode2, Maximize2, Minimize2, WrapText, X } from 'lucide-react'
 import { ChangeDetail } from '@studio/shared'
 import { api, ApiError } from '../../api'
+import { LoadingState } from '../../components/LoadingState'
 import { closeTab, lineFor, type Tab, type Tabs, type View } from './tabs'
 import { content, fileUrl } from '../files/source'
 import s from './inspector.module.scss'
@@ -78,9 +79,9 @@ function Contents({ projectId, tab, update }: {
       </div>}
     </div>
     {query.isError ? <div className={s.message} role="alert">{error}<button onClick={() => void query.refetch()}>重试</button></div>
-      : query.isPending ? <p className={s.message}>读取文件…</p>
+      : query.isPending ? <LoadingState variant="section" label="读取文件" />
       : text == null ? <p className={s.message}>当前文件已受保护、超过大小限制或无法作为文本读取。</p>
-      : <Suspense fallback={<p className={s.message}>加载代码查看器…</p>}>
+      : <Suspense fallback={<LoadingState variant="section" label="加载代码查看器" />}>
         <CodeSurface path={change.path} line={line} wrap={wrap}
           original={view === 'diff' ? file?.before ?? '' : undefined}
           text={view === 'diff' && deleted ? '' : text} />

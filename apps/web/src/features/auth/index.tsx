@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Navigate, useLocation } from 'react-router-dom'
 import { ArrowRight, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
+import { LoadingState } from '../../components/LoadingState'
 import type { User } from '@studio/shared'
 import { api, ApiError } from '../../api'
 import { useWorkspace } from '../../workspace'
@@ -182,7 +183,7 @@ export function AuthGate({ children }: Props) {
   if (session && location.pathname !== '/login') return <Navigate to="/login" replace />
   return <main className={s.stage}>
     {failed ? <button className={s.toggle} onClick={() => setReload(v => v + 1)}>无法连接登录服务，点击重试</button>
-      : !session ? <p role="status">正在读取登录状态…</p>
+      : !session ? <LoadingState variant="page" label="正在连接工作台" />
       : <Login session={session} notice={notice} success={() => reset(true, true)} />}
   </main>
 }

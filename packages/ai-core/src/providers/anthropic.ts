@@ -65,10 +65,10 @@ export async function anthropic(config: RuntimeConfig, input: Input, transport: 
   let stop: string | null = null
   let ended = false
   for await (const event of stream) {
-    input.onActivity?.('chunk')
     const usage = event.type === 'message_start' ? event.message.usage
       : event.type === 'message_delta' ? event.usage : undefined
     if (usage) {
+      input.onActivity?.('chunk')
       uncached = usage.input_tokens ?? uncached
       cached = usage.cache_read_input_tokens ?? cached
       created = usage.cache_creation_input_tokens ?? created
@@ -78,6 +78,7 @@ export async function anthropic(config: RuntimeConfig, input: Input, transport: 
       const block = event.content_block
       if (block.type === 'text') input.onDelta(block.text)
       if (block.type === 'tool_use') {
+        input.onActivity?.('chunk')
         input.onToolDraft?.(block.name)
         pending.set(event.index, { name: block.name, callId: block.id, raw: '', initial: JSON.stringify(block.input) })
       }
@@ -86,13 +87,14 @@ export async function anthropic(config: RuntimeConfig, input: Input, transport: 
       const { delta } = event
       if (delta.type === 'text_delta') input.onDelta(delta.text)
       if (delta.type === 'input_json_delta') {
+        input.onActivity?.('chunk')
         const call = pending.get(event.index)
         if (!call) throw new StudioError('PROVIDER_INVALID_RESPONSE')
         call.raw += delta.partial_json
       }
     }
-    if (event.type === 'message_delta') stop = event.delta.stop_reason
-    if (event.type === 'message_stop') ended = true
+    if (event.type === 'message_delta') { stop = event.delta.stop_reason; input.onActivity?.('chunk') }
+    if (event.type === 'message_stop') { ended = true; input.onActivity?.('chunk') }
   }
   if (!ended || !stop) throw new StudioError('PROVIDER_STREAM_INCOMPLETE')
   if (stop === 'max_tokens') throw new StudioError('PROVIDER_TRUNCATED')

@@ -32,12 +32,30 @@
     overflow: hidden;
   }
   .command { max-width: min(215px, 48cqi) }
-  .run {
-    background: var(--cta);
-    color: var(--on);
+  button.run {
     border-radius: 99px;
     padding-inline: 14px;
-    &:hover:not(:disabled) { background: var(--cta); opacity: .85 }
+    font-weight: 550;
+    gap: 6px;
+    border: 1px solid transparent;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
+    &:disabled { opacity: .6; cursor: not-allowed }
+  }
+  button.run[data-action=start] {
+    background: light-dark(#15803d, #22c55e);
+    color: light-dark(#fff, #052e16);
+    &:hover:not(:disabled) {
+      background: light-dark(#166534, #4ade80);
+    }
+  }
+  button.run[data-action=stop] {
+    background: light-dark(#fef2f2, rgba(239, 68, 68, .18));
+    color: light-dark(#b91c1c, #fca5a5);
+    border-color: light-dark(#fecaca, rgba(239, 68, 68, .38));
+    &:hover:not(:disabled) {
+      background: light-dark(#fee2e2, rgba(239, 68, 68, .28));
+      border-color: light-dark(#fca5a5, rgba(239, 68, 68, .55));
+    }
   }
 }
 

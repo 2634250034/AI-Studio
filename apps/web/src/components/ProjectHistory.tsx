@@ -4,6 +4,7 @@ import { Archive, ChevronRight, Folder, Plus, Workflow } from 'lucide-react'
 import { useMatch } from 'react-router-dom'
 import type { ConversationList, Project } from '@studio/shared'
 import { api } from '../api'
+import { LoadingState } from './LoadingState'
 import { loadHistory } from '../features/chat/history'
 import { useWorkspace } from '../workspace'
 import { useProjects } from './Library'
@@ -36,7 +37,7 @@ function Conversations({ group, current, go }: { group: Group; current?: string;
       onClick={() => go('/chat/' + row.id)}><span>{row.title}</span></button>)}
     {history.isError
       ? <button type="button" className={s.retry} onClick={() => history.refetch()}>读取失败，重试</button>
-      : history.isPending ? <p role="status">加载中…</p>
+      : history.isPending ? <LoadingState variant="inline" label="加载中" />
       : !rows.length && <p>暂无对话</p>}
     {history.hasNextPage && <button type="button" className={s.retry} disabled={history.isFetching}
       onClick={() => history.fetchNextPage()}>{history.isFetchingNextPage ? '加载中…' : '加载更多'}</button>}

@@ -1,4 +1,5 @@
 import { Glass } from 'open-glass-ui'
+import { LoadingState } from './LoadingState'
 import { useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -36,7 +37,7 @@ function ProfileEditor({ close }: { close: () => void }) {
         aria-pressed={role === key} onClick={() => { save.reset(); setRole(key) }}>{roles[key]}</button>)}
     </div>
     {profile.isError ? <p role="alert">读取失败 <button onClick={() => profile.refetch()}>重试</button></p>
-      : !data ? <p>正在读取画像…</p>
+      : !data ? <LoadingState variant="section" label="正在读取画像" />
       : <form key={role + data.revision} onSubmit={event => {
         event.preventDefault()
         const fields = new FormData(event.currentTarget)

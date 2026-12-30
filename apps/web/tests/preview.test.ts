@@ -39,5 +39,7 @@ it('fails closed for foreign hosts and avoids fake previews on errors or missing
   expect(render({ commands: [] }, true)).toContain('复制项目 ID')
   expect(render({ state: 'error', error: 'START_TIMEOUT' })).toContain('启动超时')
   expect(render({ state: 'starting' })).not.toContain('<iframe')
-  expect(render({ local: false })).toContain('请从本机打开预览')
+  const proxied = render({ local: false, state: 'running', name: '测试页面', url: '/preview-view/abc123def456ghi789jkl/' })
+  expect(proxied).toContain('sandbox="allow-scripts allow-forms"')
+  expect(proxied).not.toContain('allow-same-origin')
 })

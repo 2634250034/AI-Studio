@@ -2,13 +2,14 @@ import { useContext } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
-import { Check, ChevronRight, Folder, Gauge, KeyRound, Sparkles, X } from 'lucide-react'
+import { Check, Folder, KeyRound, Sparkles, X } from 'lucide-react'
 import type { Project, Quota, WorkspaceInfo } from '@studio/shared'
 import { Account } from '../account'
 import { api } from '../api'
 import { useWorkspace } from '../workspace'
 import { Glass } from 'open-glass-ui'
 import { CredentialsPanel } from './ProjectCredentials'
+import { LoadingState } from './LoadingState'
 import s from './library.module.scss'
 
 const titles = { skills: 'Skills', quota: '剩余额度', credentials: '我的凭证' }
@@ -35,16 +36,14 @@ function localAmount({ local }: Quota) {
 }
 
 export function Resources({ dismiss }: { dismiss(): void }) {
-  const { data: info } = useCatalog()
+  useCatalog()
   const { data: projects } = useProjects()
   const admin = useContext(Account)?.user.admin ?? false
   const preview = useQuery({ queryKey: ['health'], queryFn: () => api<{ preview: boolean }>('/api/health') }).data?.preview ?? true
-  const { data: quota, isError } = useQuota(admin)
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const show = useWorkspace(state => state.setLibrary)
   const library = useWorkspace(state => state.library)
-  const failed = isError ? '读取失败' : '…'
   return <div className={s.links}>
     <button data-dock aria-current={pathname === '/projects' ? 'page' : undefined}
       onClick={() => { dismiss(); if (pathname !== '/projects') navigate('/projects') }}>
@@ -53,12 +52,6 @@ export function Resources({ dismiss }: { dismiss(): void }) {
     {admin && !preview && <button data-dock aria-pressed={library === 'credentials'}
       onClick={() => { dismiss(); show('credentials') }}>
       <KeyRound /><span data-dock-label>我的凭证</span>
-    </button>}
-    {admin && <button className={s.credit} aria-pressed={library === 'quota'} onClick={() => { dismiss(); show('quota') }}>
-      <span className={s.row} data-dock><Gauge /><span data-dock-label>剩余额度</span><ChevronRight /></span>
-      <span className={s.quotaRow}>服务商余额<b>{quota ? providerAmount(quota) : failed}</b></span>
-      <span className={s.quotaRow}>本月 Token<b>{quota ? localAmount(quota) : failed}</b></span>
-      {quota?.local.budget && <progress aria-label="本月剩余 Token" value={quota.local.remaining ?? 0} max={quota.local.budget} />}
     </button>}
   </div>
 }
@@ -92,7 +85,7 @@ function Skills() {
 }
 
 function Status({ error, retry }: { error: boolean; retry(): void }) {
-  return error ? <button className={s.primary} onClick={() => retry()}>加载失败，重新读取</button> : <p role="status">正在读取…</p>
+  return error ? <button className={s.primary} onClick={() => retry()}>加载失败，重新读取</button> : <LoadingState variant="section" label="正在读取" />
 }
 
 function Balances() {

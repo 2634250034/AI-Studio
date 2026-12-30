@@ -45,15 +45,19 @@ export async function responses(config: RuntimeConfig, input: Input, transport: 
   let streamed = false
   let reasoningSummary = ''
   for await (const event of stream) {
-    input.onActivity?.('chunk')
     if (event.type === 'response.output_text.delta' || event.type === 'response.refusal.delta') {
       input.onDelta(event.delta)
       streamed = true
     }
     if (event.type === 'response.output_item.added' && event.item.type === 'function_call' && event.item.name) {
+      input.onActivity?.('chunk')
       input.onToolDraft?.(event.item.name)
     }
-    if (event.type === 'response.reasoning_summary_text.delta') reasoningSummary += event.delta
+    if (event.type === 'response.reasoning_summary_text.delta') {
+      if (event.delta) input.onActivity?.('thought')
+      reasoningSummary += event.delta
+    }
+    if (event.type === 'response.completed') input.onActivity?.('chunk')
     if (event.type === 'response.failed' || event.type === 'error') throw new StudioError('PROVIDER_ERROR')
     if (event.type === 'response.incomplete') {
       for (const item of event.response.output) {

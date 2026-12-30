@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Activity as Pulse, Plug, ShieldCheck, Sparkles } from 'lucide-react'
 import type { Span, Trace } from '@studio/shared'
 import { api } from '../../api'
+import { LoadingState } from '../../components/LoadingState'
 import { toolNames } from '../chat/execution'
 import { Review } from '../chat/ExecutionSteps'
 import type { Execution } from '../chat/execution'
@@ -52,7 +53,7 @@ export function Activity({ id, execution }: { id: string; execution?: Execution 
   const pending = execution?.review
   return <div className={s.timeline}>
     {pending && <Review key={pending.requestId} request={pending} />}
-    {query.isPending ? <p role="status">正在读取行为…</p> : items.length
+    {query.isPending ? <LoadingState variant="section" rows={3} label="正在读取行为" /> : items.length
       ? <ol>{items.map(span => <Event key={span.spanId} span={span} />)}</ol>
       : <div className={s.empty}><Pulse size={25} />
         {query.data?.status === 'running' ? '等待技能或工具调用…' : '本轮未触发技能、工具或审核'}

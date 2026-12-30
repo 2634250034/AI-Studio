@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Download, GitBranch, GitCommitHorizontal, Minus, Plus, RefreshCw } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
+import { LoadingState } from '../../components/LoadingState'
 import type { Project } from '@studio/shared'
 import { api } from '../../api'
 import { CommitHistory } from '../repositories'
@@ -97,7 +98,7 @@ function RepositoryPage({ id }: {id: string}) {
         <div><h2>Git</h2><span className={s.hint}>{project?.name}</span></div>
         <button disabled={blocked} onClick={() => { setFeedback(''); void refresh() }}><RefreshCw size={15} />刷新</button>
       </header>
-      {query.isPending ? <p role="status">正在读取工作区…</p>
+      {query.isPending ? <LoadingState variant="section" rows={3} label="正在读取工作区" />
         : query.isError ? <p role="alert">{explain(query.error)}</p>
         : !repo ? <p className={s.hint}>当前目录没有 Git 仓库。请在本地项目中选择包含 Git 历史的项目。</p>
         : <>

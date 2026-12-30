@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Check, CirclePlus, FlaskConical, Pencil, Plus, Search, Server, Star, Trash2, X } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
+import { LoadingState } from '../../components/LoadingState'
 import { modelBrand, type AccountInfo, type ApiPreset, type ModelCenter, type ModelEntry } from '@studio/shared'
 import { ModelIcon } from '../../components/ModelIcon'
 import { api, ApiError } from '../../api'
@@ -44,7 +45,7 @@ export function ModelsPage() {
   return data ? <CatalogView data={data} key={pathname + search}
     section={pathname.endsWith('/catalog') ? 'catalog' : 'providers'}
     initial={new URLSearchParams(search).get('provider') ?? ''}
-    go={id => navigate('/admin/models/catalog?provider=' + encodeURIComponent(id))} /> : <p role="status" className={s.empty}>正在读取模型目录…</p>
+    go={id => navigate('/admin/models/catalog?provider=' + encodeURIComponent(id))} /> : <LoadingState variant="page" label="正在读取模型目录" />
 }
 
 export function CatalogView({ data, section, initial = '', go }: {

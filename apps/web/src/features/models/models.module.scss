@@ -53,7 +53,7 @@
   [data-active=true] { color: var(--blue); opacity: 1; background: color-mix(in srgb,var(--blue) 9%,transparent) }
 }
 .page > .segments {
-  display: flex; padding: 4px; align-self: flex-start; border-radius: 99px; max-width: 100%; overflow-x: auto; gap: 2px;
+  display: flex; padding: 4px; align-self: flex-start; border-radius: 99px; max-width: 100%; overflow-x: auto; gap: 2px; scrollbar-width: none; &::-webkit-scrollbar { display: none }
   a { padding: 8px 15px; color: var(--sub); font-size: 13px; border-radius: 99px; text-decoration: none; white-space: nowrap }
   a[aria-current] { @include glass.selection; color: var(--blue); font-weight: 550 }
 }

@@ -2,7 +2,7 @@ import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
-import { Bot, CalendarDays, Cpu, Folder, Gauge, KeyRound, LayoutDashboard, LogOut, MessagesSquare, Monitor, Moon, PanelLeft, PanelLeftOpen, PanelRight, Settings2, Sparkles, SquarePen, Sun } from 'lucide-react'
+import { Bot, CalendarDays, Cpu, Folder, KeyRound, LayoutDashboard, LogOut, MessagesSquare, Monitor, Moon, PanelLeft, PanelLeftOpen, PanelRight, Settings2, Sparkles, SquarePen, Sun } from 'lucide-react'
 import { Glass, GlassSystemProvider } from 'open-glass-ui'
 import { Account } from './account'
 import { AuthGate } from './features/auth'
@@ -14,6 +14,7 @@ import { useWorkspace } from './workspace'
 import { WorkspaceTabs } from './features/workspace/Tabs'
 import { workspaceRoute } from './features/workspace/routes'
 import { Library, Resources } from './components/Library'
+import { LoadingState } from './components/LoadingState'
 import { ProfileDialog } from './components/ProfileDialog'
 import styles from './App.module.scss'
 
@@ -79,7 +80,6 @@ function Sidebar({ dismiss, collapse, editProfile, folded, preview }: NavProps) 
     {folded ? <>
       <button data-dock aria-current={pathname === '/projects' ? 'page' : undefined} title="本地项目" aria-label="本地项目" onClick={() => go('/projects')}><Folder size={18} /></button>
       {user.admin && !preview && <button data-dock aria-pressed={library === 'credentials'} title="我的凭证" aria-label="我的凭证" onClick={() => show('credentials')}><KeyRound size={18} /></button>}
-      {user.admin && <button data-dock aria-pressed={library === 'quota'} title="剩余额度" aria-label="剩余额度" onClick={() => show('quota')}><Gauge size={18} /></button>}
       <button data-dock title="展开项目对话" aria-label="展开项目对话" onClick={collapse}><MessagesSquare size={18} /></button>
     </> : <>
       <Resources dismiss={dismiss} />
@@ -167,7 +167,7 @@ export function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: T
       }
     }}
     editProfile={() => { setNavOpen(false); setProfile(true) }} />
-  const inspector = <Suspense fallback={<div className={styles.loading}>加载详情…</div>}>
+  const inspector = <Suspense fallback={<LoadingState variant="section" label="加载详情" />}>
     <DebugPanel traceId={traceId} onClose={() => { closeDebug(); debug.current?.focus() }} />
   </Suspense>
   const bar = <header className={styles.bar}>
@@ -196,7 +196,7 @@ export function Workspace({ theme, setTheme }: { theme: Theme; setTheme(value: T
               if (result.isSuccess) void client.invalidateQueries({ queryKey: ['conversations'] })
             }}>重新连接</button></div>}
           <div className={styles.body}>
-            <Suspense fallback={<div className={styles.loading}>加载中…</div>}>
+            <Suspense fallback={<LoadingState variant="page" label="加载页面" />}>
               <Routes>
                 <Route path="/" element={<Chat />} />
                 <Route path="/chat/:id/:tab?" element={<Chat />} />

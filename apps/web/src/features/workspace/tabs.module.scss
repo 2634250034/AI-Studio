@@ -9,6 +9,7 @@
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+  &::-webkit-scrollbar { display: none }
   a {
     flex-shrink: 0;
     display: inline-flex;

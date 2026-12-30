@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowUpRight, Check, Folder, MessageCircle, Plus, Search, X } from 'lucide-react'
 import { Glass } from 'open-glass-ui'
+import { LoadingState } from './LoadingState'
 import { executionLabels, executionMode, type ReviewMode } from '@studio/shared'
 import { GlassSelect } from './GlassSelect'
 import type { Project, ProjectProgress } from '@studio/shared'
@@ -54,7 +55,7 @@ export function ProjectsPage() {
     choose(project.id)
   }
   if (isError) return <button className={s.empty} onClick={() => refetch()}>项目读取失败，点击重试</button>
-  if (!data) return <p className={s.empty} role="status">正在读取项目…</p>
+  if (!data) return <LoadingState variant="page" label="正在读取项目" />
   const visible = data.filter(project => matchesProject(query, project.name, project.path))
   return <div className={s.scroller}><div className={s.page}>
     <header className={s.tools}>

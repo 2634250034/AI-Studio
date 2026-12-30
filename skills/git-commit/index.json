@@ -1,0 +1,7 @@
+{
+  "name": "git-commit",
+  "task": "chat",
+  "when": "按 feat(涉及模块)：message 规范检查变更、排除敏感文件并生成或执行 Git 提交。",
+  "triggers": ["提交代码", "git commit", "生成 commit", "写提交信息", "提交规范"],
+  "boundTools": []
+}

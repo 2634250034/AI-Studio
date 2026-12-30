@@ -44,19 +44,20 @@ export async function openai(config: RuntimeConfig, input: Input, transport: typ
   let usage
   let reasoningSummary = ''
   for await (const chunk of stream) {
-    input.onActivity?.('chunk')
-    if (chunk.usage) usage = chunk.usage
+    if (chunk.usage) { usage = chunk.usage; input.onActivity?.('chunk') }
     const choice = chunk.choices[0]
     if (!choice) continue
     const { delta, finish_reason } = choice
-    if (finish_reason) stop = finish_reason
+    if (finish_reason) { stop = finish_reason; input.onActivity?.('chunk') }
     // Only a relay's explicit public summary is displayable. Never capture reasoning_content.
     if ('reasoning_summary' in delta && typeof delta.reasoning_summary === 'string') {
+      if (delta.reasoning_summary) input.onActivity?.('thought')
       reasoningSummary += delta.reasoning_summary
     }
     if (delta.content) input.onDelta(delta.content)
     if (delta.refusal) input.onDelta(delta.refusal)
     for (const part of delta.tool_calls ?? []) {
+      input.onActivity?.('chunk')
       const call = pending.get(part.index) ?? { callId: '', name: '', raw: '' }
       if (part.id) call.callId = part.id
       if (part.function?.name) {

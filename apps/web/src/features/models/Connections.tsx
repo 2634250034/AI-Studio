@@ -1,4 +1,5 @@
 import { GlassSelect } from '../../components/GlassSelect'
+import { LoadingState } from '../../components/LoadingState'
 import { useContext, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -125,7 +126,7 @@ export function ConnectionsPage() {
     })
   }
   if (isError) return <button className={s.empty} onClick={() => refetch()}>加载失败，点击重试</button>
-  if (!data) return <p className={s.empty}>加载中…</p>
+  if (!data) return <LoadingState variant="page" label="加载授权账号" />
   return <div className={s.scroll}><div className={s.page}>
     <CenterTabs section="connections" />
     <div className={s.toolbar}><div><h2>个人账号</h2><p>授权仅供当前用户使用。共享模型的权限保持不变。</p></div>
