@@ -78,6 +78,7 @@ export async function anthropic(config: RuntimeConfig, input: Input, transport: 
       const block = event.content_block
       if (block.type === 'text') input.onDelta(block.text)
       if (block.type === 'tool_use') {
+        input.onToolDraft?.(block.name)
         pending.set(event.index, { name: block.name, callId: block.id, raw: '', initial: JSON.stringify(block.input) })
       }
     }

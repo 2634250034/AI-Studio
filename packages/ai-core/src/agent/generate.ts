@@ -7,6 +7,7 @@ import { createRedactor } from '../guardrails/redactor'
 import { createCalibration, estimateTokens } from '../context/tokens'
 import { createAssembler, parseSnapshot } from '../context/assembler'
 import { failure, interruptible } from './control'
+import { TruncatedProviderError } from '../providers/common'
 import type { SkillRegistry } from '../skills'
 
 export interface ModelDependencies {
@@ -19,6 +20,7 @@ export interface ModelDependencies {
 
 const MAX_COMPRESSIONS_PER_TURN = 5
 const MAX_SILENT_RECOVERIES = 2
+const MAX_TOOL_TRUNCATION_RECOVERIES = 3
 const RECONNECT_DELAYS_MS = [1000, 2500, 5000] as const
 
 export async function generate(
@@ -80,6 +82,7 @@ export async function generate(
     const effort = chat && selected ? selected.effort : 'default'
     let outputBudget = compressing ? compression.maxOutputTokens : limits.maxOutputTokens
     let recoveryCount = 0
+    let toolRecoveryCount = 0
     let reconnectCount = 0
     let forceCompressNext = false
     let accumulated = ''
@@ -173,29 +176,55 @@ export async function generate(
           continue
         }
 
-        // Silent recovery 2: output truncated -> either raise budget (zero output) or auto-continue (partial output)
-        if (!signal.aborted && chat && !compressing && error instanceof StudioError && error.code === 'PROVIDER_TRUNCATED'
-            && recoveryCount < MAX_SILENT_RECOVERIES) {
-          recoveryCount++
-          if (!partial) {
-            const raised = Math.min(
+        // Silent recovery 2: output truncated -> handle tool-call truncation, zero-output thinking truncation, or text continuation
+        if (!signal.aborted && chat && !compressing && error instanceof StudioError && error.code === 'PROVIDER_TRUNCATED') {
+          const truncatedTools = error instanceof TruncatedProviderError ? error.tools : []
+          if (truncatedTools.length > 0 && toolRecoveryCount < MAX_TOOL_TRUNCATION_RECOVERIES) {
+            toolRecoveryCount++
+            outputBudget = Math.min(
               Math.max(outputBudget * 2, 16384),
               Math.max(256, Math.floor(limits.windowTokens * 0.5))
             )
-            outputBudget = raised
+            if (partial) {
+              accumulated += partial
+              activeIncoming = [
+                ...activeIncoming,
+                { id: randomUUID(), role: 'assistant', text: partial, calls: [] }
+              ]
+            }
+            const names = truncatedTools.join('、')
             activeIncoming = [
               ...activeIncoming,
-              { id: randomUUID(), role: 'user', text: '刚才思考耗时过多达到输出上限，请直接精简思考并分步给出下一步工具调用或核心内容。' }
+              {
+                id: randomUUID(),
+                role: 'user',
+                text: `刚才调用工具（${names}）的参数超过单次输出上限被截断，未执行。请不要一次性写入全部内容：将大文件拆分为多个更小的模块，或先用 create_file 创建精简骨架，再分多次使用 apply_patch 增量补全。每次只推进 1～2 个小步骤。`
+              }
             ]
             continue
           }
-          accumulated += partial
-          activeIncoming = [
-            ...activeIncoming,
-            { id: randomUUID(), role: 'assistant', text: partial, calls: [] },
-            { id: randomUUID(), role: 'user', text: '刚才输出达到长度上限被截断，请紧接着上一句继续输出，不要重复已有内容。' }
-          ]
-          continue
+          if (truncatedTools.length === 0 && recoveryCount < MAX_SILENT_RECOVERIES) {
+            recoveryCount++
+            if (!partial) {
+              const raised = Math.min(
+                Math.max(outputBudget * 2, 16384),
+                Math.max(256, Math.floor(limits.windowTokens * 0.5))
+              )
+              outputBudget = raised
+              activeIncoming = [
+                ...activeIncoming,
+                { id: randomUUID(), role: 'user', text: '刚才思考耗时过多达到输出上限，请直接精简思考并分步给出下一步工具调用或核心内容。' }
+              ]
+              continue
+            }
+            accumulated += partial
+            activeIncoming = [
+              ...activeIncoming,
+              { id: randomUUID(), role: 'assistant', text: partial, calls: [] },
+              { id: randomUUID(), role: 'user', text: '刚才输出达到长度上限被截断，请紧接着上一句继续输出，不要重复已有内容。' }
+            ]
+            continue
+          }
         }
 
         if (chat && !request.stage && (accumulated || retained) && request.conversationId) {

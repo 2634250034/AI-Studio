@@ -4,6 +4,13 @@ import { StudioError, type Json, type Layers, type Provider, type Usage } from '
 
 export type Input = Parameters<Provider>[0] & {
   onActivity?: (kind: 'thought' | 'chunk') => void
+  onToolDraft?: (name: string) => void
+}
+
+export class TruncatedProviderError extends StudioError {
+  constructor(readonly tools: string[]) {
+    super('PROVIDER_TRUNCATED')
+  }
 }
 
 const tokens = z.int().nonnegative()

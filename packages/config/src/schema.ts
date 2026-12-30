@@ -159,7 +159,7 @@ const schema = z.strictObject({
   }).default({ compressionThresholdRatio: 0.8, windowTokens: 16384, outputReserveTokens: 2048 }),
   agent: z.strictObject({
     maxSteps: positive.max(500), timeoutMs: positive.max(7200000)
-  }).default({ maxSteps: 8, timeoutMs: 90000 }),
+  }).default({ maxSteps: 30, timeoutMs: 300000 }),
   trace: z.strictObject({
     enabled: z.boolean(), logLevel: z.enum(['silent', 'error', 'warn', 'info', 'debug'])
   }).default({ enabled: true, logLevel: 'info' }),

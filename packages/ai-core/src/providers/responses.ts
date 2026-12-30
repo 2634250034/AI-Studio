@@ -24,6 +24,7 @@ export function responseBody(input: Input): ResponseCreateParamsStreaming {
   const tools = input.layers[1].tools
   return {
     model: input.model, instructions: system, input: items, store: false, stream: true,
+    ...(input.maxOutputTokens ? { max_output_tokens: input.maxOutputTokens } : {}),
     ...(input.effort && input.effort !== 'default' ? { reasoning: { effort: input.effort } } : {}),
     ...(tools.length ? { tools: [{
       type: 'namespace', name: 'studio', description: 'Tools permitted for this session',
@@ -49,9 +50,17 @@ export async function responses(config: RuntimeConfig, input: Input, transport: 
       input.onDelta(event.delta)
       streamed = true
     }
+    if (event.type === 'response.output_item.added' && event.item.type === 'function_call' && event.item.name) {
+      input.onToolDraft?.(event.item.name)
+    }
     if (event.type === 'response.reasoning_summary_text.delta') reasoningSummary += event.delta
     if (event.type === 'response.failed' || event.type === 'error') throw new StudioError('PROVIDER_ERROR')
-    if (event.type === 'response.incomplete') throw new StudioError('PROVIDER_TRUNCATED')
+    if (event.type === 'response.incomplete') {
+      for (const item of event.response.output) {
+        if (item.type === 'function_call' && item.name) input.onToolDraft?.(item.name)
+      }
+      throw new StudioError('PROVIDER_TRUNCATED')
+    }
     if (event.type !== 'response.completed') continue
     const calls: ToolCall[] = []
     for (const item of event.response.output) {

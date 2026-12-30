@@ -59,7 +59,10 @@ export async function openai(config: RuntimeConfig, input: Input, transport: typ
     for (const part of delta.tool_calls ?? []) {
       const call = pending.get(part.index) ?? { callId: '', name: '', raw: '' }
       if (part.id) call.callId = part.id
-      if (part.function?.name) call.name = part.function.name
+      if (part.function?.name) {
+        call.name = part.function.name
+        input.onToolDraft?.(part.function.name)
+      }
       call.raw += part.function?.arguments ?? ''
       pending.set(part.index, call)
     }

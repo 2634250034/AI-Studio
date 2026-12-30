@@ -83,10 +83,10 @@ it('silently force-compresses history on CONTEXT_OVERFLOW and retries with compa
     if (isCompress) {
       compressCalls++
       const snap = JSON.stringify({
-        confirmed_rules: ['keep clean'],
-        key_facts: ['fact 1'],
-        current_progress: ['started'],
-        open_tasks: ['finish']
+        rules: ['keep clean'],
+        facts: ['fact 1'],
+        progress: ['started'],
+        todos: ['finish']
       })
       input.onDelta(snap)
       return { text: snap, calls: [], generation: { rawOutput: snap, reasoningSummary: null, ttftMs: 1, usage: okUsage } }
@@ -110,6 +110,12 @@ it('silently force-compresses history on CONTEXT_OVERFLOW and retries with compa
     }, () => {})
     expect(compressCalls).toBe(1)
     expect(mainCalls).toBe(2)
+    expect(store.getSnapshot(conversationId, 1)?.slots).toEqual({
+      rules: ['keep clean'],
+      facts: ['fact 1'],
+      progress: ['started'],
+      todos: ['finish']
+    })
     expect(res.text).toBe('after compress')
   } finally {
     store.close()

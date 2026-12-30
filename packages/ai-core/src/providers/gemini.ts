@@ -77,10 +77,13 @@ export async function gemini(config: RuntimeConfig, input: Input, transport: typ
         continue
       }
       if (part.text) input.onDelta(part.text)
-      if (part.functionCall?.name) calls.push({
-        callId: randomUUID(), name: part.functionCall.name, arguments: z.json().parse(part.functionCall.args ?? {}),
-        ...(part.thoughtSignature && { thoughtSignature: part.thoughtSignature })
-      })
+      if (part.functionCall?.name) {
+        input.onToolDraft?.(part.functionCall.name)
+        calls.push({
+          callId: randomUUID(), name: part.functionCall.name, arguments: z.json().parse(part.functionCall.args ?? {}),
+          ...(part.thoughtSignature && { thoughtSignature: part.thoughtSignature })
+        })
+      }
     }
   }
   if (!stop) throw new StudioError('PROVIDER_STREAM_INCOMPLETE')

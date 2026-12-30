@@ -48,8 +48,8 @@
     "outputReserveTokens": 2048
   },
   "agent": {
-    "maxSteps": 8,
-    "timeoutMs": 90000
+    "maxSteps": 30,
+    "timeoutMs": 300000
   },
   "trace": {
     "enabled": true,

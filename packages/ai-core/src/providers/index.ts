@@ -4,7 +4,7 @@ import { anthropic } from './anthropic'
 import { gemini } from './gemini'
 import { openai } from './openai'
 import { responses } from './responses'
-import { generationSchema, measure } from './common'
+import { generationSchema, measure, TruncatedProviderError } from './common'
 
 const FIRST_EVENT_TIMEOUT_MS = 90_000
 const IDLE_CHUNK_TIMEOUT_MS = 45_000
@@ -31,6 +31,7 @@ export function createProvider(
     let text = ''
     let failure: StudioError | undefined
     let stalled = false
+    const toolDrafts = new Set<string>()
     const watchdogController = new AbortController()
     let watchdogTimer: ReturnType<typeof setTimeout> | undefined
     const armWatchdog = (ms: number) => {
@@ -86,6 +87,9 @@ export function createProvider(
     function onActivity() {
       armWatchdog(idleChunkMs)
     }
+    function onToolDraft(name: string) {
+      if (name) toolDrafts.add(name)
+    }
     function emit(delta: string) {
       signal.throwIfAborted()
       if (typeof delta !== 'string') throw new StudioError('PROVIDER_INVALID_RESPONSE')
@@ -98,7 +102,7 @@ export function createProvider(
 
     try {
       signal.throwIfAborted()
-      const result = await generate(config, { ...input, signal: combinedSignal, onDelta: emit, onActivity }, transport)
+      const result = await generate(config, { ...input, signal: combinedSignal, onDelta: emit, onActivity, onToolDraft }, transport)
       clearWatchdog()
       signal.throwIfAborted()
       if (!generationSchema.safeParse(result).success) throw new StudioError('PROVIDER_INVALID_RESPONSE')
@@ -115,7 +119,12 @@ export function createProvider(
       if (signal.aborted) throw new StudioError('PROVIDER_ABORTED')
       if (stalled) throw new StudioError('PROVIDER_NETWORK_ERROR', true)
       if (failure) throw failure
-      if (error instanceof StudioError) throw error
+      if (error instanceof StudioError) {
+        if (error.code === 'PROVIDER_TRUNCATED' && toolDrafts.size && !(error instanceof TruncatedProviderError)) {
+          throw new TruncatedProviderError([...toolDrafts])
+        }
+        throw error
+      }
       throw new StudioError('PROVIDER_ERROR')
     }
   }
