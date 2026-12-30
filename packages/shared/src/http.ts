@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MAX_ATTACHMENTS_PER_MESSAGE } from './attachments'
 import type { Binding } from './index'
 
 export const ConversationInput = z.strictObject({
@@ -15,7 +16,10 @@ export const ChatInput = z.strictObject({
   review: z.enum(['auto', 'manual', 'readonly']).optional(),
   conversationId: z.uuid(),
   skill: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional(),
-  text: z.string().trim().min(1).max(100_000)
+  text: z.string().trim().max(100_000).default(''),
+  attachmentIds: z.array(z.uuid()).max(MAX_ATTACHMENTS_PER_MESSAGE).optional()
+}).refine(({ text, attachmentIds }) => text.length > 0 || (attachmentIds?.length ?? 0) > 0, {
+  message: '消息或附件至少提供一项'
 })
 export const IdParam = z.object({ id: z.uuid() })
 export const HistoryPage = z.strictObject({

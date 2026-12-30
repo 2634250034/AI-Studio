@@ -4,7 +4,7 @@ import { anthropic } from './anthropic'
 import { gemini } from './gemini'
 import { openai } from './openai'
 import { responses } from './responses'
-import { generationSchema, measure, TruncatedProviderError } from './common'
+import { generationSchema, measure, redactTraceBody, resolveAttachments, TruncatedProviderError } from './common'
 
 const FIRST_EVENT_TIMEOUT_MS = 90_000
 const IDLE_CHUNK_TIMEOUT_MS = 45_000
@@ -50,7 +50,7 @@ export function createProvider(
     const transport: typeof fetch = async (url, init) => {
       const request = new Request(url, { ...init, redirect: 'error' })
       try {
-        await onRequest(await request.clone().text())
+        await onRequest(redactTraceBody(await request.clone().text()))
       } catch {
         failure = new StudioError('REQUEST_CAPTURE_FAILED')
         throw failure
@@ -102,7 +102,8 @@ export function createProvider(
 
     try {
       signal.throwIfAborted()
-      const result = await generate(config, { ...input, signal: combinedSignal, onDelta: emit, onActivity, onToolDraft }, transport)
+      const resolvedAttachments = await resolveAttachments(input.layers, input.resolveAttachment)
+      const result = await generate(config, { ...input, signal: combinedSignal, onDelta: emit, onActivity, onToolDraft, resolvedAttachments }, transport)
       clearWatchdog()
       signal.throwIfAborted()
       if (!generationSchema.safeParse(result).success) throw new StudioError('PROVIDER_INVALID_RESPONSE')

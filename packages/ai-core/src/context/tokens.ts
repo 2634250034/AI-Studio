@@ -6,7 +6,10 @@ import { context } from '../providers/common'
 function messageTokens(message: Message) {
   const content = message.role === 'tool' ? JSON.stringify(message.result) : message.text
   const calls = message.role === 'assistant' && message.calls.length ? JSON.stringify(message.calls) : ''
-  return 4 + textTokens(content) + textTokens(calls)
+  const attachments = message.role === 'user' && message.attachments?.length
+    ? message.attachments.reduce((sum, item) => sum + (item.kind === 'image' ? 1000 : Math.min(Math.ceil(item.size / 3), 4000)), 0)
+    : 0
+  return 4 + textTokens(content) + textTokens(calls) + attachments
 }
 
 export function estimateTokens(layers: Layers) {

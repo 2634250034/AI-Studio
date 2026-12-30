@@ -1,8 +1,8 @@
 import OpenAI from 'openai'
 import type { ResponseInput, ResponseCreateParamsStreaming } from 'openai/resources/responses/responses'
 import type { RuntimeConfig } from '@studio/config'
-import { StudioError, type ToolCall } from '@studio/shared'
-import { context, parseArguments, toolSchema, type Generation, type Input } from './common'
+import { StudioError, type ResolvedAttachment, type ToolCall } from '@studio/shared'
+import { context, parseArguments, toolSchema, userTextWithFiles, type Generation, type Input } from './common'
 
 // HTTP plan usage requires a self-contained input on each turn. No hosted tools or server-side history.
 export function responseBody(input: Input): ResponseCreateParamsStreaming {
@@ -11,14 +11,31 @@ export function responseBody(input: Input): ResponseCreateParamsStreaming {
   for (const message of messages) {
     if (message.role === 'tool') {
       items.push({ type: 'function_call_output', call_id: message.callId, output: JSON.stringify(message.result) })
-    } else {
-      if (message.text) items.push({ role: message.role, content: message.text })
-      if (message.role === 'assistant') {
-        for (const call of message.calls) items.push({
-          type: 'function_call', namespace: 'studio', name: call.name,
-          call_id: call.callId, arguments: JSON.stringify(call.arguments)
+    } else if (message.role === 'user') {
+      const resolved = input.resolvedAttachments?.get(message.id)
+      const text = userTextWithFiles(message, resolved)
+      const images = resolved?.filter((item): item is Extract<ResolvedAttachment, { kind: 'image' }> => item.kind === 'image') ?? []
+      if (!images.length) {
+        if (text) items.push({ role: 'user', content: text })
+      } else {
+        items.push({
+          role: 'user',
+          content: [
+            { type: 'input_text', text },
+            ...images.map(image => ({
+              type: 'input_image' as const,
+              detail: 'auto' as const,
+              image_url: `data:${image.mime};base64,${image.data}`
+            }))
+          ]
         })
       }
+    } else {
+      if (message.text) items.push({ role: message.role, content: message.text })
+      for (const call of message.calls) items.push({
+        type: 'function_call', namespace: 'studio', name: call.name,
+        call_id: call.callId, arguments: JSON.stringify(call.arguments)
+      })
     }
   }
   const tools = input.layers[1].tools

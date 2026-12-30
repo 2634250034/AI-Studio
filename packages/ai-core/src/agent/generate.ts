@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { contextBudget, type RuntimeConfig } from '@studio/config'
-import { defaultModelLimits, modelBrand, StudioError, type AssemblyInput, type Effort, type Layers, type Provider,
+import { defaultModelLimits, modelBrand, StudioError, type AssemblyInput, type AttachmentResolver, type Effort, type Layers, type Provider,
   type RunInput, type Snapshot, type SpanData, type SpanHandle, type Store } from '@studio/shared'
 import { createRedactor } from '../guardrails/redactor'
 import { createCalibration, estimateTokens } from '../context/tokens'
@@ -16,6 +16,7 @@ export interface ModelDependencies {
   provider: Provider
   skills?: SkillRegistry
   calibration?: ReturnType<typeof createCalibration>
+  resolveAttachment?: AttachmentResolver
 }
 
 const MAX_COMPRESSIONS_PER_TURN = 5
@@ -24,7 +25,7 @@ const MAX_TOOL_TRUNCATION_RECOVERIES = 3
 const RECONNECT_DELAYS_MS = [1000, 2500, 5000] as const
 
 export async function generate(
-  { config, store, provider, skills, calibration }: ModelDependencies, input: AssemblyInput, emit: RunInput['emit'],
+  { config, store, provider, skills, calibration, resolveAttachment }: ModelDependencies, input: AssemblyInput, emit: RunInput['emit'],
   selection?: { model: string; effort: Effort }
 ) {
   const { tracer } = store
@@ -122,7 +123,7 @@ export async function generate(
           await span.finish({ status: 'succeeded' }, activation)
         }
         const result = await interruptible(signal, () => provider({
-          model, layers, signal, effort, maxOutputTokens: outputBudget,
+          model, layers, signal, effort, maxOutputTokens: outputBudget, resolveAttachment,
           async onRequest(body) {
             signal.throwIfAborted()
             requestJson = body

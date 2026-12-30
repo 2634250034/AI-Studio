@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import type { GenerationTaskRecord, GenerationTaskSummary, Role } from '@studio/shared'
+import { DEFAULT_ATTACHMENT_PROMPT, type Attachment, type GenerationTaskRecord, type GenerationTaskSummary, type Role } from '@studio/shared'
 import { api, ApiError } from '../../api'
+import { uploadAttachment, validateClientFile, type PendingAttachment } from './attachments'
 import { useWorkspace } from '../../workspace'
 import { workspaceUrl } from '../workspace/routes'
 import { useSettings, writeSavedModel } from './useSettings'
@@ -35,6 +36,9 @@ const messages: Record<string, string> = {
   BOT_REJECTED: '返工后仍未通过验收，请在本轮详情查看原因。',
   MAX_STEPS: '达到本轮最大执行步数。',
   CONVERSATION_BUSY: '上一轮尚未结束，请稍后再试。',
+  INVALID_ATTACHMENT: '附件无效或不支持，请重新上传。',
+  UPLOAD_LIMIT: '附件超出大小或数量限制。',
+  FILE_SENSITIVE: '为保护安全，禁止上传敏感配置或含密钥的文件。',
   PROVIDER_HTTP_ERROR: '模型请求失败，请检查服务端模型配置。',
   PROVIDER_NETWORK_ERROR: '暂时无法连接模型服务。',
   PROVIDER_TRUNCATED: '回答达到输出上限，内容可能不完整。'
@@ -60,6 +64,9 @@ export function useChat() {
   const setTrace = useWorkspace(s => s.setTrace)
   const setTitle = useWorkspace(s => s.setTitle)
   const [draft, setDraft] = useState('')
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([])
+  const attachmentsRef = useRef<PendingAttachment[]>([])
+  attachmentsRef.current = attachments
   const [newRole, setNewRole] = useState<Role>('frontend')
   const [binding, setBinding] = useState(false)
   const [live, setLive] = useState<LiveTurn | null>(null)
@@ -117,6 +124,10 @@ export function useChat() {
       navigate(location.pathname + location.search, { replace: true, state: null })
     } else if (id || state?.reset) {
       setDraft('')
+      setAttachments(old => {
+        for (const item of old) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+        return []
+      })
       setSkill(null)
       if (state?.reset) {
         setNewRole('frontend')
@@ -213,12 +224,58 @@ export function useChat() {
     } finally { setBinding(false) }
   }
 
+  function addFiles(input: FileList | File[]) {
+    const files = Array.from(input)
+    if (!files.length) return
+    setNotice('')
+    let count = attachmentsRef.current.filter(item => item.status !== 'error').length
+    let bytes = attachmentsRef.current.filter(item => item.status !== 'error').reduce((sum, item) => sum + item.size, 0)
+    for (const file of files) {
+      const error = validateClientFile(file, count, bytes)
+      const localId = crypto.randomUUID()
+      const isImage = file.type.startsWith('image/') && file.type !== 'image/svg+xml'
+      const previewUrl = isImage ? URL.createObjectURL(file) : undefined
+      if (error) {
+        setAttachments(old => [...old, { localId, name: file.name || 'attachment', kind: isImage ? 'image' : 'file', size: file.size, previewUrl, status: 'error', error }])
+        continue
+      }
+      count++
+      bytes += file.size
+      setAttachments(old => [...old, { localId, name: file.name || 'attachment', kind: isImage ? 'image' : 'file', size: file.size, previewUrl, status: 'uploading' }])
+      void uploadAttachment(file).then(saved => {
+        setAttachments(old => old.map(item => item.localId === localId
+          ? { ...item, name: saved.name, kind: saved.kind, size: saved.size, status: 'ready', data: saved }
+          : item))
+      }).catch(err => {
+        const message = err instanceof Error ? err.message : '上传失败，请重试'
+        setAttachments(old => old.map(item => item.localId === localId
+          ? { ...item, status: 'error', error: message }
+          : item))
+      })
+    }
+  }
+
+  function removeAttachment(localId: string) {
+    setAttachments(old => {
+      const target = old.find(item => item.localId === localId)
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl)
+      return old.filter(item => item.localId !== localId)
+    })
+  }
+
   async function send(action?: 'regenerate' | 'continue') {
     const last = turns.at(-1)
     const followUp = action && last?.traceId ? { action, traceId: last.traceId } : undefined
     if (action && !followUp) return
+    const uploading = !action && attachments.some(item => item.status === 'uploading')
+    if (uploading) return
+    const readyItems = !action ? attachments.filter((item): item is PendingAttachment & { data: Attachment } => item.status === 'ready' && !!item.data) : []
+    const readyAttachments = readyItems.map(item => item.data)
+    const attachmentIds = readyAttachments.map(item => item.id)
+    const rawText = draft.trim()
     const text = action === 'regenerate' ? last!.question
-      : action === 'continue' ? '请基于已完成的操作继续推进未完成的任务，不要重复已完成的工作。' : draft.trim()
+      : action === 'continue' ? '请基于已完成的操作继续推进未完成的任务，不要重复已完成的工作。'
+      : rawText || (attachmentIds.length ? DEFAULT_ATTACHMENT_PROMPT : '')
     if (!settings.ready || !settings.model || !text || job.current || turns.at(-1)?.status === 'running' || (id && !history.data)) return
     const active: Job = { id, controller: new AbortController() }
     const { signal } = active.controller
@@ -234,10 +291,17 @@ export function useChat() {
         }
       })
     }, matchMedia('(prefers-reduced-motion: reduce)').matches)
-    setLive({ id, botId: settings.botId, question: text, answer: '', status: 'running',
-      execution: { steps: [], startedAt: Date.now() } })
+    setLive({
+      id, botId: settings.botId, question: text, answer: '', status: 'running',
+      ...(readyAttachments.length && { attachments: readyAttachments }),
+      execution: { steps: [], startedAt: Date.now() }
+    })
     setNotice('')
-    if (!action) setDraft('')
+    const previousPending = !action ? attachments : []
+    if (!action) {
+      setDraft('')
+      setAttachments([])
+    }
     let started = false
     let received = false
     let failure = ''
@@ -261,8 +325,9 @@ export function useChat() {
       const response = await fetch('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({
-          conversationId, text, followUp, skill: settings.skill ?? undefined, model: settings.model.name,
-          effort: settings.effort, review: settings.review
+          conversationId, text: action ? text : rawText, followUp, skill: settings.skill ?? undefined, model: settings.model.name,
+          effort: settings.effort, review: settings.review,
+          ...(attachmentIds.length && { attachmentIds })
         }), signal
       })
       active.taskId = response.headers.get('X-Task-Id') ?? undefined
@@ -339,13 +404,20 @@ export function useChat() {
         job.current = null
         setLive(null)
         setNotice(failure)
-        if (!action && !started && failure) setDraft(previous => previous || text)
+        if (!action && !started && failure) {
+          setDraft(previous => previous || rawText)
+          if (previousPending.length) setAttachments(previousPending)
+        } else if (previousPending.length) {
+          for (const item of previousPending) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+        }
       }
     }
   }
 
   return {
-    id, turns, live: current, draft, setDraft, role, settings, changeBot, changeScope, bindLegacy, binding,
+    id, turns, live: current, draft, setDraft, attachments, addFiles, removeAttachment,
+    uploading: attachments.some(item => item.status === 'uploading'),
+    role, settings, changeBot, changeScope, bindLegacy, binding,
     send, notice, stop: () => {
       const activeTaskId = job.current?.taskId ?? history.data?.tasks.find(item => item.status === 'running' || item.status === 'queued')?.taskId
       if (activeTaskId) {

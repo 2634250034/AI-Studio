@@ -2,10 +2,10 @@ import Anthropic from '@anthropic-ai/sdk'
 import { Stream } from '@anthropic-ai/sdk/core/streaming'
 import type { ContentBlockParam, MessageParam, RawMessageStreamEvent, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages'
 import type { RuntimeConfig } from '@studio/config'
-import { StudioError, type Message } from '@studio/shared'
-import { context, parseArguments, toolSchema, type Generation, type Input } from './common'
+import { StudioError, type Message, type ResolvedAttachment } from '@studio/shared'
+import { context, parseArguments, toolSchema, userTextWithFiles, type Generation, type Input } from './common'
 
-function serialize(messages: Message[]): MessageParam[] {
+function serialize(messages: Message[], resolvedAttachments?: Map<string, ResolvedAttachment[]>): MessageParam[] {
   const result: MessageParam[] = []
   let group: ToolResultBlockParam[] | undefined
   for (const message of messages) {
@@ -22,7 +22,23 @@ function serialize(messages: Message[]): MessageParam[] {
     }
     group = undefined
     if (message.role === 'user') {
-      result.push({ role: 'user', content: message.text })
+      const resolved = resolvedAttachments?.get(message.id)
+      const text = userTextWithFiles(message, resolved)
+      const images = resolved?.filter((item): item is Extract<ResolvedAttachment, { kind: 'image' }> => item.kind === 'image') ?? []
+      if (!images.length) {
+        result.push({ role: 'user', content: text })
+      } else {
+        result.push({
+          role: 'user',
+          content: [
+            ...images.map(image => ({
+              type: 'image' as const,
+              source: { type: 'base64' as const, media_type: image.mime, data: image.data }
+            })),
+            { type: 'text', text }
+          ]
+        })
+      }
       continue
     }
     const content: ContentBlockParam[] = []
@@ -52,7 +68,7 @@ export async function anthropic(config: RuntimeConfig, input: Input, transport: 
   const response = await client.messages.create({
     ...(input.effort && input.effort !== 'default' ? { output_config: { effort: input.effort } } : {}),
     model: input.model, stream: true, max_tokens: input.maxOutputTokens ?? config.context.outputReserveTokens,
-    system, messages: serialize(messages), tools: tools.length ? tools : undefined
+    system, messages: serialize(messages, input.resolvedAttachments), tools: tools.length ? tools : undefined
   }, { signal: AbortSignal.any([input.signal, controller.signal]) }).asResponse()
   // SDK 0.71 defaults to console for malformed SSE unless the client is passed here.
   const stream = Stream.fromSSEResponse<RawMessageStreamEvent>(response, controller, client)

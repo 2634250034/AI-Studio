@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom'
 import { Glass } from 'open-glass-ui'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ArrowUp, Bot, Brain, Folder, ShieldCheck, Sparkles, Square, Workflow } from 'lucide-react'
+import { ArrowUp, Bot, Brain, FileText, Folder, LoaderCircle, Plus, ShieldCheck, Sparkles, Square, Workflow, X } from 'lucide-react'
 import { ModelIcon } from '../../components/ModelIcon'
+import { ACCEPT_FILES, formatBytes } from './attachments'
 import { ContextMeter } from './ContextMeter'
 import { Picker } from './Picker'
 import { effortNames } from './execution'
@@ -22,10 +23,15 @@ interface Props {
 export function Composer({ chat, home, field }: Props) {
   const composing = useRef(false)
   const initialTop = useRef<number | null>(null)
-  const { draft, live, id, turns, settings } = chat
+  const fileInput = useRef<HTMLInputElement>(null)
+  const dragDepth = useRef(0)
+  const [dragging, setDragging] = useState(false)
+  const { draft, live, id, turns, settings, attachments, uploading } = chat
   const { model, mode, project } = settings
   const locked = !!live || turns.at(-1)?.status === 'running' || chat.binding
-  const disabled = !draft.trim() || !settings.ready || locked
+  const readyCount = attachments.filter(item => item.status === 'ready').length
+  const hasPayload = !!draft.trim() || readyCount > 0
+  const disabled = !hasPayload || uploading || !settings.ready || locked
   const [chosen, choose] = useState<string>('')
   const legacy = mode === 'legacy'
   const target = legacy && settings.projects.find(p => p.id === chosen)
@@ -59,16 +65,98 @@ export function Composer({ chat, home, field }: Props) {
   return (
     <>
     <SkillBar chat={chat} />
-    <Glass className={styles.composer} material="regular">
+    <Glass
+      className={dragging ? `${styles.composer} ${styles.dragging}` : styles.composer}
+      material="regular"
+      onDragEnter={event => {
+        if (locked || !event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        dragDepth.current++
+        setDragging(true)
+      }}
+      onDragOver={event => {
+        if (locked || !event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+      }}
+      onDragLeave={event => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        dragDepth.current = Math.max(0, dragDepth.current - 1)
+        if (dragDepth.current === 0) setDragging(false)
+      }}
+      onDrop={event => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        dragDepth.current = 0
+        setDragging(false)
+        if (!locked && event.dataTransfer.files?.length) chat.addFiles(event.dataTransfer.files)
+      }}
+    >
+      {dragging && <div className={styles.dropOverlay} aria-hidden="true">松开以上传文件或图片</div>}
       <form onSubmit={event => {
         event.preventDefault()
         if (live || disabled || composing.current) return
         if (home) initialTop.current = event.currentTarget.parentElement?.getBoundingClientRect().top ?? null
         void chat.send()
       }}>
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          accept={ACCEPT_FILES}
+          className={styles.fileInput}
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={event => {
+            if (event.target.files?.length) chat.addFiles(event.target.files)
+            event.target.value = ''
+          }}
+        />
+        {attachments.length > 0 && (
+          <div className={styles.attachmentsBar} role="list" aria-label="待发送附件">
+            {attachments.map(item => (
+              <div
+                key={item.localId}
+                role="listitem"
+                className={item.status === 'error' ? `${styles.attachmentChip} ${styles.attachmentError}` : styles.attachmentChip}
+                title={item.error ?? item.name}
+              >
+                {item.kind === 'image' && (item.previewUrl || item.data?.url) ? (
+                  <img src={item.previewUrl ?? item.data?.url} alt={item.name} className={styles.attachmentThumb} />
+                ) : (
+                  <span className={styles.attachmentIcon}><FileText size={16} /></span>
+                )}
+                <div className={styles.attachmentMeta}>
+                  <span className={styles.attachmentName}>{item.name}</span>
+                  <span className={styles.attachmentSub}>
+                    {item.status === 'uploading' && <><LoaderCircle size={11} className={styles.spin} />上传中…</>}
+                    {item.status === 'ready' && formatBytes(item.size)}
+                    {item.status === 'error' && (item.error ?? '上传失败')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={styles.attachmentRemove}
+                  aria-label={'移除附件 ' + item.name}
+                  onClick={() => chat.removeAttachment(item.localId)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <textarea ref={field} value={draft} maxLength={100000} rows={1} aria-label="消息"
           placeholder={placeholder}
           onChange={e => chat.setDraft(e.target.value)}
+          onPaste={e => {
+            if (locked) return
+            const files = Array.from(e.clipboardData.files ?? [])
+            if (files.length) {
+              e.preventDefault()
+              chat.addFiles(files)
+            }
+          }}
           onCompositionStart={() => { composing.current = true }}
           onCompositionEnd={() => { composing.current = false }}
           onKeyDown={e => {
@@ -78,6 +166,16 @@ export function Composer({ chat, home, field }: Props) {
           }}
         />
         <div className={styles.controls}>
+          <button
+            type="button"
+            className={styles.attachBtn}
+            disabled={locked}
+            aria-label="上传文件或图片"
+            title="上传文件或图片（也支持拖拽或粘贴截图）"
+            onClick={() => fileInput.current?.click()}
+          >
+            <Plus size={18} strokeWidth={2.2} />
+          </button>
           <Picker name="Bot" value={settings.botId ?? ''} className={styles.bot}
             icon={settings.bot ? <img src={animalImage(settings.bot.avatar)} alt="" width="23" height="23" /> : <Bot size={17} />}
             fallback={settings.fetchingBots ? '加载中' : '不可用'} disabled={locked || !project || mode !== 'project'}

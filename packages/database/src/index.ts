@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { StudioError, type Message, type Role, type Store, type Tracer, type User } from '@studio/shared'
+import { AttachmentSchema, MAX_ATTACHMENTS_PER_MESSAGE, StudioError, type Message, type Role, type Store, type Tracer, type User } from '@studio/shared'
 import Database from 'better-sqlite3'
 import { and, desc, eq, gt, gte, lt, sql } from 'drizzle-orm'
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
@@ -27,7 +27,11 @@ const profileSchema = z.object({
 const slotsSchema = z.strictObject({ rules: list, facts: list, progress: list, todos: list })
 const id = z.string().min(1)
 const messageSchema: z.ZodType<Message> = z.discriminatedUnion('role', [
-  z.strictObject({ id, role: z.literal('user'), text: z.string(), action: z.enum(['regenerate', 'continue']).optional() }),
+  z.strictObject({
+    id, role: z.literal('user'), text: z.string(),
+    attachments: z.array(AttachmentSchema).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
+    action: z.enum(['regenerate', 'continue']).optional()
+  }),
   z.strictObject({
     id, role: z.literal('assistant'), text: z.string(), partial: z.literal(true).optional(),
     calls: z.array(z.strictObject({ callId: id, name: z.string(), arguments: z.json(), thoughtSignature: id.optional() })),

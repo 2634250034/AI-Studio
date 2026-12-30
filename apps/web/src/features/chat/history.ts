@@ -1,4 +1,4 @@
-import type { FileChange, GenerationTaskSummary, Role, Row, Status } from '@studio/shared'
+import type { Attachment, FileChange, GenerationTaskSummary, Role, Row, Status } from '@studio/shared'
 import { api } from '../../api'
 
 type TraceIndex = { changes?: FileChange[]; userSeq: number; traceId: string; status: Status }
@@ -16,6 +16,7 @@ interface Page {
 
 export interface Turn {
   changes?: FileChange[]
+  attachments?: Attachment[]
   question: string
   answer: string
   replyOffset?: number
@@ -29,7 +30,11 @@ export function groupTurns(rows: Row[], traces: TraceIndex[]): Turn[] {
   for (const { seq, message } of rows) {
     if (message.role === 'user') {
       const trace = traceByUser.get(seq)
-      turns.push({ ...(trace?.changes && { changes: trace.changes }), question: message.text, answer: '', traceId: trace?.traceId, status: trace?.status ?? 'failed' })
+      turns.push({
+        ...(trace?.changes && { changes: trace.changes }),
+        ...(message.attachments?.length && { attachments: message.attachments }),
+        question: message.text, answer: '', traceId: trace?.traceId, status: trace?.status ?? 'failed'
+      })
     } else if (message.role === 'assistant' && turns.length && message.text) {
       const turn = turns[turns.length - 1]
       if (turn.answer) turn.replyOffset = turn.answer.length + 2

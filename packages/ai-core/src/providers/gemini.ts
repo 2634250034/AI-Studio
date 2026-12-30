@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { GoogleGenAI, type Content, type Part } from '@google/genai'
 import { z } from 'zod'
 import type { RuntimeConfig } from '@studio/config'
-import { StudioError, type Message } from '@studio/shared'
-import { context, toolSchema, type Generation, type Input } from './common'
+import { StudioError, type Message, type ResolvedAttachment } from '@studio/shared'
+import { context, toolSchema, userTextWithFiles, type Generation, type Input } from './common'
 
-function contents(messages: Message[]): Content[] {
+function contents(messages: Message[], resolvedAttachments?: Map<string, ResolvedAttachment[]>): Content[] {
   const names = new Map<string, string>()
   const history: Content[] = []
   for (const message of messages) {
@@ -18,7 +18,16 @@ function contents(messages: Message[]): Content[] {
       else history.push({ role: 'user', parts: [part] })
       continue
     }
-    const parts: Part[] = message.text ? [{ text: message.text }] : []
+    const resolved = message.role === 'user' ? resolvedAttachments?.get(message.id) : undefined
+    const text = message.role === 'user' ? userTextWithFiles(message, resolved) : message.text
+    const parts: Part[] = text ? [{ text }] : []
+    if (resolved) {
+      for (const item of resolved) {
+        if (item.kind === 'image') {
+          parts.push({ inlineData: { mimeType: item.mime, data: item.data } })
+        }
+      }
+    }
     if (message.role === 'assistant') {
       for (const call of message.calls) {
         names.set(call.callId, call.name)
@@ -57,7 +66,7 @@ export async function gemini(config: RuntimeConfig, input: Input, transport: typ
     name: tool.name, description: tool.description, parametersJsonSchema: toolSchema(tool.inputSchema)
   }))
   const stream = await client.models.generateContentStream({
-    model: input.model, contents: contents(messages),
+    model: input.model, contents: contents(messages, input.resolvedAttachments),
     config: {
       systemInstruction: system, abortSignal: input.signal, maxOutputTokens: input.maxOutputTokens ?? config.context.outputReserveTokens,
       tools: declarations.length ? [{ functionDeclarations: declarations }] : undefined

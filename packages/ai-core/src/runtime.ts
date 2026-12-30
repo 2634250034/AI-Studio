@@ -50,7 +50,7 @@ export function createRuntime(dependencies: ModelDependencies & {
   }
 
   async function run({
-    conversationId, text, skill, followUp, signal: client, emit,
+    conversationId, text, attachments, skill, followUp, signal: client, emit,
     model: requested, effort = 'default', review
   }: RunInput) {
     validate({ conversationId, model: requested, effort, review, skill, text, followUp })
@@ -75,12 +75,16 @@ export function createRuntime(dependencies: ModelDependencies & {
       ? dependencies.config.projectReviewDefault : dependencies.config.reviewDefault)
     if (review !== 'manual' && review !== 'auto' && review !== 'readonly') throw new StudioError('INVALID_REVIEW')
     if (busy.has(conversationId)) throw new StudioError('CONVERSATION_BUSY')
+    let userAttachments = attachments
     if (followUp) {
       const last = store.listTraces(conversationId)[0]
       if (!last || last.traceId !== followUp.traceId || last.status === 'running') throw new StudioError('VERSION_CONFLICT')
       const question = store.history(conversationId, last.userSeq - 1, 1)[0]?.message
       if (question?.role !== 'user' || (followUp.action === 'regenerate' && text !== question.text)) {
         throw new StudioError('INVALID_INPUT')
+      }
+      if (followUp.action === 'regenerate' && !userAttachments?.length && question.attachments?.length) {
+        userAttachments = question.attachments
       }
       // Replaying a turn must never silently repeat a write; continuing respects the configured review mode.
       if (followUp.action === 'regenerate' && review !== 'readonly') review = 'manual'
@@ -122,7 +126,11 @@ export function createRuntime(dependencies: ModelDependencies & {
     client.addEventListener('abort', cancel, { once: true })
     const timer = setTimeout(() => controller.abort(new StudioError('AGENT_TIMEOUT')), config.agent.timeoutMs)
     try {
-      const userSeq = store.append(conversationId, { id: randomUUID(), role: 'user', text, ...(followUp && { action: followUp.action }) })
+      const userSeq = store.append(conversationId, {
+        id: randomUUID(), role: 'user', text,
+        ...(userAttachments?.length && { attachments: userAttachments }),
+        ...(followUp && { action: followUp.action })
+      })
       const source = { conversationId, userSeq }
       const root = await store.tracer.startTrace(source)
       const { traceId } = root
@@ -132,7 +140,7 @@ export function createRuntime(dependencies: ModelDependencies & {
         for (let step = 1; ; step++) {
           signal.throwIfAborted()
           if (step > config.agent.maxSteps) throw new StudioError('MAX_STEPS')
-          const main = { config, provider, store, skills, calibration }
+          const main = { config, provider, store, skills, calibration, resolveAttachment: dependencies.resolveAttachment }
           const request: AssemblyInput = {
             bot: context, parent: root, step, signal, task: 'chat', purpose: 'main', conversationId, role,
             available, selectedSkills: selected ? [selected.name] : [], incoming: [],

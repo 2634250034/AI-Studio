@@ -9,13 +9,14 @@ import { createWorkspaceTools } from './workspace'
 import { createFigmaBridgeTools } from './figma-bridge/tools'
 import type { FigmaBridgeHub } from './figma-bridge/hub'
 import { createMeetingService } from './meetings/service'
+import type { AttachmentResolver } from '@studio/shared'
 import type { PreviewResolver } from './runners'
 import type { ModelRegistry } from './models'
 
 type Base = ModelDependencies & { skills: NonNullable<ModelDependencies['skills']> }
 export const administrator: User = { id: 'admin', name: '管理员', provider: 'admin', admin: true }
 
-export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T, models: ModelRegistry, enableWorkspace: boolean, githubApp = () => base.config.githubApp, figmaToken?: () => string | null, figmaHub?: FigmaBridgeHub, previewResolver?: () => PreviewResolver | null) {
+export function createScopes(base: Base, database: string, tools: Tool[], sanitize: <T>(data: T) => T, models: ModelRegistry, enableWorkspace: boolean, githubApp = () => base.config.githubApp, figmaToken?: () => string | null, figmaHub?: FigmaBridgeHub, previewResolver?: () => PreviewResolver | null, attachmentResolver?: (ownerId: string) => AttachmentResolver) {
   const terminals = createTerminals(base.config.terminal, database)
   const shutdown = new AbortController()
   const members = new Map<string, ReturnType<typeof create>>()
@@ -54,6 +55,7 @@ export function createScopes(base: Base, database: string, tools: Tool[], saniti
       workspace, personal,
       runtime: createRuntime({
         ...base, store: chat, resolve: (name, bot) => models.resolve(user, name, bot), tools: user.admin ? tools : [],
+        resolveAttachment: attachmentResolver?.(user.id),
         dynamicTools: figmaHub ? () => createFigmaBridgeTools(user.id, figmaHub, sanitize) : undefined,
         projectTools: enableWorkspace && user.admin ? (projectId, conversationId) => createWorkspaceTools({
           store: chat, projectId, conversationId, sanitize, terminals, githubApp: githubApp(), currentGitHubApp: githubApp,

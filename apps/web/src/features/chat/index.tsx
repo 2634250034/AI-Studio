@@ -1,7 +1,8 @@
 import { lazy, memo, Suspense, useLayoutEffect, useRef, useState } from 'react'
-import { Activity, CalendarDays, Check, ChevronRight, Copy, ListChecks, RefreshCw, StepForward } from 'lucide-react'
+import { Activity, CalendarDays, Check, ChevronRight, Copy, FileText, ListChecks, RefreshCw, StepForward, X } from 'lucide-react'
 import { Link, useParams, useNavigate, Navigate } from 'react-router-dom'
-import type { Bot } from '@studio/shared'
+import type { Attachment, Bot } from '@studio/shared'
+import { formatBytes } from './attachments'
 import { Avatar } from '../bots/Avatar'
 import { LoadingState } from '../../components/LoadingState'
 import { pages, workspaceUrl, type Page } from '../workspace/routes'
@@ -31,6 +32,34 @@ function CopyAnswer({ answer }: { answer: string }) {
   </button>
 }
 
+function MessageAttachments({ items }: { items: Attachment[] }) {
+  const [preview, setPreview] = useState<Attachment | null>(null)
+  return (
+    <>
+      <div className={styles.turnAttachments}>
+        {items.map(item => item.kind === 'image' ? (
+          <button key={item.id} type="button" className={styles.turnImageBtn} onClick={() => setPreview(item)} aria-label={'预览图片 ' + item.name}>
+            <img src={item.url} alt={item.name} loading="lazy" />
+          </button>
+        ) : (
+          <a key={item.id} href={item.url} download={item.name} className={styles.turnFileChip}>
+            <FileText size={14} />
+            <span className={styles.turnFileName}>{item.name}</span>
+            <span className={styles.turnFileSize}>{formatBytes(item.size)}</span>
+          </a>
+        ))}
+      </div>
+      {preview && (
+        <div className={styles.lightbox} role="dialog" aria-modal="true" aria-label={preview.name} onClick={() => setPreview(null)}
+          onKeyDown={e => { if (e.key === 'Escape') setPreview(null) }}>
+          <button type="button" className={styles.lightboxClose} aria-label="关闭预览" onClick={() => setPreview(null)} autoFocus><X size={20} /></button>
+          <img src={preview.url} alt={preview.name} onClick={e => e.stopPropagation()} />
+        </div>
+      )}
+    </>
+  )
+}
+
 const Exchange = memo(function Exchange({ turn, execution, bot, latest, followUp, busy }: {
   turn: Turn; busy?: boolean; execution?: Execution; bot?: Bot; latest?: boolean; followUp?: FollowUp
 }) {
@@ -39,7 +68,10 @@ const Exchange = memo(function Exchange({ turn, execution, bot, latest, followUp
   const { traceId, status, answer } = turn
   return (
     <article className={styles.turn}>
-      <div className={styles.question}>{turn.question}</div>
+      <div className={styles.questionWrap}>
+        {turn.attachments?.length ? <MessageAttachments items={turn.attachments} /> : null}
+        <div className={styles.question}>{turn.question}</div>
+      </div>
       <div className={styles.assistant}>
         {bot ? <Avatar kind={bot.avatar} /> : <img src="/orb.svg" alt="" width="26" height="26" />}
         {bot?.name ?? 'AI Studio'}

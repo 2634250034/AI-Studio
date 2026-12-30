@@ -7,6 +7,7 @@ import { registerInspector } from './workspace/inspector'
 import { workspaceNames } from './workspace'
 import { GenerationManager } from './tasks/manager'
 import { registerBots } from './bots'
+import { createAttachmentStore } from './attachments'
 import { createModelCenter } from './models'
 import { registerAuth } from './auth'
 import { registerFigmaBridge } from './figma-bridge/routes'
@@ -20,7 +21,7 @@ import { administrator, createScopes } from './scopes'
 import { connectTools, createProvider, createSkillRegistry, skillRoot } from '@studio/ai-core'
 import type { RuntimeConfig } from '@studio/config'
 import { openDatabase } from '@studio/database'
-import { ChatInput, CreateConversation, ConversationPage, HistoryPage, IdParam, StudioError,
+import { ChatInput, CreateConversation, ConversationPage, DEFAULT_ATTACHMENT_PROMPT, HistoryPage, IdParam, StudioError,
   type AgentEvent, type Provider, type Tool, type Role, type Store, type WorkspaceInfo } from '@studio/shared'
 import { githubCredentials } from './repositories/githubCredentials'
 import { userCredentials } from './repositories/userCredentials'
@@ -80,7 +81,8 @@ export function createServer({ config, database, configRoot, provider, tools = [
   )
   figmaHub.attach(app.server)
   const previewRef: { current: ReturnType<typeof registerRunners> | null } = { current: null }
-  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview, github.current, credentials.figmaToken, figmaHub, () => previewRef.current)
+  const attachments = createAttachmentStore(database, preview ? undefined : configRoot, sanitize)
+  const { scope, stop, close, terminals } = createScopes(dependencies, database, tools, sanitize, models, !preview, github.current, credentials.figmaToken, figmaHub, () => previewRef.current, attachments.resolverFor)
   const taskManager = new GenerationManager()
   const localRoot = database === ':memory:' ? mkdtempSync(join(tmpdir(), 'studio-repos-')) : null
   app.addHook('preClose', async () => {
@@ -90,6 +92,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
   })
   app.addHook('onClose', async () => {
     close()
+    attachments.close()
     if (localRoot) rmSync(localRoot, { recursive: true, force: true })
   })
   app.addHook('onRequest', async (request, reply) => {
@@ -139,7 +142,7 @@ export function createServer({ config, database, configRoot, provider, tools = [
         FIGMA_TOKEN_INVALID: 401, FIGMA_NOT_CONFIGURED: 400, FIGMA_URL_INVALID: 400, FIGMA_NETWORK_ERROR: 502,
         CREDENTIAL_EXISTS: 409, CREDENTIALS_UNSAFE: 500,
         INVALID_GITHUB_URL: 400, PREVIEW_CLONE_DISABLED: 403, IMPORT_TIMEOUT: 504, GITHUB_CLONE_FAILED: 502,
-        INVALID_UPLOAD: 400, UPLOAD_LIMIT: 413, IMPORT_FAILED: 500, GIT_HISTORY_FAILED: 502, IMPORT_BUSY: 429,
+        INVALID_UPLOAD: 400, INVALID_ATTACHMENT: 400, UPLOAD_LIMIT: 413, IMPORT_FAILED: 500, GIT_HISTORY_FAILED: 502, IMPORT_BUSY: 429,
         CONVERSATION_BUSY: 409, VERSION_CONFLICT: 409, TASK_INTERRUPTED: 409, SERVER_RESTARTED: 409, FACTS_NOT_READY: 409, NOT_FOUND: 404,
         INVALID_PROJECT_PATH: 400, PROJECT_EXISTS: 409, BINDING_LOCKED: 409, INVALID_BINDING: 400,
         PROJECT_REQUIRED: 409, INVALID_MODEL: 400, INVALID_EFFORT: 400, REVIEW_EXPIRED: 409,
@@ -388,11 +391,24 @@ export function createServer({ config, database, configRoot, provider, tools = [
     if (!Number.isInteger(after) || after < 0) throw new StudioError('INVALID_INPUT')
     return taskStream(req, reply, scope(req).workspace, id, after)
   })
+  attachments.register(app)
   app.post('/api/chat', async (req, reply) => {
     const input = ChatInput.parse(req.body)
+    const resolved = attachments.resolve(req.user.id, input.attachmentIds)
+    const text = input.text || (resolved.length ? DEFAULT_ATTACHMENT_PROMPT : '')
+    const payload = {
+      followUp: input.followUp,
+      model: input.model,
+      effort: input.effort,
+      review: input.review,
+      conversationId: input.conversationId,
+      skill: input.skill,
+      text,
+      ...(resolved.length && { attachments: resolved })
+    }
     const current = scope(req)
-    current.runtime.validate(input)
-    const task = taskManager.start(current.runtime, current.workspace, input)
+    current.runtime.validate(payload)
+    const task = taskManager.start(current.runtime, current.workspace, payload)
     reply.header('X-Task-Id', task.taskId)
     return taskStream(req, reply, current.workspace, task.taskId)
   })

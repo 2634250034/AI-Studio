@@ -1,12 +1,27 @@
 import OpenAI from 'openai'
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions'
 import type { RuntimeConfig } from '@studio/config'
-import { StudioError, type Message } from '@studio/shared'
-import { context, parseArguments, toolSchema, type Generation, type Input } from './common'
+import { StudioError, type Message, type ResolvedAttachment } from '@studio/shared'
+import { context, parseArguments, toolSchema, userTextWithFiles, type Generation, type Input } from './common'
 
-function serialize(message: Message): ChatCompletionMessageParam {
+function serialize(message: Message, resolvedAttachments?: Map<string, ResolvedAttachment[]>): ChatCompletionMessageParam {
   switch (message.role) {
-    case 'user': return { role: 'user', content: message.text }
+    case 'user': {
+      const resolved = resolvedAttachments?.get(message.id)
+      const text = userTextWithFiles(message, resolved)
+      const images = resolved?.filter((item): item is Extract<ResolvedAttachment, { kind: 'image' }> => item.kind === 'image') ?? []
+      if (!images.length) return { role: 'user', content: text }
+      return {
+        role: 'user',
+        content: [
+          { type: 'text', text },
+          ...images.map(image => ({
+            type: 'image_url' as const,
+            image_url: { url: `data:${image.mime};base64,${image.data}` }
+          }))
+        ]
+      }
+    }
     case 'assistant':
       return {
         role: 'assistant',
@@ -35,7 +50,7 @@ export async function openai(config: RuntimeConfig, input: Input, transport: typ
     ...(input.effort && input.effort !== 'default' ? { reasoning_effort: input.effort } : {}),
     model: input.model, stream: true, stream_options: { include_usage: true },
     max_completion_tokens: input.maxOutputTokens ?? config.context.outputReserveTokens,
-    messages: [{ role: 'system', content: system }, ...messages.map(serialize)],
+    messages: [{ role: 'system', content: system }, ...messages.map(m => serialize(m, input.resolvedAttachments))],
     tools: tools.length ? tools : undefined
   }, { signal: input.signal })
 

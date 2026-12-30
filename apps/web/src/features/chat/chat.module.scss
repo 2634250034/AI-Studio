@@ -54,6 +54,7 @@
 }
 
 .composer {
+  position: relative;
   flex: none;
   width: 100%;
   max-width: 740px;
@@ -136,6 +137,117 @@
 .skill { max-width: 26%; svg:first-child { color: light-dark(#745acd,#afa2f6) } }
 .model { margin-left: auto; color: var(--ink); font-weight: 550; max-width: 33%; svg:first-child { color: var(--blue) } }
 .depth { flex: none }
+.dragging {
+  outline: 2px dashed color-mix(in srgb, var(--blue) 68%, transparent);
+  outline-offset: -3px;
+}
+.dropOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--paper) 84%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--blue);
+  font-size: 15px;
+  font-weight: 560;
+  pointer-events: none;
+}
+.fileInput {
+  display: none;
+}
+.attachmentsBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.attachmentChip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  min-width: 0;
+  padding: 5px 26px 5px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--tile);
+  color: var(--ink);
+}
+.attachmentError {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--edge));
+  color: var(--danger);
+}
+.attachmentThumb {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--wash);
+}
+.attachmentIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--wash);
+  color: var(--blue);
+}
+.attachmentMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.attachmentName {
+  font-size: 12.5px;
+  font-weight: 540;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachmentSub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachmentError .attachmentSub { color: var(--danger); }
+.attachmentRemove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 19px;
+  height: 19px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--sub);
+  &:hover { background: var(--hover); color: var(--ink); }
+}
+.attachBtn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: var(--sub);
+  background: var(--hover);
+  &:hover:not(:disabled) { color: var(--ink); background: var(--sel); }
+  &:disabled { opacity: .45; cursor: default; }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin .9s linear infinite; }
 .go {
   flex: none;
   justify-content: center;
@@ -238,13 +350,96 @@
   contain-intrinsic-size: 520px;
   & + & { margin-top: 30px; }
 }
+.questionWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 88%;
+  align-self: flex-end;
+}
+.turnAttachments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.turnImageBtn {
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--wash);
+  max-width: 220px;
+  max-height: 180px;
+  cursor: zoom-in;
+  img {
+    display: block;
+    max-width: 220px;
+    max-height: 180px;
+    object-fit: cover;
+  }
+}
+.turnFileChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: var(--tile);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 12.5px;
+  &:hover { background: var(--hover); }
+  svg { flex: none; color: var(--blue); }
+}
+.turnFileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turnFileSize {
+  flex: none;
+  font-size: 11px;
+  color: var(--sub);
+}
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  background: #0b0f1bcc;
+  backdrop-filter: blur(8px);
+  img {
+    max-width: min(92vw, 1280px);
+    max-height: 88dvh;
+    border-radius: 12px;
+    box-shadow: 0 24px 80px #00000080;
+  }
+}
+.lightboxClose {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: #ffffff24;
+  &:hover { background: #ffffff3d; }
+}
 .question {
   white-space: pre-wrap;
   padding: 12px 17px;
   background: var(--wash);
-  align-self: flex-end;
   border-radius: 19px 19px 5px;
-  max-width: 88%;
+  max-width: 100%;
   font-size: 15px;
   line-height: 1.7;
 }

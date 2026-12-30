@@ -60,7 +60,7 @@ export interface ToolCall {
   arguments: Json
 }
 export type Message = { id: string } & (
-  | { role: 'user'; text: string; action?: 'regenerate' | 'continue' }
+  | { role: 'user'; text: string; attachments?: import('./attachments').Attachment[]; action?: 'regenerate' | 'continue' }
   | { role: 'assistant'; text: string; calls: ToolCall[]; partial?: true }
   | { role: 'tool'; callId: string; result: Json; isError: boolean }
 )
@@ -220,6 +220,7 @@ export type Provider = (input: {
   effort?: Effort
   maxOutputTokens?: number
   signal: AbortSignal
+  resolveAttachment?: import('./attachments').AttachmentResolver
   onRequest: (requestJson: string) => Promise<void>
   onDelta: (text: string) => void
 }) => Promise<{
@@ -251,6 +252,7 @@ export interface RunInput {
   skill?: string
   conversationId: string
   text: string
+  attachments?: import('./attachments').Attachment[]
   signal: AbortSignal
   emit: (event: AgentEvent) => void
 }
@@ -266,6 +268,7 @@ export interface Tool {
   output: import('zod').ZodType
   execute(input: unknown, signal: AbortSignal, span?: SpanRef): Promise<unknown>
 }
+export * from './attachments'
 export * from './fileChanges'
 export * from './http'
 export * from './meetings'
