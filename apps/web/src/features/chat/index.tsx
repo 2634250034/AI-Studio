@@ -1,5 +1,5 @@
-import { lazy, memo, Suspense, useLayoutEffect, useRef, useState } from 'react'
-import { Activity, CalendarDays, Check, ChevronRight, Copy, FileText, ListChecks, RefreshCw, StepForward, X } from 'lucide-react'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Activity, ArrowDown, CalendarDays, Check, ChevronRight, Copy, FileText, ListChecks, RefreshCw, StepForward, X } from 'lucide-react'
 import { Link, useParams, useNavigate, Navigate } from 'react-router-dom'
 import type { Attachment, Bot } from '@studio/shared'
 import { formatBytes } from './attachments'
@@ -112,13 +112,41 @@ export function Chat() {
   const { id, turns, live, history, loading } = chat
   const home = !id && !live
   const scroll = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const following = useRef(true)
-  useLayoutEffect(() => { following.current = true }, [id, live?.question])
-  useLayoutEffect(() => {
+  const lastScrollTop = useRef(0)
+  const [showJumpBottom, setShowJumpBottom] = useState(false)
+
+  const pinToBottom = (behavior: ScrollBehavior = 'auto') => {
     const list = scroll.current
-    if (list && following.current) list.scrollTop = list.scrollHeight
+    if (!list) return
+    if (behavior === 'smooth') {
+      list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' })
+    } else {
+      list.scrollTop = list.scrollHeight
+      lastScrollTop.current = list.scrollTop
+    }
+  }
+
+  useLayoutEffect(() => {
+    following.current = true
+    setShowJumpBottom(false)
+  }, [id, live?.question])
+
+  useLayoutEffect(() => {
+    if (following.current) pinToBottom()
   }, [turns.length, live, chat.notice, tab])
+
+  useEffect(() => {
+    const node = content.current
+    if (!node || home || tab !== 'chat' || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (following.current) pinToBottom()
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [home, id, tab])
 
   if (loading) return <LoadingState variant="page" label="正在读取对话" />
   if (id && history.isError && !history.data && !live) {
@@ -141,17 +169,44 @@ export function Chat() {
           : <img src="/orb.svg" alt="" width={104} height={104} className={styles.hero} />}
         <h2>{chat.settings.bot ? chat.settings.bot.name + ' · ' + chat.settings.bot.title : '今天想聊点什么？'}</h2>
       </> : (
-        <div className={styles.list} ref={scroll} onScroll={event => {
-          const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
-          following.current = scrollHeight - clientHeight - scrollTop < 72
-        }}>
-          {turns.map((turn, i) => {
-            if (live?.traceId && live.traceId === turn.traceId) return null
-            const latest = !live && i === turns.length - 1
-            return <Exchange key={turn.traceId ?? i} turn={turn} bot={chat.settings.bot} latest={latest} busy={!!live}
-              followUp={latest && chat.settings.ready && !chat.binding ? chat.send : undefined} />
-          })}
-          {live && <Exchange turn={live} bot={chat.settings.bot} execution={live.execution} />}
+        <div className={styles.listWrap}>
+          <div className={styles.list} ref={scroll} onScroll={event => {
+            const list = event.currentTarget
+            const distance = list.scrollHeight - list.clientHeight - list.scrollTop
+            const scrolledUp = list.scrollTop + 4 < lastScrollTop.current
+            lastScrollTop.current = list.scrollTop
+            if (distance < 48) {
+              following.current = true
+              setShowJumpBottom(false)
+            } else if (scrolledUp) {
+              following.current = false
+              setShowJumpBottom(true)
+            }
+          }}>
+            <div ref={content}>
+              {turns.map((turn, i) => {
+                if (live?.traceId && live.traceId === turn.traceId) return null
+                const latest = !live && i === turns.length - 1
+                return <Exchange key={turn.traceId ?? i} turn={turn} bot={chat.settings.bot} latest={latest} busy={!!live}
+                  followUp={latest && chat.settings.ready && !chat.binding ? chat.send : undefined} />
+              })}
+              {live && <Exchange key={live.traceId ?? 'live'} turn={live} bot={chat.settings.bot} execution={live.execution} />}
+            </div>
+          </div>
+          {showJumpBottom && (
+            <button
+              type="button"
+              className={styles.jumpBottom}
+              aria-label="回到底部"
+              onClick={() => {
+                following.current = true
+                setShowJumpBottom(false)
+                pinToBottom('smooth')
+              }}
+            >
+              <ArrowDown size={15} />回到底部
+            </button>
+          )}
         </div>
       )}
       {chat.notice && <div className={styles.notice} role="status">{chat.notice}</div>}
